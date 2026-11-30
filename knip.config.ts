@@ -4,7 +4,7 @@ const config: KnipConfig = {
   jest: false,
   workspaces: {
     'apps/interview': {
-      entry: ['app/**/*.{ts,tsx}', 'jest.config.mjs', 'lib/__tests__/*.test.ts', 'e2e/*.spec.ts', 'scripts/*.mjs'],
+      entry: ['app/**/*.{ts,tsx}', 'vitest.config.ts', 'lib/__tests__/*.test.ts', 'e2e/*.spec.ts', 'scripts/*.mjs'],
       project: ['**/*.{ts,tsx,mjs}'],
     },
     'apps/admin': {
@@ -24,8 +24,8 @@ const config: KnipConfig = {
         '**/*.spec.{ts,tsx}',
         '__tests__/**',
         'e2e/**',
-        'jest.config.*',
-        'jest.setup.*',
+        'vitest.config.*',
+        'vitest.setup.*',
         'playwright.config.*',
       ],
       ignoreDependencies: [
@@ -33,9 +33,9 @@ const config: KnipConfig = {
         '@testing-library/jest-dom',
         '@testing-library/react',
         '@testing-library/user-event',
-        '@types/jest',
-        'jest',
-        'jest-environment-jsdom',
+        '@vitest/coverage-v8',
+        'jsdom',
+        'vitest',
       ],
     },
     'apps/mumak-next': {
@@ -49,8 +49,8 @@ const config: KnipConfig = {
         '**/*.spec.{ts,tsx}',
         '__tests__/**',
         'e2e/**',
-        'jest.config.*',
-        'jest.setup.*',
+        'vitest.config.*',
+        'vitest.setup.*',
         'playwright.config.*',
       ],
       ignoreDependencies: [
@@ -58,9 +58,9 @@ const config: KnipConfig = {
         '@testing-library/jest-dom',
         '@testing-library/react',
         '@testing-library/user-event',
-        '@types/jest',
-        'jest',
-        'jest-environment-jsdom',
+        '@vitest/coverage-v8',
+        'jsdom',
+        'vitest',
       ],
     },
     'apps/mumak-react': {

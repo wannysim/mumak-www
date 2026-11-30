@@ -1,7 +1,7 @@
 {
   "extends": "@mumak/typescript-config/nextjs.json",
   "compilerOptions": {
-    "types": ["node", "jest", "react", "react-dom"],
+    "types": ["node", "vitest/globals", "react", "react-dom"],
     "paths": {
       "@/*": ["./*"],
       "@mumak/ui/*": ["../../packages/ui/src/*"]
