@@ -153,12 +153,6 @@ jobs:
       fail-fast: false
       matrix:
         app: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
-    env:
-      # blog는 과거 standalone 프리렌더 산출물 중복으로 remote 업로드가 413이었다(#384).
-      # turbo.json `blog#build` outputs에서 top-level `.next/server`(standalone 복제본의 원본)를
-      # 빼 산출물을 절반 가까이 줄였으므로(117.8→65.3MB gz), remote read/write를 다시 켠다.
-      # 413이 재발하면 turbo는 업로드 실패를 경고로만 남기고 task는 성공하므로 CI는 깨지지 않는다.
-      TURBO_CACHE_ARG: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -188,9 +182,9 @@ jobs:
       # check-types/test:ci/test:static을 한 번에 넘겨 turbo가 task graph대로 병렬 실행하게 한다.
       # blog#test:ci는 build를 기다리지 않아 build와 동시에 돌고, check-types와 blog#test:static만
       # build 뒤에 돈다. 다른 앱의 test:ci는 여전히 build에 dependsOn하고, test:static이 없는 앱은
-      # 그 task를 건너뛴다. 동일한 $TURBO_CACHE_ARG를 넘겨 같은 task hash를 재사용한다(#403).
+      # 그 task를 건너뛴다. 동일한를 넘겨 같은 task hash를 재사용한다(#403).
       - name: Type Check & Test
-        run: pnpm turbo run check-types test:ci test:static --filter=${{ matrix.app }} --log-order=grouped $TURBO_CACHE_ARG
+        run: pnpm turbo run check-types test:ci test:static --filter=${{ matrix.app }} --log-order=grouped
 
       - name: Validate Content (blog only)
         if: matrix.app == 'blog'
@@ -200,7 +194,7 @@ jobs:
           pnpm turbo run validate:design --filter=blog
 
       - name: Build
-        run: pnpm turbo run build --filter=${{ matrix.app }} $TURBO_CACHE_ARG
+        run: pnpm turbo run build --filter=${{ matrix.app }}
 
       # 커버리지는 step summary와 Codecov에도 남으므로 이 업로드는 게이트가 아니다.
       # 아티팩트 업로드의 일시적 네트워크 실패(ETIMEDOUT)로 릴리즈가 막히지 않도록
@@ -241,100 +235,40 @@ jobs:
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Step 6: Aggregate coverage from validate artifacts and upload to Codecov
-  # Avoids the previous duplicate test:ci execution.
+  # Step 6: Upload each app's coverage artifact to Codecov with its own flag.
+  # validate와 같은 앱 매트릭스를 써서, 새 앱이 apps.yml에 등록되면 업로드도 자동으로 따라온다.
+  # CI Success의 needs에 없으므로 게이트가 아니다(fail_ci_if_error: false).
   coverage:
-    name: Upload Coverage
-    needs: [detect-scopes, validate]
+    name: Upload Coverage (${{ matrix.app }})
+    needs: [detect-scopes, prepare-matrix, validate]
     if: needs.detect-scopes.outputs.has_changes == 'true' && needs.validate.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # 위 업로드가 continue-on-error가 된 이상 아티팩트가 아예 없을 수 있다.
-      # download-artifact는 패턴에 하나도 안 걸리면 실패하므로 여기도 전파를 막는다.
-      # 뒤의 Codecov step들은 이미 hashFiles 가드로 부재를 흡수한다.
-      - name: Download coverage artifacts
+      # validate의 아티팩트 업로드가 continue-on-error라 아티팩트가 없을 수 있다.
+      # download-artifact는 없으면 실패하므로 전파를 막고, 아래 hashFiles 가드가 부재를 흡수한다.
+      - name: Download coverage artifact
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          pattern: coverage-*
-          path: coverage-artifacts
+          name: coverage-${{ matrix.app }}
+          path: coverage-artifacts/coverage-${{ matrix.app }}
 
-      # 앱별로 flag를 분리해 업로드해야 codecov 코멘트와 status가 앱 단위로 분리된다.
-      # action 자체는 incremental upload를 지원해 여러 step으로 안전하게 호출 가능.
-      - name: Upload blog coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-blog/lcov.info') != ''
+      # 앱별로 flag를 분리해 업로드해야 codecov 코멘트가 앱 단위로 분리된다(codecov.yml individual_flags).
+      - name: Upload coverage to Codecov
+        if: hashFiles(format('coverage-artifacts/coverage-{0}/lcov.info', matrix.app)) != ''
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-blog/lcov.info
-          flags: blog
-          fail_ci_if_error: false
-
-      - name: Upload interview coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-interview/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-interview/lcov.info
-          flags: interview
-          fail_ci_if_error: false
-
-      - name: Upload admin coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-admin/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-admin/lcov.info
-          flags: admin
-          fail_ci_if_error: false
-
-      - name: Upload mumak-next coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-mumak-next/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-mumak-next/lcov.info
-          flags: mumak-next
-          fail_ci_if_error: false
-
-      - name: Upload mumak-react coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-mumak-react/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-mumak-react/lcov.info
-          flags: mumak-react
-          fail_ci_if_error: false
-
-      - name: Upload mumak-native coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-mumak-native/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-mumak-native/lcov.info
-          flags: mumak-native
-          fail_ci_if_error: false
-
-      - name: Upload lattice coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-lattice/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-lattice/lcov.info
-          flags: lattice
-          fail_ci_if_error: false
-
-      - name: Upload karaoke coverage to Codecov
-        if: hashFiles('coverage-artifacts/coverage-karaoke/lcov.info') != ''
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage-artifacts/coverage-karaoke/lcov.info
-          flags: karaoke
+          files: coverage-artifacts/coverage-${{ matrix.app }}/lcov.info
+          flags: ${{ matrix.app }}
           fail_ci_if_error: false
 
   # Summary job for branch protection. `always()` survives concurrency
