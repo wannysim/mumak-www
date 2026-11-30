@@ -29,7 +29,6 @@
   "dependencies": {
     "@mumak/ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

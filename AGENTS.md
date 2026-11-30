@@ -121,7 +121,7 @@ e2e/
 ## TypeScript
 
 - 의미 있는 함수/변수 이름을 주석보다 우선한다.
-- 대규모 변경 시 `knip`으로 미사용 코드를 제거한다.
+- 미사용 의존성·파일은 CI `Quality (root only)`의 `pnpm knip:ci`가 막는다. 대규모 변경 시에는 export까지 보는 `pnpm knip`도 확인한다. 오탐은 `knip.config.ts`에 근거 주석과 함께 등록한다.
 - `any`로 캐스팅하지 않는다.
 
 ---

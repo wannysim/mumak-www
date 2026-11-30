@@ -146,6 +146,12 @@ jobs:
       - name: Test (shared packages)
         run: pnpm turbo run test:ci --filter='./packages/*'
 
+      # 미사용 의존성·파일만 실패로 건다. export 검사는 빼는데, blog FSD 배럴(index.ts)의
+      # 공개 API export가 대량으로 잡혀 신호보다 소음이 커서다. 전체 결과는 로컬 `pnpm knip`.
+      # 오탐(설정이 직접 실행하는 파일, 수동 CLI 등)은 knip.config.ts에 근거와 함께 등록한다.
+      - name: Knip (unused dependencies and files)
+        run: pnpm knip:ci
+
   # Step 5: Validate each app — lint, format, types, test, build (parallel matrix)
   validate:
     name: Validate (${{ matrix.app }})

@@ -22,6 +22,7 @@
     "test:ci": "turbo run test:ci test:static",
     "test:e2e": "turbo run test:e2e",
     "knip": "knip",
+    "knip:ci": "knip --dependencies --files",
     "turbo:dry": "turbo run build test --dry-run",
     "turbo:dry:json": "turbo run build test --dry-run=json",
     "turbo:graph": "turbo run build --graph",
@@ -36,7 +37,6 @@
     "doctor": "pnpm dlx react-doctor@latest"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
     "eslint-plugin-turbo": "^2.11.13",
     "husky": "^9.1.7",
     "knip": "^6.48.0",
