@@ -20,8 +20,6 @@
   },
   "devDependencies": {
     "@mumak/typescript-config": "workspace:*",
-    "@types/react": "catalog:",
-    "react": "catalog:",
     "typescript": "catalog:"
   },
   "peerDependencies": {

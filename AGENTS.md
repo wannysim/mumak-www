@@ -104,7 +104,7 @@ Turborepo 기반 모노레포. 공유 패키지는 `packages/`, 앱은 `apps/`�
 ## TypeScript
 
 - `any`로 캐스팅하지 않는다.
-- 대규모 변경 뒤에는 `pnpm knip`으로 미사용 코드를 확인한다.
+- 미사용 의존성·파일은 CI `Quality (root only)`의 `pnpm knip:ci`가 막는다. 대규모 변경 뒤에는 export까지 보는 `pnpm knip`도 확인한다. 오탐은 `knip.config.ts`에 근거 주석과 함께 등록한다.
 
 ## Import 패턴
 

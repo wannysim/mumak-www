@@ -1,152 +1,43 @@
 import type { KnipConfig } from 'knip';
 
+// 대부분의 entry·ignore는 knip 플러그인(next, vite, vitest, playwright, expo, jest, storybook 등)이
+// 프레임워크 설정에서 자동으로 찾는다. 여기에는 플러그인이 모르는 것만 근거와 함께 적는다.
+// 바꾼 뒤에는 `pnpm knip`의 configuration hints를 확인한다(packages/shared의 빈 hooks·utils·api 자리 3건은 의도된 것).
 const config: KnipConfig = {
-  jest: false,
   workspaces: {
-    'apps/interview': {
-      entry: ['app/**/*.{ts,tsx}', 'vitest.config.ts', 'lib/__tests__/*.test.ts', 'e2e/*.spec.ts', 'scripts/*.mjs'],
-      project: ['**/*.{ts,tsx,mjs}'],
+    // Cursor 훅은 .cursor/hooks.json이 node로 직접 실행한다.
+    '.': {
+      entry: ['.cursor/hooks/*.mjs'],
     },
-    'apps/admin': {
-      entry: [
-        'app/**/*.{ts,tsx}',
-        'components/**/*.{ts,tsx}',
-        'src/**/*.{ts,tsx}',
-        'next.config.mjs',
-        'postcss.config.mjs',
-      ],
-      project: ['**/*.{ts,tsx}'],
-      ignore: [
-        '.next/**',
-        'out/**',
-        'node_modules/**',
-        '**/*.test.{ts,tsx}',
-        '**/*.spec.{ts,tsx}',
-        '__tests__/**',
-        'e2e/**',
-        'vitest.config.*',
-        'vitest.setup.*',
-        'playwright.config.*',
-      ],
-      ignoreDependencies: [
-        '@playwright/test',
-        '@testing-library/jest-dom',
-        '@testing-library/react',
-        '@testing-library/user-event',
-        '@vitest/coverage-v8',
-        'jsdom',
-        'vitest',
-      ],
+    // 수동 실행 도구(docs/design-system에 사용법 문서화).
+    'apps/blog': {
+      entry: ['scripts/*.{mjs,ts}'],
     },
-    'apps/mumak-next': {
-      entry: ['app/**/*.{ts,tsx}', 'components/**/*.{ts,tsx}', 'next.config.mjs', 'postcss.config.mjs'],
-      project: ['**/*.{ts,tsx}'],
-      ignore: [
-        '.next/**',
-        'out/**',
-        'node_modules/**',
-        '**/*.test.{ts,tsx}',
-        '**/*.spec.{ts,tsx}',
-        '__tests__/**',
-        'e2e/**',
-        'vitest.config.*',
-        'vitest.setup.*',
-        'playwright.config.*',
-      ],
-      ignoreDependencies: [
-        '@playwright/test',
-        '@testing-library/jest-dom',
-        '@testing-library/react',
-        '@testing-library/user-event',
-        '@vitest/coverage-v8',
-        'jsdom',
-        'vitest',
-      ],
+    // postcss 설정은 Vite가 자동으로 읽고, public/은 정적 서빙, .d.mts는 .mjs의 타입 선언이다.
+    'apps/karaoke': {
+      entry: ['postcss.config.mjs', 'scripts/*.{mjs,ts}'],
+      ignore: ['public/**', 'scripts/*.d.mts'],
+    },
+    'apps/lattice': {
+      entry: ['postcss.config.mjs'],
     },
     'apps/mumak-react': {
-      entry: ['src/**/*.{ts,tsx}', 'index.html', 'vite.config.ts', 'vitest.config.js'],
-      project: ['**/*.{ts,tsx}'],
-      ignore: [
-        'dist/**',
-        'node_modules/**',
-        '**/*.test.{ts,tsx}',
-        '**/*.spec.{ts,tsx}',
-        '__tests__/**',
-        'e2e/**',
-        'playwright.config.*',
-      ],
-      ignoreDependencies: [
-        '@playwright/test',
-        '@testing-library/jest-dom',
-        '@testing-library/react',
-        '@testing-library/user-event',
-        '@vitest/coverage-v8',
-        '@vitest/ui',
-        'jsdom',
-        'vitest',
-      ],
+      entry: ['postcss.config.mjs'],
+    },
+    'apps/interview': {
+      entry: ['scripts/*.mjs'],
     },
     'apps/mumak-native': {
-      entry: [
-        'app/**/*.{ts,tsx}',
-        'components/**/*.{ts,tsx}',
-        'hooks/**/*.{ts,tsx}',
-        'constants/**/*.{ts,tsx}',
-        'metro.config.js',
-        'app.json',
-      ],
-      project: ['**/*.{ts,tsx}'],
-      ignore: ['.expo/**', 'node_modules/**', '**/*.test.{ts,tsx}', '__tests__/**', 'jest.config.*', 'scripts/**'],
-      ignoreDependencies: ['@types/jest', 'jest', 'jest-expo'],
+      // expo 플러그인은 app.json에 updates.enabled: false가 없으면 expo-updates를 기대한다.
+      // 이 앱은 OTA 업데이트를 쓰지 않아 expo-updates를 설치하지 않는다.
+      ignoreDependencies: ['expo-updates'],
     },
     'packages/ui': {
-      entry: ['src/**/*.{ts,tsx}', 'postcss.config.mjs'],
-      project: ['**/*.{ts,tsx}'],
-      ignore: ['node_modules/**', 'dist/**', '**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
-    },
-    'packages/shared': {
-      entry: ['src/**/*.{ts,tsx}'],
-      project: ['**/*.{ts,tsx}'],
-      ignore: ['node_modules/**', '**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
-    },
-    'packages/typescript-config': {
-      entry: ['**/*.json'],
-      project: ['**/*.json'],
-      ignore: ['node_modules/**'],
+      // shadcn CLI는 컴포넌트 추가 시 수동 실행한다(shadcn 스킬, packages/ui/components.json).
+      // postcss-load-config는 postcss.config.mjs의 JSDoc 타입 주석에서만 참조한다.
+      ignoreDependencies: ['shadcn', 'postcss-load-config'],
     },
   },
-  ignore: [
-    '**/node_modules/**',
-    '**/.next/**',
-    '**/out/**',
-    '**/dist/**',
-    '**/.turbo/**',
-    '**/coverage/**',
-    '**/test-results/**',
-    '**/playwright-report/**',
-    '**/*.tsbuildinfo',
-    '**/pnpm-lock.yaml',
-    '**/.env*',
-  ],
-  ignoreDependencies: [
-    '@playwright/test',
-    '@testing-library/jest-dom',
-    '@testing-library/react',
-    '@testing-library/user-event',
-    '@types/jest',
-    '@types/node',
-    '@types/react',
-    '@types/react-dom',
-    '@vitest/coverage-v8',
-    '@vitest/ui',
-    'jest',
-    'jest-environment-jsdom',
-    'jsdom',
-    'postcss',
-    'postcss-load-config',
-    'typescript',
-    'vitest',
-  ],
 };
 
 export default config;
