@@ -1,3 +1,3 @@
-import { createViteAppVitestConfig } from '@mumak/vitest-config/create-vite-app-vitest-config';
+import { createVitestConfig } from '@mumak/vitest-config/create-vitest-config';
 
-export default createViteAppVitestConfig({ appDir: import.meta.dirname });
+export default createVitestConfig({ appDir: import.meta.dirname });

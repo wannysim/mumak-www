@@ -1,10 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 
 import { createR2Store } from '../r2-store';
 
 it('lists only the public blog prefix with bounded pages and passes continuation tokens unchanged', async () => {
-  const send = jest.spyOn(S3Client.prototype, 'send').mockResolvedValueOnce({
+  const send = vi.spyOn(S3Client.prototype, 'send').mockResolvedValueOnce({
     Contents: [{ Key: 'blog/image', Size: 123, LastModified: new Date('2026-09-18T00:00:00Z') }],
     IsTruncated: true,
     NextContinuationToken: 'next',

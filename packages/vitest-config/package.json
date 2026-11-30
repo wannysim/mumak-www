@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./create-vite-app-vitest-config": "./src/create-vite-app-vitest-config.ts",
+    "./create-vitest-config": "./src/create-vitest-config.ts",
     "./setup/jsdom-mocks": "./src/setup/jsdom-mocks.ts"
   },
   "scripts": {

@@ -15,15 +15,15 @@ const result = {
 
 describe('ImageUploadForm', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     Reflect.deleteProperty(global, 'fetch');
   });
 
   it('keeps publishing disabled until file and alt are present', async () => {
     const user = userEvent.setup();
-    const fetchMock = jest.fn();
+    const fetchMock = vi.fn();
     Object.defineProperty(global, 'fetch', { configurable: true, value: fetchMock });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
 
     const publish = screen.getByRole('button', { name: '이미지 발행' });
     expect(publish).toBeDisabled();
@@ -39,7 +39,7 @@ describe('ImageUploadForm', () => {
 
   it('allows an explicitly decorative image without meaningful alt', async () => {
     const user = userEvent.setup();
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
 
     await user.upload(
       screen.getByLabelText('업로드 이미지'),
@@ -59,13 +59,13 @@ describe('ImageUploadForm', () => {
       uploadUrl: 'https://r2.example/upload',
       headers: { 'Content-Type': 'application/octet-stream', 'If-None-Match': '*' },
     };
-    const fetchSpy = jest
+    const fetchSpy = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ticket })
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ ok: true, json: async () => result });
     Object.defineProperty(global, 'fetch', { configurable: true, value: fetchSpy });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
     await user.upload(screen.getByLabelText('업로드 이미지'), file);
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
     fireEvent.submit(screen.getByRole('button', { name: '이미지 발행' }).closest('form')!);
@@ -115,7 +115,7 @@ describe('ImageUploadForm', () => {
       '수정한 설명'
     );
 
-    jest.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
     await user.click(screen.getByRole('button', { name: 'snippet 복사' }));
     expect(screen.getByText('복사하지 못했습니다. 코드를 직접 선택해 복사하세요.')).toBeInTheDocument();
 
@@ -125,7 +125,7 @@ describe('ImageUploadForm', () => {
 
   it.each(['admission', 'transfer'])('stops before publication on R2 %s failure', async failure => {
     const user = userEvent.setup();
-    const fetchSpy = jest
+    const fetchSpy = vi
       .fn()
       .mockResolvedValueOnce(
         failure === 'admission'
@@ -137,7 +137,7 @@ describe('ImageUploadForm', () => {
       )
       .mockResolvedValueOnce({ ok: false });
     Object.defineProperty(global, 'fetch', { configurable: true, value: fetchSpy });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
     await user.upload(screen.getByLabelText('업로드 이미지'), new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' }));
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
     fireEvent.submit(screen.getByRole('button', { name: '이미지 발행' }).closest('form')!);
@@ -153,12 +153,12 @@ describe('ImageUploadForm', () => {
     const user = userEvent.setup();
     Object.defineProperty(global, 'fetch', {
       configurable: true,
-      value: jest.fn().mockResolvedValue({
+      value: vi.fn().mockResolvedValue({
         ok: false,
         json: async () => ({ error: '저장 공간이 부족합니다.' }),
       }),
     });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
 
     await user.upload(screen.getByLabelText('업로드 이미지'), new File(['jpeg'], 'photo.jpg'));
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
@@ -173,9 +173,9 @@ describe('ImageUploadForm', () => {
     const user = userEvent.setup();
     Object.defineProperty(global, 'fetch', {
       configurable: true,
-      value: jest.fn().mockRejectedValue('network failure'),
+      value: vi.fn().mockRejectedValue('network failure'),
     });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
 
     await user.upload(screen.getByLabelText('업로드 이미지'), new File(['jpeg'], 'photo.jpg'));
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
@@ -187,15 +187,15 @@ describe('ImageUploadForm', () => {
 
 describe('upload authorization and publication failures', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     Reflect.deleteProperty(global, 'fetch');
   });
 
   it.each(['admission', 'publication'])('returns to login on %s 401 without reading its body', async stage => {
     const user = userEvent.setup();
-    const expired = jest.fn();
-    const unauthorized = { ok: false, status: 401, json: jest.fn() };
-    const fetchMock = jest.fn();
+    const expired = vi.fn();
+    const unauthorized = { ok: false, status: 401, json: vi.fn() };
+    const fetchMock = vi.fn();
     if (stage === 'publication') {
       fetchMock.mockResolvedValueOnce({
         ok: true,
@@ -218,7 +218,7 @@ describe('upload authorization and publication failures', () => {
 
   it('shows a publication failure and allows retry without a snippet', async () => {
     const user = userEvent.setup();
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
         ok: true,
@@ -227,7 +227,7 @@ describe('upload authorization and publication failures', () => {
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: '공개 URL 검증 실패' }) });
     Object.defineProperty(global, 'fetch', { configurable: true, value: fetchMock });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
     await user.upload(screen.getByLabelText('업로드 이미지'), new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' }));
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
     fireEvent.submit(screen.getByRole('button', { name: '이미지 발행' }).closest('form')!);
@@ -238,11 +238,11 @@ describe('upload authorization and publication failures', () => {
 
   it('rejects oversized files before admission', async () => {
     const user = userEvent.setup();
-    const fetchMock = jest.fn();
+    const fetchMock = vi.fn();
     Object.defineProperty(global, 'fetch', { configurable: true, value: fetchMock });
     const file = new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' });
     Object.defineProperty(file, 'size', { value: 32 * 1024 * 1024 + 1 });
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
     await user.upload(screen.getByLabelText('업로드 이미지'), file);
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
     fireEvent.submit(screen.getByRole('button', { name: '이미지 발행' }).closest('form')!);
@@ -254,7 +254,7 @@ describe('upload authorization and publication failures', () => {
 it('guards publishing during C loading and leaves focus ready for retry after failure', async () => {
   const user = userEvent.setup();
   let finish!: (response: { ok: boolean; status: number; json: () => Promise<object> }) => void;
-  const fetchSpy = jest.fn().mockImplementation(
+  const fetchSpy = vi.fn().mockImplementation(
     () =>
       new Promise(resolve => {
         finish = resolve;
@@ -262,7 +262,7 @@ it('guards publishing during C loading and leaves focus ready for retry after fa
   );
   Object.defineProperty(global, 'fetch', { configurable: true, value: fetchSpy });
   try {
-    render(<ImageUploadForm onSessionExpired={jest.fn()} />);
+    render(<ImageUploadForm onSessionExpired={vi.fn()} />);
     await user.upload(screen.getByLabelText('업로드 이미지'), new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' }));
     await user.type(screen.getByLabelText('대체 텍스트'), '설명');
     const button = screen.getByRole('button', { name: '이미지 발행' });

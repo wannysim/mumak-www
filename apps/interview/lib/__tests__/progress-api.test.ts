@@ -6,11 +6,11 @@ import { emptyProgress } from '../progress';
 import { readCloudProgress, writeCloudProgress } from '../progress-repository';
 
 let mockCookies: { value: string }[] = [];
-jest.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => mockCookies }) }));
-jest.mock('../progress-repository', () => ({ readCloudProgress: jest.fn(), writeCloudProgress: jest.fn() }));
+vi.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => mockCookies }) }));
+vi.mock('../progress-repository', () => ({ readCloudProgress: vi.fn(), writeCloudProgress: vi.fn() }));
 const origin = 'https://interview.example.com';
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   Object.assign(process.env, {
     INTERVIEW_ORIGIN: origin,
     INTERVIEW_TOKEN_SHA256: 'a'.repeat(64),
@@ -39,7 +39,7 @@ it('rejects cross-origin and malformed writes before storage access', async () =
 });
 it('returns the newer server record on a stale write, without caching it', async () => {
   const document = { revision: randomUUID(), progress: emptyProgress() };
-  jest.mocked(writeCloudProgress).mockResolvedValue({ accepted: false, document });
+  vi.mocked(writeCloudProgress).mockResolvedValue({ accepted: false, document });
   const response = await PUT(
     new Request(origin + '/api/progress', {
       method: 'PUT',
@@ -52,7 +52,7 @@ it('returns the newer server record on a stale write, without caching it', async
   expect(response.headers.get('cache-control')).toContain('no-store');
 });
 it('a database outage is an error, never an empty replacement record', async () => {
-  jest.mocked(readCloudProgress).mockRejectedValue(new Error('unavailable'));
+  vi.mocked(readCloudProgress).mockRejectedValue(new Error('unavailable'));
   const response = await GET(new Request(origin + '/api/progress'));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: 'storage_unavailable' });

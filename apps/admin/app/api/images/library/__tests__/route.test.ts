@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { createHash } from 'node:crypto';
 
 import { readAdminAuthConfig } from '@/src/shared/lib/admin-auth-config';
@@ -7,16 +7,16 @@ import { createR2Store } from '@/src/shared/lib/r2-store';
 
 import { GET } from '../route';
 
-jest.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: jest.fn() }));
+vi.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: vi.fn() }));
 const env = { ...process.env };
-const listImages = jest.fn();
+const listImages = vi.fn();
 const origin = 'https://admin.example.com';
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.MEDIA_ADMIN_ORIGIN = origin;
   process.env.MEDIA_ADMIN_SESSION_SECRET = 'a'.repeat(64);
   process.env.MEDIA_ADMIN_TOKEN_SHA256 = createHash('sha256').update('secret').digest('hex');
-  jest.mocked(createR2Store).mockReturnValue({ listImages, get: jest.fn(), put: jest.fn(), presign: jest.fn() });
+  vi.mocked(createR2Store).mockReturnValue({ listImages, get: vi.fn(), put: vi.fn(), presign: vi.fn() });
   listImages.mockResolvedValue({ objects: [], cursor: null });
 });
 afterEach(() => {

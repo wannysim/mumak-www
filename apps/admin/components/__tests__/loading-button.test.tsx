@@ -7,8 +7,8 @@ import { LoadingButton } from '@mumak/ui/components/loading-button';
 // The shared package has no DOM test runner; its consuming app verifies the contract.
 it('preserves the native button and blocks activation while keeping pending focus', async () => {
   const user = userEvent.setup();
-  const click = jest.fn();
-  const submit = jest.fn(event => event.preventDefault());
+  const click = vi.fn();
+  const submit = vi.fn(event => event.preventDefault());
   const ref = createRef<HTMLButtonElement>();
   const view = (loading: boolean) => (
     <form onSubmit={submit}>
@@ -39,7 +39,7 @@ it('preserves the native button and blocks activation while keeping pending focu
 });
 
 it('keeps validation-disabled state distinct from loading', async () => {
-  const click = jest.fn();
+  const click = vi.fn();
   render(
     <LoadingButton disabled loadingLabel="저장 중…" onClick={click}>
       저장

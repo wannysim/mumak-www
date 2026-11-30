@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { createHash } from 'node:crypto';
 
 import { createR2Uploader } from '@/src/entities/image/r2-upload';
@@ -9,25 +9,25 @@ import { createR2Store } from '@/src/shared/lib/r2-store';
 import { POST } from '../route';
 import { POST as issueUpload } from '../uploads/route';
 
-jest.mock('@/src/entities/image/r2-upload', () => ({
-  ...jest.requireActual('@/src/entities/image/r2-upload'),
-  createR2Uploader: jest.fn(),
+vi.mock('@/src/entities/image/r2-upload', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/src/entities/image/r2-upload')>()),
+  createR2Uploader: vi.fn(),
 }));
-jest.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: jest.fn() }));
+vi.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: vi.fn() }));
 function testCookie() {
   const config = readAdminAuthConfig();
   return `${sessionCookieName(config)}=${createSession(config)}`;
 }
 const origin = 'https://admin.example.com';
-const issue = jest.fn();
-const publish = jest.fn();
+const issue = vi.fn();
+const publish = vi.fn();
 const previousEnv = { ...process.env };
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.MEDIA_ADMIN_ORIGIN = origin;
   process.env.MEDIA_ADMIN_SESSION_SECRET = 'a'.repeat(64);
   process.env.MEDIA_ADMIN_TOKEN_SHA256 = createHash('sha256').update('secret').digest('hex');
-  jest.mocked(createR2Uploader).mockReturnValue({ issue, publish });
+  vi.mocked(createR2Uploader).mockReturnValue({ issue, publish });
   issue.mockResolvedValue({ ticketId: 'ticket' });
   publish.mockResolvedValue({ duplicate: false });
 });
@@ -63,7 +63,7 @@ it.each([POST, issueUpload])('rejects unauthorized and raw requests before acces
 it('fails closed when the operator token is missing', async () => {
   const uploadRequest = request({ ticketId: 'ticket' });
   delete process.env.MEDIA_ADMIN_TOKEN_SHA256;
-  const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   expect((await POST(uploadRequest)).status).toBe(500);
   expect(createR2Store).not.toHaveBeenCalled();
   log.mockRestore();
