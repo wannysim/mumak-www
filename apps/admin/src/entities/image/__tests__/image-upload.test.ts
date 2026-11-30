@@ -1,10 +1,18 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import { statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 
 import { ImageUploadError, isImageManifest, toResult, verifyPublicImages, withPreparedImage } from '../image-upload';
+
+// 소스는 node:fs/promises의 named export를 import한다. ESM에서는 builtin named export가 import 시점에
+// 고정돼 fs.promises 객체에 건 spy가 닿지 않으므로, 기본은 실제 구현에 위임하는 mock으로 바꿔 둔다.
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, statfs: vi.fn(actual.statfs), writeFile: vi.fn(actual.writeFile) };
+});
 
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 let input: Buffer;
@@ -14,7 +22,7 @@ beforeAll(async () => {
     .jpeg()
     .toBuffer();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe('temporary image preparation', () => {
   it('preserves source-v1 identity for the pinned EXIF-oriented fixture', async () => {
@@ -97,7 +105,7 @@ describe('temporary image preparation', () => {
     [Buffer.from('not jpeg'), 'unsupported_media_type'],
     [Buffer.from([0xff, 0xd8, 0xff, 0x00]), 'invalid_image'],
   ])('rejects invalid input before invoking the consumer', async (bytes, code) => {
-    const consume = jest.fn();
+    const consume = vi.fn();
     await expect(withPreparedImage(bytes, consume)).rejects.toMatchObject({ code });
     expect(consume).not.toHaveBeenCalled();
   });
@@ -129,7 +137,7 @@ describe('temporary image preparation', () => {
       .toFormat(format)
       .toBuffer();
     expect((await sharp(bytes).metadata()).pages).toBe(2);
-    const consume = jest.fn();
+    const consume = vi.fn();
     await expect(withPreparedImage(bytes, consume)).rejects.toMatchObject({ code: 'animated_image' });
     expect(consume).not.toHaveBeenCalled();
   });
@@ -137,12 +145,12 @@ describe('temporary image preparation', () => {
   it('rejects APNG animation control chunks and unsupported SVG/TIFF inputs', async () => {
     const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
     const animationChunk = Buffer.concat([Buffer.alloc(4), Buffer.from('acTL'), Buffer.alloc(4)]);
-    await expect(withPreparedImage(Buffer.concat([pngHeader, animationChunk]), jest.fn())).rejects.toMatchObject({
+    await expect(withPreparedImage(Buffer.concat([pngHeader, animationChunk]), vi.fn())).rejects.toMatchObject({
       code: 'animated_image',
     });
     const tiff = await sharp(input).tiff().toBuffer();
     for (const bytes of [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>'), tiff]) {
-      await expect(withPreparedImage(bytes, jest.fn())).rejects.toMatchObject({ code: 'unsupported_media_type' });
+      await expect(withPreparedImage(bytes, vi.fn())).rejects.toMatchObject({ code: 'unsupported_media_type' });
     }
   });
 
@@ -163,15 +171,13 @@ describe('temporary image preparation', () => {
     });
   });
   it.each(['ENOSPC', 'EDQUOT', 'EIO'])('classifies temporary storage failure %s', async code => {
-    jest.spyOn(fs, 'writeFile').mockRejectedValueOnce(Object.assign(new Error(code), { code }));
+    vi.mocked(writeFile).mockRejectedValueOnce(Object.assign(new Error(code), { code }));
     await expect(withPreparedImage(input, async () => true)).rejects.toMatchObject({
       code: code === 'EIO' ? 'storage_failure' : 'insufficient_storage',
     });
   });
   it('rejects insufficient temporary disk space before writing input', async () => {
-    jest
-      .spyOn(fs, 'statfs')
-      .mockResolvedValueOnce({ bavail: 0n, bsize: 4096n } as Awaited<ReturnType<typeof fs.statfs>>);
+    vi.mocked(statfs).mockResolvedValueOnce({ bavail: 0n, bsize: 4096n } as Awaited<ReturnType<typeof statfs>>);
     await expect(withPreparedImage(input, async () => true)).rejects.toMatchObject({ code: 'insufficient_storage' });
   });
 });
@@ -179,7 +185,7 @@ describe('temporary image preparation', () => {
 describe('public rendition verification', () => {
   it('checks both renditions against their manifest before returning', async () => {
     await withPreparedImage(input, async ({ manifest, files }) => {
-      const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async url => {
+      const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async url => {
         const webp = String(url).endsWith('.webp');
         return new Response(new Uint8Array(await fs.readFile(webp ? files.webp : files.jpeg)), {
           headers: { 'Content-Type': webp ? 'image/webp' : 'image/jpeg' },
@@ -194,7 +200,7 @@ describe('public rendition verification', () => {
   it('rejects wrong status, MIME, missing body, length, checksum and transport failures', async () => {
     await withPreparedImage(input, async ({ manifest, files }) => {
       const bytes = new Uint8Array(await fs.readFile(files.jpeg));
-      const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async () => {
+      const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async () => {
         const attempt = fetchSpy.mock.calls.length;
         const headers = { 'Content-Type': 'image/jpeg' };
         if (attempt === 1) return new Response(bytes, { headers: { 'Content-Type': 'text/plain' } });

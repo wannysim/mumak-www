@@ -104,7 +104,7 @@ runs:
         fi
 
         # 앱이 영향을 받는 workspace package는 apps.yml에 손으로 적지 않고 package.json에서 읽는다.
-        # 손으로 적던 목록은 drift가 났다(8개 앱 모두 @mumak/playwright-config를 쓰는데 quant에만 적혀 있었음).
+        # 손으로 적던 목록은 drift가 났다(모든 앱이 @mumak/playwright-config를 쓰는데 한 앱에만 적혀 있었음).
         # package 간 의존(예: ui -> typescript-config)도 따라가도록 transitive로 푼다.
         PACKAGE_INDEX=$(for PKG_JSON in packages/*/package.json; do
           [ -f "$PKG_JSON" ] || continue

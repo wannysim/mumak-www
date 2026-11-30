@@ -5,7 +5,7 @@ import Page from '../app/page';
 import '@testing-library/jest-dom';
 
 // Mock the UI components
-jest.mock('@mumak/ui/components/button', () => ({
+vi.mock('@mumak/ui/components/button', () => ({
   Button: ({ children, onClick, ...props }: React.ComponentProps<'button'>) => (
     <button onClick={onClick} {...props}>
       {children}

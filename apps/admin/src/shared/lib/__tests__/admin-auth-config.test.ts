@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 import { createHash } from 'node:crypto';
 
@@ -14,7 +14,8 @@ const validEnv = {
 describe('readAdminAuthConfig', () => {
   it('accepts an HTTPS origin and hashed token without storage configuration', () => {
     expect(readAdminAuthConfig(validEnv)).toMatchObject({
-      expectedOrigin: validEnv.MEDIA_ADMIN_ORIGIN,
+      origin: validEnv.MEDIA_ADMIN_ORIGIN,
+      cookieName: '__Host-mumak-admin-session',
     });
   });
 
@@ -23,7 +24,7 @@ describe('readAdminAuthConfig', () => {
       readAdminAuthConfig({
         ...validEnv,
         MEDIA_ADMIN_ORIGIN: 'http://admin.mumak.localhost:1355',
-      }).expectedOrigin
+      }).origin
     ).toBe('http://admin.mumak.localhost:1355');
   });
 
@@ -34,5 +35,11 @@ describe('readAdminAuthConfig', () => {
     ['MEDIA_ADMIN_SESSION_SECRET', 'short'],
   ])('rejects an unsafe %s value', (key, value) => {
     expect(() => readAdminAuthConfig({ ...validEnv, [key]: value })).toThrow(`Invalid ${key}`);
+  });
+
+  it('reports a missing variable by name', () => {
+    expect(() => readAdminAuthConfig({ ...validEnv, MEDIA_ADMIN_SESSION_SECRET: undefined })).toThrow(
+      'Missing MEDIA_ADMIN_SESSION_SECRET'
+    );
   });
 });

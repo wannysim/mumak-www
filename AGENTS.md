@@ -66,6 +66,9 @@ Turborepo 기반 모노레포. 공유 패키지는 `packages/`, 앱은 `apps/`�
 | `@mumak/ui`                | shadcn/ui 기반 공유 컴포넌트 (웹 전용)           |
 | `@mumak/shared`            | 플랫폼 무관 공유 로직 (hooks, utils, types, api) |
 | `@mumak/typescript-config` | TypeScript 설정                                  |
+| `@mumak/playwright-config` | 앱 공통 Playwright 설정 팩토리                   |
+| `@mumak/vitest-config`     | 앱 공통 Vitest 설정 팩토리와 jsdom mock          |
+| `@mumak/session`           | admin·interview 운영자 로그인 세션 (서버 전용)   |
 
 | 앱                  | 설명                                    |
 | ------------------- | --------------------------------------- |
@@ -75,6 +78,8 @@ Turborepo 기반 모노레포. 공유 패키지는 `packages/`, 앱은 `apps/`�
 | `apps/mumak-react`  | React + Vite                            |
 | `apps/blog`         | 블로그 (FSD + MDX)                      |
 | `apps/mumak-native` | Expo (React Native + expo-router)       |
+| `apps/karaoke`      | 모바일 노래방 연습 웹앱 (React + Vite)  |
+| `apps/lattice`      | 손 제스처 비디오 필터 실험 (Vite)       |
 
 각 앱/패키지의 세부 규칙은 해당 디렉터리의 `AGENTS.md`를 참조.
 
@@ -93,277 +98,52 @@ Turborepo 기반 모노레포. 공유 패키지는 `packages/`, 앱은 `apps/`�
 
 ## 네이밍 컨벤션
 
-- 폴더명: **kebab-case** (`post-card`, `switch-theme`)
-- 파일명: **kebab-case** (`counter.tsx`, `theme-provider.tsx`) — FSD `ui/` 디렉터리 내부도 동일 (`post-card.tsx`)
-- 컴포넌트 export 이름은 PascalCase named export (`export function PostCard`)
-- 테스트 파일: `*.test.ts(x)`, E2E는 `*.spec.ts`
-- 설정 파일: kebab-case (`jest.config.mjs`, `vite.config.ts`)
-- `apps/blog`의 FSD 모듈도 컴포넌트 파일은 **kebab-case** (`post-card.tsx`) — `apps/blog/AGENTS.md` 참조
-- 예외: `README.md`, `AGENTS.md`, `CLAUDE.md`, `SKILL.md` 등 관례적 대문자 문서 파일명은 그대로 둔다.
-
-### 테스트 폴더 구조
-
-- 단위 테스트: 소스와 colocate된 `__tests__/` 폴더
-- E2E 테스트: 프로젝트 루트의 `e2e/` 폴더
-
-```
-src/
-├── components/
-│   └── counter.tsx
-├── __tests__/
-│   └── counter.test.tsx
-e2e/
-└── home.spec.ts
-```
-
----
+- 폴더·파일·설정 파일명은 kebab-case (`post-card/`, `theme-provider.tsx`, `vite.config.ts`). `apps/blog` FSD `ui/` 내부도 동일.
+- 컴포넌트는 PascalCase named export (`export function PostCard`).
+- 단위 테스트는 소스와 colocate된 `__tests__/{소스파일명}.test.ts(x)`, E2E는 앱 루트 `e2e/{페이지명}.spec.ts`.
+- 예외: `README.md`, `AGENTS.md`, `CLAUDE.md`, `SKILL.md` 등 관례적 대문자 문서 파일명.
 
 ## TypeScript
 
-- 의미 있는 함수/변수 이름을 주석보다 우선한다.
-- 대규모 변경 시 `knip`으로 미사용 코드를 제거한다.
 - `any`로 캐스팅하지 않는다.
-
----
+- 미사용 의존성·파일은 CI `Quality (root only)`의 `pnpm knip:ci`가 막는다. 대규모 변경 뒤에는 export까지 보는 `pnpm knip`도 확인한다. 오탐은 `knip.config.ts`에 근거 주석과 함께 등록한다.
 
 ## Import 패턴
 
-### 절대경로 우선
-
-- 항상 절대경로를 사용: `@/`, `@/src/` alias
-- 모노레포 패키지: `@mumak/ui/...`
-
-```typescript
-// Good
-import { Counter } from '@/components/counter';
-import { formatDate } from '@/src/shared/lib/date';
-import { Button } from '@mumak/ui/components/button';
-
-// Bad
-import { Counter } from '../components/counter';
-import { Button } from '../../packages/ui/src/components/button';
-```
-
-### 상대경로 허용 예외
-
-- 같은 모듈 내부 sibling import
-- 테스트 파일에서 테스트 대상 import
-
-```typescript
-// 같은 모듈 내부 (허용)
-import { PostCard } from '../ui/PostCard';
-
-// 테스트 파일 (허용)
-import { Counter } from '../components/counter';
-```
-
-### Import 순서
-
-1. React / 외부 라이브러리
-2. 모노레포 패키지 (`@mumak/*`)
-3. 절대경로 내부 모듈 (`@/`, `@/src/`)
-4. 상대경로 (필요시)
-5. CSS / 스타일
-
-```typescript
-import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
-
-import { Button } from '@mumak/ui/components/button';
-
-import { useAuth } from '@/hooks/use-auth';
-import { formatDate } from '@/lib/date';
-
-import '@mumak/ui/globals.css';
-import './styles.css';
-```
-
----
+- 내부 모듈은 절대경로(`@/`, `@/src/`), 모노레포 패키지는 `@mumak/ui/...`. `../../packages/...` 같은 상대경로 금지.
+- 상대경로는 같은 모듈 내부 sibling(`../ui/post-card`)과 테스트 파일의 테스트 대상 import에만 쓴다.
+- 순서(React·외부 → `@mumak/*` → `@/` → 상대경로 → CSS)는 `.oxfmtrc.jsonc`가 자동 정렬한다.
 
 ## React 컴포넌트 패턴
 
-### Export
+- 재사용 컴포넌트는 named export. default export는 Next.js 페이지·레이아웃과 설정 파일만.
+- props는 별도 `interface` 대신 `React.ComponentProps<'button'> & VariantProps<typeof buttonVariants>`처럼 타이핑한다.
+- 파일 순서: `'use client'`(필요시) → import → `cva` variants → 컴포넌트(hooks → handlers → render) → 파일 끝 `export { Component, variants }`.
+- 거대한 JSX는 작은 컴포넌트로 쪼개고, 함께 변하는 코드는 colocate한다. `useEffect`는 외부 시스템 동기화에만 쓴다.
 
-- 재사용 컴포넌트는 **named export**
-- Next.js 페이지/레이아웃, 설정 파일만 **default export**
+## Next.js · Tailwind
 
-```typescript
-// Good
-export function Counter() { ... }
-export function ThemeProvider({ children }: ...) { ... }
-
-// Bad (일반 컴포넌트)
-export default function Counter() { ... }
-
-// Good (Next.js 페이지)
-export default function Page() { ... }
-export default function RootLayout({ children }: ...) { ... }
-```
-
-### Props
-
-- **`React.ComponentProps<>`** 로 props 타이핑 — 별도 `interface` 정의 지양
-
-```typescript
-// Good
-function Button({
-  className,
-  variant,
-  ...props
-}: React.ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
-  // ...
-}
-
-// Bad
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'default' | 'destructive';
-}
-function Button({ className, variant, ...props }: ButtonProps) { ... }
-```
-
-### 구조
-
-```typescript
-'use client'; // 필요시
-
-import * as React from 'react';
-import { cn } from '@mumak/ui/lib/utils';
-
-const variants = cva(...); // variants 먼저
-
-function Component({ className, ...props }: ...) {
-  // hooks
-  // handlers
-  // render
-}
-
-export { Component, variants }; // 파일 끝에서 export
-```
-
-### 기타
-
-- 거대한 JSX 블록을 피하고 작은 컴포넌트로 쪼갠다.
-- 함께 변하는 코드는 colocate한다.
-- `useEffect`는 꼭 필요할 때만 사용한다.
-
----
-
-## Next.js
-
-- RSC에서 데이터 페칭을 우선한다.
-- RSC → 클라이언트 컴포넌트로 내려가는 prop의 직렬화 크기에 주의한다.
-- `next/image`의 `priority`는 LCP 이미지에만 사용한다.
-
----
-
-## Tailwind
-
-- v4 + shadcn/ui만 사용한다.
-- 대부분 빌트인 값으로 표현하고, 글로벌 CSS는 최소화한다.
+- 데이터 페칭은 RSC 우선. RSC → 클라이언트 컴포넌트 prop의 직렬화 크기에 주의한다.
+- `next/image`의 `priority`는 LCP 이미지에만.
+- Tailwind v4 + shadcn/ui만 쓰고, 빌트인 값 위주로 표현하며 글로벌 CSS는 최소화한다.
 
 ---
 
 ## 테스트 작성 규칙
 
-### 기본 원칙
-
-- 기능을 수정하거나 회귀 위험이 있는 리팩토링을 했다면, 테스트 추가/수정 필요성을 항상 검토한다.
-- 테스트 파일만 작성하고 실행하지 않은 채 끝내지 않는다.
-- "테스트가 있었음"보다 "이번 변경을 실제로 막아주는 테스트인지"를 우선한다.
-- 동작 변경이 없다고 주장하는 리팩토링일수록 회귀를 더 의심한다.
-
-### 네이밍
-
-- 단위 테스트: `{소스파일명}.test.ts(x)`
-- E2E 테스트: `{페이지명}.spec.ts`
-
-```
-components/counter.tsx     → __tests__/counter.test.tsx
-app/page.tsx              → e2e/home.spec.ts
-```
-
-### Jest (단위 테스트)
-
-```typescript
-import { render, screen } from '@testing-library/react';
-import { Counter } from '../components/counter';
-
-describe('Counter', () => {
-  it('should render initial count', () => {
-    render(<Counter />);
-    expect(screen.getByText('0')).toBeInTheDocument();
-  });
-
-  describe('when clicked', () => {
-    it('should increment count', async () => {
-      // ...
-    });
-  });
-});
-```
-
-### Playwright (E2E)
-
-```typescript
-import { expect, test } from '@playwright/test';
-
-test.describe('Home Page', () => {
-  test('should display intro section', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.getByRole('heading')).toBeVisible();
-  });
-});
-```
-
-### 무엇을 검증할지
-
-- 새 기능: 핵심 성공 경로 + 대표 실패 경로
-- 버그 수정: 재현 케이스를 우선 테스트로 고정
-- 리팩토링: 기존 동작이 유지되는지 회귀 방지
-- 접근성/내비게이션 변경: keyboard, role, landmark, heading 흐름 우선
-
-### Selector 원칙
-
-- Playwright와 RTL 모두 **접근성 기반 selector**를 우선한다.
-- 권장 순서:
-  1. `getByRole`
-  2. `getByLabelText` / `getByPlaceholderText`
-  3. `getByText`
-  4. 필요한 경우에만 `data-testid`
-- 피해야 할 패턴: `nth-child`, 과도하게 긴 CSS selector, 스타일/구조에 강하게 결합된 selector, 번역 문구가 자주 바뀌는 영역을 텍스트로만 고정하는 방식.
-
-### Flaky 방지
-
-- 임의의 `waitForTimeout` 사용을 피한다.
-- 비동기 UI는 상태 변화나 접근 가능한 요소의 등장으로 기다린다.
-- E2E는 기존 로컬 dev 서버에 붙이기보다, 저장소에 정의된 `webServer` 흐름을 신뢰한다.
-- Next 앱은 `.next` 상태, 포트 점유, 기존 서버 재사용이 원인이 될 수 있으므로 환경 문제를 먼저 의심한다.
+- 기능 수정이나 회귀 위험이 있는 리팩토링이면 테스트 추가·수정을 검토하고, 작성한 테스트는 반드시 실행한다.
+- "테스트가 있다"보다 "이번 변경의 회귀를 실제로 잡는가"가 기준이다. 동작 변경이 없다는 리팩토링일수록 더 의심한다.
+- 러너(Jest/Vitest)는 앱마다 다르다. `apps/<app>/package.json`의 `test:ci`를 기준으로 삼는다.
+- 무엇을 검증할지: 새 기능은 성공 경로 + 대표 실패 경로, 버그 수정은 재현 케이스를 먼저 테스트로 고정, 접근성·내비게이션 변경은 keyboard·role·landmark·heading 흐름.
+- selector는 `getByRole` → `getByLabelText`/`getByPlaceholderText` → `getByText` → 필요할 때만 `data-testid`. `nth-child`, 긴 CSS selector, 자주 바뀌는 번역 문구만으로 고정하는 방식은 피한다.
+- `waitForTimeout` 대신 상태 변화나 접근 가능한 요소의 등장을 기다린다.
 
 ### 이 저장소의 E2E 관점
 
-- `apps/admin`, `apps/blog`, `apps/mumak-next`, `apps/mumak-react`, `apps/mumak-native`가 Playwright E2E 대상.
-- E2E는 빌드 결과 기반 서버 실행을 전제로 한다.
+- E2E 대상 앱의 정본은 `.github/app-config/apps.yml`의 `hasE2E`다. 현재는 `apps/*` 8개 앱 모두 Playwright E2E 대상.
+- E2E는 빌드 결과 기반 서버 실행을 전제로 한다. 기존 로컬 dev 서버에 붙이지 말고 저장소의 `webServer` 흐름을 쓴다.
 - `playwright.config.*`, `e2e/**`, 라우팅, 레이아웃, 메타데이터, UI 상호작용 변경 시 E2E 필요성을 적극 검토한다.
-- `apps/blog`는 standalone 기반 경로를 사용하므로, 로컬 실패 시 `apps/blog/.next` 상태도 확인한다.
-
-### 테스트 파일 내 Import 경로
-
-```typescript
-// 테스트 대상은 상대경로 OK
-import { Counter } from '../components/counter';
-
-// 유틸리티는 절대경로
-import { mockUser } from '@/test/mocks';
-```
-
-### 완료 전 체크리스트
-
-- [ ] 이번 변경이 막아야 하는 회귀를 테스트가 실제로 잡는가?
-- [ ] 테스트를 직접 실행했는가?
-- [ ] flaky 가능성이 높은 selector/wait 패턴을 피했는가?
-- [ ] UI/라우팅 변경이면 E2E 필요성을 검토했는가?
-
----
+- 실패하면 앱 코드보다 `.next` 상태, 포트 점유, 기존 서버 재사용을 먼저 의심한다. `apps/blog`는 standalone 경로라 `apps/blog/.next`도 확인한다.
 
 ## Turborepo / CI
 
@@ -374,7 +154,8 @@ import { mockUser } from '@/test/mocks';
 - 앱 전용 태스크·env·outputs는 루트 `turbo.json`의 `app#task`가 아니라 `apps/<app>/turbo.json`(`"extends": ["//"]`)에 둔다. 루트 `app#task`는 base 정의를 통째로 대체해 `dependsOn`·`env`를 빠뜨리기 쉽고, 패키지 설정은 지정하지 않은 필드를 상속한다. 루트 배열에 더하려면 첫 요소로 `"$TURBO_EXTENDS$"`를 쓴다.
 - `apps/blog` E2E는 `output: standalone` 기준으로 실행한다. CI에서는 standalone 산출물이 없을 때 fail-fast 처리한다.
 - E2E workflow는 `test:e2e` 태스크의 `dependsOn: ["build"]`를 신뢰하고, 별도 중복 빌드 step은 지양한다.
-- 영향 앱 판정은 `.github/actions/detect-scopes`가 한다. `package.json`·lockfile·`pnpm-workspace.yaml`·`turbo.json`·`.nvmrc`·`scripts/`·`.github` CI 파일 변경은 전 앱을 띄운다. `.oxlintrc.json`·`.oxfmtrc.jsonc`만 바뀌면 앱 매트릭스와 E2E 없이 `Quality (root only)` job이 전 워크스페이스 lint/format만 돈다. 그 밖에 `apps/`·`packages/` 바깥 파일(`.ai/skills`, `skills-lock.json`, `AGENTS.md` 등)만 바뀌어도 앱 매트릭스와 E2E 없이 `Quality (root only)`가 root lint/format과 `validate:skills`를 돈다.
+- 영향 앱 판정은 `.github/actions/detect-scopes`가 한다. `package.json`·lockfile·`pnpm-workspace.yaml`·`turbo.json`·`.nvmrc`·`scripts/`·`.github` CI 파일 변경은 전 앱을 띄운다. `.oxlintrc.json`·`.oxfmtrc.jsonc`만 바뀌면 앱 매트릭스와 E2E 없이 `Quality (root only)` job이 전 워크스페이스 lint/format만 돈다. 그 밖에 `apps/`·`packages/` 바깥 파일(`.ai/skills`, `skills-lock.json`, `AGENTS.md` 등)만 바뀌어도 앱 매트릭스와 E2E 없이 `Quality (root only)`가 root lint/format과 `validate:skills`·`validate:repo`를 돈다.
+- 앱을 추가·삭제하면 `pnpm validate:repo`로 앱 목록·E2E 포트를 반복해 적은 곳(apps.yml, 이 파일, README, codecov, 스킬·서브에이전트)이 모두 맞는지 확인한다.
 
 ## Portless 로컬 개발
 
@@ -385,40 +166,19 @@ import { mockUser } from '@/test/mocks';
 - Next.js 앱을 Portless hostname으로 접근할 때는 해당 hostname을 앱의 `next.config.mjs` `allowedDevOrigins`에 추가한다. 누락되면 dev-only endpoint/HMR cross-origin 차단 때문에 hydration 이후 클라이언트 인터랙션이 깨져 보일 수 있다.
 - Portless 적용 중 클라이언트 기능이 함께 죽어 보이면 dev resource 차단과 앱 코드의 hydration/runtime 오류를 분리해서 본다. Spotify/search/theme/locale 같은 선택적 클라이언트 위젯은 `ClientErrorBoundary` 등으로 실패 단위를 작게 유지한다.
 - `start`, `start:e2e`, `preview:e2e`, Playwright `webServer` 포트는 CI/E2E용 고정 포트로 유지한다. Portless는 로컬 `dev` 전용이고 E2E 서버와 섞지 않는다.
-- 현재 E2E 포트는 `mumak-next: 3000`, `mumak-react: 3001`, `blog: 3002`, `mumak-native: 3003`, `lattice: 3004`, `karaoke: 3005`, `admin: 3006`, `quant: 3007`, `interview: 3008`이다. 새 앱을 추가하면 중복되지 않게 배정한다.
+- 현재 E2E 포트는 `mumak-next: 3000`, `mumak-react: 3001`, `blog: 3002`, `mumak-native: 3003`, `lattice: 3004`, `karaoke: 3005`, `admin: 3006`, `interview: 3008`이다. (3007은 삭제된 quant가 쓰던 번호라 비어 있다) 새 앱을 추가하면 중복되지 않게 배정한다.
 - dev proxy 상태가 꼬이면 `pnpm exec portless proxy stop` 후 다시 앱 `dev` 스크립트를 실행한다.
 
 ---
 
 ## Editor / Tooling
 
-- 에디터에서는 `ESLint`/`Prettier` 대신 `oxc.oxc-vscode`를 기본 formatter와 lint fixer로 사용한다.
-- 워크스페이스 설정은 저장 시 Oxc 포맷, Oxc fix, import 정리 흐름을 유지한다.
-- 코드 품질 검증은 계속 `pnpm lint`, `pnpm format:check`, `pnpm quality` 기준을 따른다.
-
----
+- 에디터 formatter·lint fixer는 `oxc.oxc-vscode`(ESLint/Prettier 아님). 검증 기준은 `pnpm lint`, `pnpm format:check`, `pnpm quality`.
 
 ## 추천 작업 흐름
 
-### 코드 변경 후
-
-1. 관련 규칙(이 파일 + nested `AGENTS.md`)을 따르며 구현
-2. 필요하면 스킬 사용
-   - 검증: `ci-preflight`
-3. 완료 후 `verifier` 서브에이전트로 실제 검증 범위 점검. `apps/blog` UI 변경이면 `design-reviewer`도 함께
-
-### 테스트 실패 / 버그 발생 시
-
-1. `debugger` 서브에이전트로 근본 원인 분석
-2. 수정 후 `ci-preflight`
-3. 마지막으로 `verifier`
-
-### 리팩토링 시
-
-1. 이름 개선
-2. 함수/파일 분리
-3. 필요한 경우에만 IIFE/체이닝
-4. 테스트와 검증으로 회귀 확인
+- 코드 변경 후: `ci-preflight` → `verifier` 서브에이전트. `apps/blog` UI 변경이면 `design-reviewer`도.
+- 테스트 실패·버그: `debugger` 서브에이전트로 원인 분석 → 수정 → `ci-preflight` → `verifier`.
 
 ---
 
