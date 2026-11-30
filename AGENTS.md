@@ -67,6 +67,8 @@ Turborepo 기반 모노레포. 공유 패키지는 `packages/`, 앱은 `apps/`�
 | `@mumak/shared`            | 플랫폼 무관 공유 로직 (hooks, utils, types, api) |
 | `@mumak/typescript-config` | TypeScript 설정                                  |
 | `@mumak/playwright-config` | 앱 공통 Playwright 설정 팩토리                   |
+| `@mumak/vitest-config`     | 앱 공통 Vitest 설정 팩토리와 jsdom mock          |
+| `@mumak/session`           | admin·interview 운영자 로그인 세션 (서버 전용)   |
 
 | 앱                  | 설명                                    |
 | ------------------- | --------------------------------------- |
