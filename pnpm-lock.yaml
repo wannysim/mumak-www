@@ -594,6 +594,9 @@ importers:
       '@mumak/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
+      '@mumak/vitest-config':
+        specifier: workspace:*
+        version: link:../../packages/vitest-config
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
@@ -667,6 +670,9 @@ importers:
       '@mumak/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
+      '@mumak/vitest-config':
+        specifier: workspace:*
+        version: link:../../packages/vitest-config
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
@@ -910,6 +916,9 @@ importers:
       '@mumak/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config
+      '@mumak/vitest-config':
+        specifier: workspace:*
+        version: link:../../packages/vitest-config
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
@@ -1084,6 +1093,25 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+
+  packages/vitest-config:
+    dependencies:
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.3.0(babel-plugin-react-compiler@1.0.0)(vite@8.3.8(@types/node@26.6.10)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.0)(yaml@2.9.1))
+    devDependencies:
+      '@mumak/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.10
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.1(@opentelemetry/api@1.9.1)(@types/node@26.6.10)(@vitest/browser-playwright@5.1.1)(@vitest/browser@5.1.1)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(jsdom@31.0.1(@noble/hashes@1.8.0))(msw@2.13.3(@types/node@26.6.10)(typescript@7.0.2))(vite@8.3.8(@types/node@26.6.10)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.49.0)(yaml@2.9.1))
 
 packages:
 
@@ -22920,7 +22948,6 @@ snapshots:
     transitivePeerDependencies:
       - '@vitest/browser'
       - msw
-    optional: true
 
   vlq@1.0.1: {}
 
