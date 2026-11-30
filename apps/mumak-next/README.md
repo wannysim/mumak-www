@@ -36,7 +36,7 @@ E2E/CI용 `start` 포트는 `3000`입니다.
 
 ## 테스트
 
-이 앱은 Jest와 Playwright를 사용합니다.
+이 앱은 Vitest(`@mumak/vitest-config`)와 Playwright를 사용합니다.
 
 ```bash
 # 단위 테스트
@@ -64,12 +64,12 @@ pnpm --filter=mumak-next test:e2e
 apps/mumak-next/
 ├── app/                 # App Router
 ├── components/          # 앱 전용 컴포넌트
-├── __tests__/           # Jest 단위 테스트
+├── __tests__/           # Vitest 단위 테스트
 ├── e2e/                 # Playwright E2E 테스트
-├── jest.config.mjs
-├── jest.setup.ts
 ├── next.config.mjs
 ├── playwright.config.ts
+├── vitest.config.ts
+├── vitest.setup.ts
 └── tsconfig.json
 ```
 
