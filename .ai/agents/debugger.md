@@ -63,8 +63,8 @@ pnpm turbo run check-types --filter=<app>
 pnpm turbo run lint --filter=<app>
 
 # 특정 테스트만 실행 — 러너가 앱마다 다르다
-pnpm --filter <app> exec jest <파일명>          # admin · blog · mumak-next · mumak-native (Jest)
-pnpm --filter <app> exec vitest run <파일명>    # karaoke · lattice · mumak-react · quant (Vitest)
+pnpm --filter <app> exec jest <파일명>          # admin · interview · mumak-next · mumak-native (Jest)
+pnpm --filter <app> exec vitest run <파일명>    # blog · karaoke · lattice · mumak-react (Vitest)
 
 # watch
 pnpm --filter <app> exec jest --watch <파일명>
