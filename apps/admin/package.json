@@ -25,6 +25,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",
     "@aws-sdk/s3-request-presigner": "^3.1177.0",
+    "@mumak/session": "workspace:*",
     "@mumak/ui": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",

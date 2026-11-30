@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 
 import { readAdminAuthConfig } from '@/src/shared/lib/admin-auth-config';
-import { createSession, sessionCookieName } from '@/src/shared/lib/admin-session';
+import { createSession } from '@/src/shared/lib/admin-session';
 import { createR2Store } from '@/src/shared/lib/r2-store';
 
 import { GET } from '../route';
@@ -25,7 +25,7 @@ afterEach(() => {
 function request(query = '', headers: Record<string, string> = {}) {
   const config = readAdminAuthConfig();
   return new Request(`${origin}/api/images/library${query}`, {
-    headers: { Cookie: `${sessionCookieName(config)}=${createSession(config)}`, ...headers },
+    headers: { Cookie: `${config.cookieName}=${createSession(config)}`, ...headers },
   });
 }
 it.each([
