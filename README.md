@@ -10,12 +10,16 @@
 
 ## Apps
 
-| 앱                  | 설명                                           | 로컬 URL                             |
-| ------------------- | ---------------------------------------------- | ------------------------------------ |
-| `apps/blog`         | FSD + MDX 기반 다국어 개인 블로그              | `http://blog.mumak.localhost:1355`   |
-| `apps/mumak-next`   | Next.js App Router 샘플 애플리케이션           | `http://next.mumak.localhost:1355`   |
-| `apps/mumak-react`  | Vite + React 샘플 애플리케이션                 | `http://react.mumak.localhost:1355`  |
-| `apps/mumak-native` | Expo + expo-router 기반 모바일 앱과 web export | `http://native.mumak.localhost:1355` |
+| 앱                  | 설명                                           | 로컬 URL                                |
+| ------------------- | ---------------------------------------------- | --------------------------------------- |
+| `apps/blog`         | FSD + MDX 기반 다국어 개인 블로그              | `http://blog.mumak.localhost:1355`      |
+| `apps/mumak-next`   | Next.js App Router 샘플 애플리케이션           | `http://next.mumak.localhost:1355`      |
+| `apps/mumak-react`  | Vite + React 샘플 애플리케이션                 | `http://react.mumak.localhost:1355`     |
+| `apps/mumak-native` | Expo + expo-router 기반 모바일 앱과 web export | `http://native.mumak.localhost:1355`    |
+| `apps/admin`        | 내부 이미지 발행 도구                          | `http://admin.mumak.localhost:1355`     |
+| `apps/interview`    | 개인 면접 연습 공간                            | `http://interview.mumak.localhost:1355` |
+| `apps/karaoke`      | 모바일 노래방 연습 웹앱                        | `http://karaoke.mumak.localhost:1355`   |
+| `apps/lattice`      | 손 제스처 비디오 필터 실험                     | `http://lattice.mumak.localhost:1355`   |
 
 ## Packages
 
@@ -24,6 +28,7 @@
 | `@mumak/ui`                | shadcn/ui 기반 공유 컴포넌트 (웹 전용)           |
 | `@mumak/shared`            | 플랫폼 무관 공유 로직 (hooks, utils, types, api) |
 | `@mumak/typescript-config` | TypeScript 설정                                  |
+| `@mumak/playwright-config` | 앱 공통 Playwright 설정 팩토리                   |
 
 ## 시작하기
 
@@ -64,14 +69,19 @@ pnpm exec portless proxy stop
 ```text
 mumak-www/
 ├── apps/
+│   ├── admin/
 │   ├── blog/
+│   ├── interview/
+│   ├── karaoke/
+│   ├── lattice/
+│   ├── mumak-native/
 │   ├── mumak-next/
-│   ├── mumak-react/
-│   └── mumak-native/
+│   └── mumak-react/
 ├── packages/
-│   ├── ui/
+│   ├── playwright-config/
 │   ├── shared/
-│   └── typescript-config/
+│   ├── typescript-config/
+│   └── ui/
 ├── AGENTS.md
 ├── package.json
 └── turbo.json
@@ -203,7 +213,7 @@ npx shadcn@latest add [component-name]
 pnpm turbo run build --filter=blog
 ```
 
-`apps/blog`는 Vercel 배포 대상이고, `apps/mumak-native`의 네이티브 바이너리 빌드는 EAS Build 영역입니다.
+`apps/blog` 프로덕션은 `promote.yml`이 Docker 이미지를 GHCR에 올리고 홈서버가 반영합니다(프리뷰는 Vercel Git 연동). 그 밖의 웹 앱은 Vercel, `apps/mumak-native`의 네이티브 바이너리 빌드는 EAS Build 영역입니다.
 
 ## UI 컴포넌트 사용법
 

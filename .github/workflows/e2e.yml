@@ -8,13 +8,20 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main, develop]
+    # promote.yml은 같은 SHA의 CI와 E2E push run이 모두 success여야 배포한다.
+    # 여기 paths가 ci.yml보다 좁으면 CI만 도는 push(예: scripts/**만 변경)는 E2E run이 없어
+    # promote 게이트가 영원히 pending에 머문다. 반드시 ci.yml의 push paths와 같은 목록을 유지한다.
     paths:
       - "apps/**"
       - "packages/**"
+      - "scripts/**"
+      - "package.json"
       - "pnpm-lock.yaml"
       - "turbo.json"
+      - "**/.oxlintrc.json"
+      - ".oxfmtrc.jsonc"
       - ".nvmrc"
-      - ".github/workflows/e2e.yml"
+      - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/app-config/**"
   workflow_dispatch:
