@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 
 import { buildAlternates } from '@/src/app/seo';
-import { getAllNoteTags, getNotes, getNotesByStatus, getNotesByTag, type NoteStatus } from '@/src/entities/note';
+import { getAllNoteTags, getNotes, type NoteStatus } from '@/src/entities/note';
 import { getCategories, getPosts, type PostMeta } from '@/src/entities/post';
 import { locales, type Locale } from '@/src/shared/config/i18n/config';
 
@@ -16,6 +16,12 @@ function postLastModified(post: PostMeta): Date {
 
 function noteLastModified(meta: { created: string; updated?: string }): Date {
   return new Date(meta.updated ?? meta.created);
+}
+
+function pushTo<K>(map: Map<K, Date[]>, key: K, date: Date) {
+  const dates = map.get(key);
+  if (dates) dates.push(date);
+  else map.set(key, [date]);
 }
 
 function maxDate(dates: Date[], fallback: Date): Date {
@@ -52,9 +58,19 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // (카테고리 루프 안에서 매번 filter+map으로 재순회하지 않도록).
     const postModsByCategory = new Map<string, Date[]>();
     for (const post of posts) {
-      const mods = postModsByCategory.get(post.category) ?? [];
-      mods.push(postLastModified(post));
-      postModsByCategory.set(post.category, mods);
+      pushTo(postModsByCategory, post.category, postLastModified(post));
+    }
+
+    // 태그·status별 최신 수정일도 notes 한 번의 순회로 모은다. getNotesByTag/getNotesByStatus는
+    // 내부에서 getNotes를 다시 부르는데, React cache()는 서버 컴포넌트 렌더 밖(이 라우트, 단위 테스트)에서
+    // 메모이즈하지 않는다. 태그마다 부르면 locale당 가든 전체를 태그 수(180+)만큼 다시 파싱해
+    // sitemap() 한 번에 parseMdxFile이 약 3만 9천 번 호출됐다.
+    const noteModsByTag = new Map<string, Date[]>();
+    const noteModsByStatus = new Map<NoteStatus, Date[]>();
+    for (const note of notes) {
+      const lastModified = noteLastModified(note);
+      for (const tag of note.tags ?? []) pushTo(noteModsByTag, tag, lastModified);
+      pushTo(noteModsByStatus, note.status, lastModified);
     }
 
     routes.push(localizedEntry(locale, '', { lastModified: siteLastMod, changeFrequency: 'weekly', priority: 1 }));
@@ -93,7 +109,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     );
 
     for (const tag of getAllNoteTags(typedLocale)) {
-      const tagLastMod = maxDate(getNotesByTag(typedLocale, tag.name).map(noteLastModified), buildTime);
+      const tagLastMod = maxDate(noteModsByTag.get(tag.name) ?? [], buildTime);
       routes.push(
         localizedEntry(locale, `/garden/tags/${tag.name}`, {
           lastModified: tagLastMod,
@@ -104,7 +120,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     }
 
     for (const status of NOTE_STATUSES) {
-      const statusLastMod = maxDate(getNotesByStatus(typedLocale, status).map(noteLastModified), buildTime);
+      const statusLastMod = maxDate(noteModsByStatus.get(status) ?? [], buildTime);
       routes.push(
         localizedEntry(locale, `/garden/status/${status}`, {
           lastModified: statusLastMod,

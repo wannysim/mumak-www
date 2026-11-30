@@ -1,7 +1,11 @@
+import { globSync } from 'node:fs';
+import path from 'node:path';
+
 import sitemap from '@/app/sitemap';
 import { getNotes, getNotesByTag } from '@/src/entities/note';
 import { getPosts } from '@/src/entities/post';
 import { locales } from '@/src/shared/config/i18n/config';
+import * as content from '@/src/shared/lib/content';
 
 describe('sitemap', () => {
   let entries: ReturnType<typeof sitemap>;
@@ -9,7 +13,23 @@ describe('sitemap', () => {
   // 모든 케이스가 같은 콘텐츠를 검증하므로 전체 가든을 읽는 sitemap() 호출을 공유한다.
   beforeAll(() => {
     entries = sitemap();
-  }, 30_000);
+  });
+
+  // React cache()는 서버 컴포넌트 렌더 밖에서 메모이즈하지 않아, 태그·status마다 getNotes를 다시 부르면
+  // 가든 전체를 수백 번 재파싱한다(수정 전 콘텐츠 파일당 약 148회, sitemap() 6.8초). build와 병렬로 돌면
+  // beforeAll이 30초를 넘겨 간헐적으로 실패했다. 실행 시간 대신 파일당 파싱 횟수로 회귀를 막는다.
+  it('should parse each content file only a few times', () => {
+    const contentFileCount = globSync('content/**/*.mdx', { cwd: path.resolve(import.meta.dirname, '../..') }).length;
+    const parseSpy = vi.spyOn(content, 'parseMdxFile');
+
+    try {
+      sitemap();
+      expect(contentFileCount).toBeGreaterThan(0);
+      expect(parseSpy.mock.calls.length).toBeLessThanOrEqual(contentFileCount * 4);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
 
   it('should return an array of sitemap entries', () => {
     expect(Array.isArray(entries)).toBe(true);
