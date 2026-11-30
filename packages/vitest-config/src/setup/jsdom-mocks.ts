@@ -25,3 +25,10 @@ globalThis.ResizeObserver = class ResizeObserver {
   observe() {}
   unobserve() {}
 };
+
+// jsdom 30+는 CSS의 animation-name을 계산해 돌려주지만(29까지는 항상 'none') 애니메이션을 실행하지 않아
+// animationend가 오지 않는다. radix Presence(Dialog·vaul Drawer)는 닫힐 때 animation-name이 있으면
+// animationend를 기다렸다가 언마운트하므로, 닫힌 드로어가 DOM에 영원히 남는다. 테스트에서는 애니메이션을 끈다.
+const disableAnimations = document.createElement('style');
+disableAnimations.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
+document.head.append(disableAnimations);

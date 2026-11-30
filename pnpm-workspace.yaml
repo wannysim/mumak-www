@@ -5,7 +5,8 @@ pmOnFail: download
 
 # 여러 워크스페이스가 공유하는 의존성 버전의 정본. 각 package.json은 `catalog:`로 참조한다.
 # mumak-native는 Expo SDK가 react·typescript 버전을 정하므로(`expo install`) 여기서 관리하지 않는다.
-# jsdom은 앱마다 메이저가 달라(26/29/31) 통일 전까지 각 앱이 직접 관리한다.
+# blog는 jsdom 26을 직접 고정한다. jsdom 31은 CSS 없이 span을 inline으로 계산해 `inline-flex` 링크의
+# 접근성 이름을 "All12"로 만든다(실제 Chromium은 "All 12"). 올리면 테스트가 실제 브라우저와 다른 이름을 기대하게 된다.
 catalog:
   '@playwright/test': 1.63.0
   '@tailwindcss/vite': '^4.3.5'
@@ -21,6 +22,7 @@ catalog:
   '@vitest/ui': '^5.1.1'
   'jest': '^30.5.2'
   'jest-environment-jsdom': '^30.5.2'
+  'jsdom': '^31.0.1'
   'lucide-react': '^1.79.0'
   'next': '^16.4.6'
   'next-themes': '^0.4.6'
