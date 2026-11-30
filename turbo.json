@@ -5,6 +5,9 @@
   "cacheMaxSize": "4GB",
   "globalDependencies": ["package.json", "pnpm-lock.yaml", "turbo.json"],
   "globalEnv": ["NODE_ENV", "CI", "VERCEL", "VERCEL_ENV", "EXPO_OS"],
+  // 앱 전용 태스크·env·outputs는 각 앱의 turbo.json(`"extends": ["//"]`)에 둔다.
+  // 패키지 설정은 지정하지 않은 필드를 이 파일에서 상속하고, 배열은 지정하면 대체된다.
+  // 루트 배열에 더하려면 첫 요소로 "$TURBO_EXTENDS$"를 쓴다(apps/admin/turbo.json 참고).
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -23,75 +26,8 @@
         "out/**",
         "*.tsbuildinfo"
       ],
-      "env": ["NEXT_PUBLIC_*", "ANALYZE"],
-      "passThroughEnv": [
-        "NODE_ENV",
-        "E2E_INCLUDE_DRAFT",
-        "SPOTIFY_CLIENT_ID",
-        "SPOTIFY_CLIENT_SECRET",
-        "SPOTIFY_REFRESH_TOKEN"
-      ]
-    },
-    "mumak-native#build": {
-      "outputs": []
-    },
-    "blog#build": {
-      // blog는 output: standalone이라 프리렌더 출력(.next/server)이 .next/standalone 안에
-      // 한 벌 더 복제된다. 캐시에 같은 산출물이 두 벌 올라가 remote 업로드를 413으로 키운다(#384).
-      // E2E는 .next/standalone/apps/blog/server.js만 실행하고(scripts/start-e2e.mjs), top-level
-      // .next/server는 `next start`용이라 이 앱의 CI/배포 어디서도 쓰지 않는다. 따라서 캐시
-      // outputs에서 top-level `.next/server`만 제외해 산출물을 절반 가까이 줄인다(117.8→65.3MB gz).
-      // standalone 복제본은 그대로 캐시되므로 cache-hit 시에도 E2E가 동작한다(로컬 재현 검증함).
-      // base build의 outputs를 그대로 두고 `!.next/server/**`만 더한다.
-      // blog#build의 outputs는 base build를 상속이 아니라 대체하므로, base에 더한 `!.next/dev/**`도
-      // 여기 다시 명시한다(로컬 dev 캐시가 standalone 아티팩트에 섞이지 않게).
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/server/**", "!.next/dev/**", "next-env.d.ts"],
-      "env": ["NEXT_PUBLIC_*", "ANALYZE"],
-      "passThroughEnv": [
-        "NODE_ENV",
-        "E2E_INCLUDE_DRAFT",
-        "SPOTIFY_CLIENT_ID",
-        "SPOTIFY_CLIENT_SECRET",
-        "SPOTIFY_REFRESH_TOKEN"
-      ]
-    },
-    "interview#build": {
-      // `pkg#build`는 base `build`를 병합이 아니라 대체한다. outputs를 빼면 로그만 캐시돼 cache hit 시
-      // .next가 복원되지 않고, test:e2e의 `next start`가 production build를 찾지 못한다. admin#build와 같이 명시한다.
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**", "next-env.d.ts", "*.tsbuildinfo"],
-      "passThroughEnv": [
-        "NODE_ENV",
-        "INTERVIEW_ORIGIN",
-        "INTERVIEW_TOKEN_SHA256",
-        "INTERVIEW_SESSION_SECRET",
-        "INTERVIEW_STORE_KEY",
-        "INTERVIEW_LOCAL_STORE",
-        "OPENAI_API_KEY",
-        "UPSTASH_REDIS_REST_URL",
-        "UPSTASH_REDIS_REST_TOKEN",
-        "KV_REST_API_URL",
-        "KV_REST_API_TOKEN"
-      ]
-    },
-    "admin#build": {
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**", "next-env.d.ts", "*.tsbuildinfo"],
-      "passThroughEnv": [
-        "NODE_ENV",
-        "MEDIA_ADMIN_ORIGIN",
-        "MEDIA_ADMIN_TOKEN_SHA256",
-        "MEDIA_ADMIN_SESSION_SECRET",
-        "R2_ACCOUNT_ID",
-        "R2_ACCESS_KEY_ID",
-        "R2_SECRET_ACCESS_KEY",
-        "R2_PRIVATE_BUCKET",
-        "R2_PUBLIC_BUCKET"
-      ]
+      "env": ["NEXT_PUBLIC_*"],
+      "passThroughEnv": ["NODE_ENV", "E2E_INCLUDE_DRAFT"]
     },
     "lint": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.oxlintrc.json"],
@@ -158,96 +94,27 @@
       "inputs": ["$TURBO_DEFAULT$", "tsconfig*.json"],
       "outputs": []
     },
-    "knip": {
-      "inputs": ["$TURBO_DEFAULT$", "knip.config.ts", "**/*.{ts,tsx,js,jsx}"],
-      "outputs": []
-    },
     "test": {
       "dependsOn": ["^build", "build"],
       "inputs": ["$TURBO_DEFAULT$", "jest.config.*", "vitest.config.*"],
-      "outputs": ["coverage/**"],
-      "passThroughEnv": ["SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN"]
+      "outputs": ["coverage/**"]
     },
     "test:coverage": {
       "dependsOn": ["^build", "build"],
       "inputs": ["$TURBO_DEFAULT$", "jest.config.*", "vitest.config.*"],
-      "outputs": ["coverage/**"],
-      "passThroughEnv": ["SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN"]
+      "outputs": ["coverage/**"]
     },
     "test:ci": {
       "dependsOn": ["^build", "build"],
       "inputs": ["$TURBO_DEFAULT$", "jest.config.*", "vitest.config.*"],
       "outputs": ["coverage/**"],
-      "env": ["GITHUB_ACTIONS"],
-      "passThroughEnv": ["SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN"]
-    },
-    // blog 단위 테스트는 빌드 산출물이 필요 없어 build를 기다리지 않는다(CI에서 build와 병렬).
-    // 빌드 산출물(.next/prerender-manifest.json)을 검증하는 테스트만 blog#test:static으로 떼어 build 뒤에 돈다.
-    "blog#test:ci": {
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "vitest.config.*"],
-      "outputs": ["coverage/**"],
-      "env": ["GITHUB_ACTIONS"],
-      "passThroughEnv": ["SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN"]
-    },
-    // Storybook 실습 스토리의 Playwright 검증(포커스·대비·axe). CI(CI=1)에서는 정적 빌드를 서빙한다.
-    "blog#test:storybook": {
-      // 스토리는 @mumak/ui 소스를 직접 쓴다. ^build(공유 패키지엔 build 스크립트가 없어 no-op)를 걸어
-      // 공유 패키지 소스가 해시에 들어가게 한다. 그래야 공유 컴포넌트만 바뀐 경우 캐시된 통과를 재사용하지 않는다.
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "outputs": [],
-      "env": ["CI"],
-      // Playwright 컨테이너 이미지의 브라우저 경로(PLAYWRIGHT_BROWSERS_PATH)를 strict env 모드에서 넘긴다.
-      "passThroughEnv": ["PLAYWRIGHT_*"]
-    },
-    // Storybook 스토리를 Playwright Chromium에서 직접 실행한다.
-    "blog#test:storybook:vitest": {
-      "dependsOn": ["^build"],
-      "outputs": [],
-      "env": ["GITHUB_ACTIONS"],
-      "passThroughEnv": ["PLAYWRIGHT_*"]
-    },
-    "blog#test:static": {
-      "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", "vitest.config.*"],
-      "outputs": [],
       "env": ["GITHUB_ACTIONS"]
-    },
-    "admin#test:ci": {
-      "dependsOn": ["^build", "build"],
-      "inputs": ["$TURBO_DEFAULT$", "jest.config.*"],
-      "outputs": ["coverage/**"],
-      "env": ["GITHUB_ACTIONS"],
-      "passThroughEnv": [
-        "MEDIA_ADMIN_ORIGIN",
-        "MEDIA_ADMIN_TOKEN_SHA256",
-        "MEDIA_ADMIN_SESSION_SECRET",
-        "R2_ACCOUNT_ID",
-        "R2_ACCESS_KEY_ID",
-        "R2_SECRET_ACCESS_KEY",
-        "R2_PRIVATE_BUCKET",
-        "R2_PUBLIC_BUCKET"
-      ]
     },
     "test:e2e": {
       "dependsOn": ["build"],
       "inputs": ["$TURBO_DEFAULT$", "**/*.{ts,tsx,js,jsx}", "e2e/**/*", "playwright.config.*"],
       "outputs": ["test-results/**", "playwright-report/**"],
-      "env": ["QR_LOOPBACK_FORCE_JSQR"],
-      "passThroughEnv": ["PLAYWRIGHT_*", "CI", "SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN"]
-    },
-    "validate:content": {
-      "inputs": ["content/**/*.mdx", "scripts/validate-content.mjs", "scripts/content-image-contract.js"],
-      "outputs": []
-    },
-    "validate:garden": {
-      "inputs": ["content/**/garden/**/*.mdx", "scripts/validate-garden.ts", "src/shared/lib/wikilink/**/*.ts"],
-      "outputs": []
-    },
-    "validate:design": {
-      "inputs": ["src/**/*.ts", "src/**/*.tsx", "scripts/validate-design-system.mjs"],
-      "outputs": []
+      "passThroughEnv": ["PLAYWRIGHT_*", "CI"]
     },
     "clean": {
       "cache": false

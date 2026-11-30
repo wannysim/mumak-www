@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "passThroughEnv": ["$TURBO_EXTENDS$", "MEDIA_ADMIN_*", "R2_*"]
+    },
+    "test:ci": {
+      "passThroughEnv": ["MEDIA_ADMIN_*", "R2_*"]
+    }
+  }
+}

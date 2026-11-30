@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "passThroughEnv": ["$TURBO_EXTENDS$", "INTERVIEW_*", "OPENAI_API_KEY", "UPSTASH_REDIS_REST_*", "KV_REST_API_*"]
+    }
+  }
+}
