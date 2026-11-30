@@ -143,6 +143,11 @@ jobs:
       - name: Validate vendored skills
         run: pnpm validate:skills
 
+      # 앱 목록·E2E 포트를 손으로 반복해 적은 곳(apps.yml, AGENTS.md, README, codecov, 스킬·서브에이전트)이
+      # 실제 apps/*와 어긋나면 실패한다. 검사 목록은 scripts/validate-repo.mjs 상단 주석에 있다.
+      - name: Validate repo metadata drift
+        run: pnpm validate:repo
+
       # 앱 매트릭스는 --filter=<app>이라 공유 패키지의 check-types를 돌리지 않는다.
       # 앱이 import하지 않는 공유 컴포넌트의 타입 에러가 숨지 않도록 여기서 패키지만 따로 검사한다.
       - name: Type Check (shared packages)

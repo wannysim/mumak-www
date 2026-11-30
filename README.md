@@ -188,7 +188,10 @@ pnpm --filter=mumak-native verify
 - `package.json`의 `name`
 - 개발 서버 hostname과 Playwright 포트
 - `.github/app-config/apps.yml`의 앱 등록
-- nested `AGENTS.md`가 필요한지 여부
+- 루트 `AGENTS.md`·`README.md` 앱 표와 E2E 포트 목록, `codecov.yml` flag
+- nested `AGENTS.md`가 필요한지 여부 (만들면 `@AGENTS.md` 한 줄짜리 `CLAUDE.md`도 함께)
+
+빠뜨린 곳은 `pnpm validate:repo`가 알려준다. CI `Quality (root only)` 잡에서도 돈다.
 
 ### 새 패키지 추가
 
