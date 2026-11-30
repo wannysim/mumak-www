@@ -33,6 +33,7 @@
     "version:check": "node scripts/sync-versions.mjs --check",
     "validate:skills": "node scripts/validate-skills.mjs",
     "validate:skills:write": "node scripts/validate-skills.mjs --write",
+    "validate:repo": "node scripts/validate-repo.mjs",
     "doctor": "pnpm dlx react-doctor@latest"
   },
   "devDependencies": {
