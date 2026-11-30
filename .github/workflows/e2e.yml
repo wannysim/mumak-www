@@ -101,12 +101,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.prepare-matrix.outputs.matrix) }}
-    env:
-      # ci.yml validate job과 동일하게 blog도 remote read/write를 모두 쓴다.
-      # turbo.json `blog#build`가 top-level `.next/server`를 outputs에서 제외하므로,
-      # cache-hit 시 standalone(.next/standalone) 복제본만 복원돼도 E2E는 정상 동작한다
-      # (start-e2e.mjs가 standalone server.js만 실행 — 로컬 cache-hit 재현으로 검증함).
-      TURBO_CACHE_ARG: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -140,7 +134,7 @@ jobs:
       # test:e2e 스크립트로 그대로 전달 → playwright-e2e.sh가 playwright에 forward).
       # 각 shard는 ciWorkers=1을 그대로 유지하고, 잡 수준으로만 병렬화된다.
       - name: Run E2E tests
-        run: pnpm turbo run test:e2e --filter=${{ matrix.app }} $TURBO_CACHE_ARG ${{ matrix.shards != 1 && format('-- --shard={0}/{1}', matrix.shard, matrix.shards) || '' }}
+        run: pnpm turbo run test:e2e --filter=${{ matrix.app }} ${{ matrix.shards != 1 && format('-- --shard={0}/{1}', matrix.shard, matrix.shards) || '' }}
 
       - name: Save Turbo cache
         if: success() && steps.turbo-cache.outputs.cache-hit != 'true'
