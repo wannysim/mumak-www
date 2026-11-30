@@ -142,6 +142,10 @@ jobs:
       - name: Validate vendored skills
         run: pnpm validate:skills
 
+      # 앱 매트릭스는 --filter=<app>이라 공유 패키지 자체의 단위 테스트(@mumak/session 등)를 돌리지 않는다.
+      - name: Test (shared packages)
+        run: pnpm turbo run test:ci --filter='./packages/*'
+
   # Step 5: Validate each app — lint, format, types, test, build (parallel matrix)
   validate:
     name: Validate (${{ matrix.app }})

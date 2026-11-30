@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { ImageUploadError } from '@/src/entities/image/image-upload';
 import { createR2Uploader, R2UploadError } from '@/src/entities/image/r2-upload';
 import { readAdminAuthConfig } from '@/src/shared/lib/admin-auth-config';
-import { createSession, sessionCookieName } from '@/src/shared/lib/admin-session';
+import { createSession } from '@/src/shared/lib/admin-session';
 import { createR2Store } from '@/src/shared/lib/r2-store';
 
 import { handleR2Upload } from '../handle-upload-request';
@@ -16,7 +16,7 @@ vi.mock('@/src/entities/image/r2-upload', async importOriginal => ({
 vi.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: vi.fn() }));
 function testCookie() {
   const config = readAdminAuthConfig();
-  return `${sessionCookieName(config)}=${createSession(config)}`;
+  return `${config.cookieName}=${createSession(config)}`;
 }
 const origin = 'https://admin.example.com';
 const issue = vi.fn();

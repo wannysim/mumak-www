@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     if (!authorization.authorized) {
       return json({ error: '로그인 정보를 확인해주세요.' }, authorization.status);
     }
-    return json({ authenticated: true }, 200, sessionCookie(createSession(config), config));
+    return json({ authenticated: true }, 200, sessionCookie(config, createSession(config)));
   } catch {
     return json({ error: '로그인 설정을 확인해야 합니다.' }, 503);
   }
@@ -21,9 +21,8 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const config = readAdminAuthConfig();
-    if (request.headers.get('origin') !== config.expectedOrigin)
-      return json({ error: '허용되지 않은 요청입니다.' }, 403);
-    return json({ authenticated: false }, 200, sessionCookie('', config));
+    if (request.headers.get('origin') !== config.origin) return json({ error: '허용되지 않은 요청입니다.' }, 403);
+    return json({ authenticated: false }, 200, sessionCookie(config, ''));
   } catch {
     return json({ error: '로그아웃을 완료하지 못했습니다.' }, 503);
   }

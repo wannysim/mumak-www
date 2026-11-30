@@ -26,6 +26,7 @@
     "setup:local": "node scripts/setup-local.mjs"
   },
   "dependencies": {
+    "@mumak/session": "workspace:*",
     "@mumak/ui": "workspace:*",
     "lucide-react": "catalog:",
     "next": "catalog:",

@@ -1,0 +1,28 @@
+{
+  "name": "@mumak/session",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./session": "./src/session.ts"
+  },
+  "scripts": {
+    "check-types": "node ../../node_modules/typescript-go/bin/tsc --noEmit",
+    "test": "vitest",
+    "test:ci": "vitest run --coverage",
+    "lint": "oxlint --no-error-on-unmatched-pattern .",
+    "lint:fix": "oxlint --fix --no-error-on-unmatched-pattern .",
+    "format": "oxfmt --check --no-error-on-unmatched-pattern .",
+    "format:check": "oxfmt --check --no-error-on-unmatched-pattern .",
+    "format:fix": "oxfmt --no-error-on-unmatched-pattern .",
+    "clean": "rm -rf node_modules/.cache"
+  },
+  "devDependencies": {
+    "@mumak/typescript-config": "workspace:*",
+    "@mumak/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
