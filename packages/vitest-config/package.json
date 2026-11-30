@@ -1,0 +1,31 @@
+{
+  "name": "@mumak/vitest-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./create-vite-app-vitest-config": "./src/create-vite-app-vitest-config.ts",
+    "./setup/jsdom-mocks": "./src/setup/jsdom-mocks.ts"
+  },
+  "scripts": {
+    "check-types": "node ../../node_modules/typescript-go/bin/tsc --noEmit",
+    "lint": "oxlint --no-error-on-unmatched-pattern .",
+    "lint:fix": "oxlint --fix --no-error-on-unmatched-pattern .",
+    "format": "oxfmt --check --no-error-on-unmatched-pattern .",
+    "format:check": "oxfmt --check --no-error-on-unmatched-pattern .",
+    "format:fix": "oxfmt --no-error-on-unmatched-pattern .",
+    "clean": "rm -rf node_modules/.cache"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "catalog:"
+  },
+  "devDependencies": {
+    "@mumak/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "vitest": ">=5.0.0"
+  }
+}
