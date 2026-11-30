@@ -15,6 +15,7 @@
     "format": "oxfmt --check --no-error-on-unmatched-pattern .",
     "format:check": "oxfmt --check --no-error-on-unmatched-pattern .",
     "format:fix": "oxfmt --no-error-on-unmatched-pattern .",
+    "check-types": "node ../../node_modules/typescript-go/bin/tsc --noEmit",
     "clean": "rm -rf node_modules/.cache"
   },
   "devDependencies": {

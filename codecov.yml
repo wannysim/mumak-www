@@ -60,6 +60,12 @@ flag_management:
         - apps/mumak-native/components/
         - apps/mumak-native/hooks/
         - apps/mumak-native/constants/
+    - name: lattice
+      paths:
+        - apps/lattice/src/
+    - name: karaoke
+      paths:
+        - apps/karaoke/src/
 
 # 커버리지 측정에서 제외할 경로 (테스트 파일, 설정, 외부 래퍼 등)
 ignore:
@@ -74,6 +80,10 @@ ignore:
   - 'apps/mumak-next/components/providers.tsx'
   - 'apps/mumak-react/src/main.tsx'
   - 'apps/mumak-react/src/test/**'
+  - 'apps/lattice/src/main.tsx'
+  - 'apps/lattice/src/test/**'
+  - 'apps/karaoke/src/main.tsx'
+  - 'apps/karaoke/src/test/**'
   - 'apps/mumak-native/app/**'
   - 'apps/mumak-native/scripts/**'
   - '**/scripts/**'

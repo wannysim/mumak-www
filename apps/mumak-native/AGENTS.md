@@ -41,7 +41,7 @@ apps/mumak-native/
 규칙:
 
 - `app/` 하위는 라우트 전용. 라우트 외 컴포넌트는 `components/`로 옮긴다.
-- 파일명은 kebab-case (`themed-text.tsx`). FSD `ui/` 예외(PascalCase)는 적용하지 않는다.
+- 파일명은 kebab-case (`themed-text.tsx`).
 - 더 큰 화면 단위 단위는 `app/{section}/_layout.tsx` 또는 expo-router 그룹(`(group)/`)으로 분리한다.
 
 ---
