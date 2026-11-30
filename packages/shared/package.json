@@ -19,9 +19,9 @@
   },
   "devDependencies": {
     "@mumak/typescript-config": "workspace:*",
-    "@types/react": "^19.3.0",
-    "react": "^19.3.1",
-    "typescript": "^7.0.2"
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
   },
   "peerDependencies": {
     "react": ">=19.0.0"

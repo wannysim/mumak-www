@@ -2,6 +2,34 @@ packages:
   - apps/*
   - packages/*
 pmOnFail: download
+
+# 여러 워크스페이스가 공유하는 의존성 버전의 정본. 각 package.json은 `catalog:`로 참조한다.
+# mumak-native는 Expo SDK가 react·typescript 버전을 정하므로(`expo install`) 여기서 관리하지 않는다.
+# jsdom은 앱마다 메이저가 달라(26/29/31) 통일 전까지 각 앱이 직접 관리한다.
+catalog:
+  '@playwright/test': 1.63.0
+  '@tailwindcss/vite': '^4.3.5'
+  '@testing-library/jest-dom': '^8.0.0'
+  '@testing-library/react': '^16.3.3'
+  '@testing-library/user-event': '^14.6.13'
+  '@types/jest': '^30.0.0'
+  '@types/node': '^26.6.7'
+  '@types/react': '^19.3.0'
+  '@types/react-dom': '^19.3.0'
+  '@vitejs/plugin-react': '^6.3.0'
+  '@vitest/coverage-v8': '^5.1.1'
+  '@vitest/ui': '^5.1.1'
+  'jest': '^30.5.2'
+  'jest-environment-jsdom': '^30.5.2'
+  'lucide-react': '^1.79.0'
+  'next': '^16.4.6'
+  'next-themes': '^0.4.6'
+  'react': '^19.3.1'
+  'react-dom': '^19.3.1'
+  'typescript': '^7.0.2'
+  'vite': '^8.3.8'
+  'vitest': '^5.1.1'
+  'zod': '^4.6.7'
 overrides:
   # Keep the browser matrix on 1.63 until WebKit's native-select CSP regression is fixed.
   # https://github.com/microsoft/playwright/issues/43497
