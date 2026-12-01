@@ -43,7 +43,7 @@
     "lucide-react": "catalog:",
     "marked": "^18.3.0",
     "next": "catalog:",
-    "next-intl": "^4.16.1",
+    "next-intl": "^4.16.2",
     "next-mdx-remote-client": "^2.1.12",
     "next-themes": "catalog:",
     "react": "catalog:",
