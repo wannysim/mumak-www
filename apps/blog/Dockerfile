@@ -7,10 +7,10 @@
 #     --build-arg NEXT_PUBLIC_BASE_URL=https://<host> \
 #     -t ghcr.io/wannysim/mumak-blog:latest .
 
-# ---- base: pin node + pnpm exactly (engines ^24.22.3, devEngines pnpm 12.23.0) ----
-FROM node:24.22.3-slim AS base
+# ---- base: pin node + pnpm exactly (engines ^24.23.0, devEngines pnpm 12.25.1) ----
+FROM node:24.23.0-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
-RUN npm install --global pnpm@12.23.0
+RUN npm install --global pnpm@12.25.1
 WORKDIR /app
 
 # ---- prune: native turbo prune produces a minimal monorepo subset for blog ----
