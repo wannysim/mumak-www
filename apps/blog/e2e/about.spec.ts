@@ -110,7 +110,7 @@ test.describe('About page (stable elements)', () => {
 
       await trigger.click();
       await expect(dialog).toBeVisible();
-      await page.mouse.click(4, 4);
+      await page.locator('[data-slot="dialog-overlay"]').click({ position: { x: 4, y: 4 } });
       await expect(dialog).not.toBeVisible();
       await expect(trigger).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
