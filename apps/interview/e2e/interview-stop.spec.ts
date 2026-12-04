@@ -11,9 +11,11 @@ async function enter(page: Page, cloud = cloudFixture()) {
   return cloud;
 }
 
-test('records encoded audio twice, retries the same clip, and restores the completed card', async ({ page }) => {
-  // Exercise the browser's encoder without accessing a physical microphone.
-  await page.addInitScript(() => {
+test('records two answers, retries the same clip, and restores the completed card', async ({ page, browserName }) => {
+  // The headless Linux Firefox and WebKit runners cannot record the Web Audio stream.
+  // Replace the device boundary there. Chromium and macOS exercise the native encoder.
+  const useFixtureRecorder = process.platform === 'linux' && browserName !== 'chromium';
+  await page.addInitScript(useFixture => {
     const nativeFetch = window.fetch;
     window.fetch = async (resource, init) => {
       if (resource === '/api/voice-transcript' && init?.body instanceof Blob) {
@@ -24,6 +26,31 @@ test('records encoded audio twice, retries the same clip, and restores the compl
       }
       return nativeFetch(resource, init);
     };
+    if (useFixture) {
+      let recording = 0;
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: { getUserMedia: async () => ({ getTracks: () => [] }) },
+      });
+      class FixtureRecorder extends EventTarget {
+        static isTypeSupported(type: string) {
+          return type === 'audio/webm';
+        }
+        state = 'inactive';
+        start() {
+          recording++;
+          this.state = 'recording';
+          document.documentElement.dataset.sampleReady = 'true';
+        }
+        stop() {
+          this.state = 'inactive';
+          const data = new Blob([`fixture recording ${recording}`], { type: 'audio/webm' });
+          this.dispatchEvent(Object.assign(new Event('dataavailable'), { data }));
+          this.dispatchEvent(new Event('stop'));
+        }
+      }
+      Object.defineProperty(window, 'MediaRecorder', { value: FixtureRecorder });
+      return;
+    }
     Object.defineProperty(navigator, 'mediaDevices', {
       value: {
         getUserMedia: async () => {
@@ -42,7 +69,7 @@ test('records encoded audio twice, retries the same clip, and restores the compl
         },
       },
     });
-  });
+  }, useFixtureRecorder);
   let uploads = 0;
   await page.route('**/api/voice-transcript', route => {
     expect(route.request().headers()['content-type']).toMatch(/^audio\/(mp4|webm|ogg)/);
