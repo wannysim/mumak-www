@@ -1,0 +1,33 @@
+---
+title: 'What evidence shows that a bug fix worked?'
+created: '2026-12-04'
+status: 'seedling'
+parent: 'frontend'
+tags: ['frontend', 'testing', 'debugging']
+draft: true
+---
+
+Tapping an Android notification should have opened a detail screen, but the app stayed on its home screen. Two services were registered to receive push messages. If the wrong one got the message first, could removing its registration fix the tap?
+
+## What the list of services tells us
+
+In the original investigation, the merged manifest showed that the build no longer registered the service targeted for removal. This was a **structural check**. When investigating a [[rn-fcm-receiver-conflict|push receiver conflict]], the manifest answers a specific question about the fix. Did the change make it into the build?
+
+Opening the detail screen still depended on the remaining service receiving the message and passing its destination to the app when someone tapped the notification. The manifest could not tell us which screen actually opened.
+
+## Tapping the same notification in two builds
+
+The original investigation recorded what happened when a push with the same content was sent to each build on the same emulator.
+
+| Build                                              | Screen after tapping the notification               |
+| -------------------------------------------------- | --------------------------------------------------- |
+| Service registration removed                       | The detail screen named in the notification opened. |
+| Service registration retained in the control build | The app stayed on the home screen.                  |
+
+The first row is a **behavioral check**. It follows the user's action through to the screen they saw. The second answers a different question. Would the original build have opened the detail screen on this attempt too? The control build also showed evidence that the other service had received the message. Taken together, the receiving service and the screen after the tap support the explanation that the registration affected the outcome under these conditions.
+
+## Choosing controls for the next fix
+
+For a similar bug, I would make two builds from the same source, varying only the suspected change. I would use the same device and account, return the app to the same starting state before each attempt, and send a notification pointing to the same destination. For each build I would record which service received the message and which screen opened after the tap.
+
+If both builds open the detail screen, the original symptom did not recur in that comparison. I could report that the fixed build opened the intended screen. To explain why the earlier tap stayed on the home screen, I would first need to recover the conditions that reproduced it.
