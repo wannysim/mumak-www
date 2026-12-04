@@ -1,12 +1,15 @@
 import { codeProblems, questions, stories } from '@/lib/curriculum';
+import { cardLimit, completedWeeks, validCard, type AnswerCard } from '@/lib/interview-stops';
 
 type Attempt = { id: string; correct: boolean; at: number };
 export type Session = { minutes: number; remaining: number; deadline: number | null; questionId: string };
 export type Progress = {
-  version: 1;
+  version: 1 | 2;
   lastExplanation?: string;
   uncertain?: string[];
   attempts: Attempt[];
+  cards?: AnswerCard[];
+  completedWeeks?: string[];
   review: string[];
   drafts: Record<string, string>;
   notes: Record<string, string>;
@@ -46,13 +49,21 @@ export function parseProgress(raw: string): Progress {
   const value: unknown = JSON.parse(raw);
   if (
     !record(value) ||
-    value.version !== 1 ||
+    (value.version !== 1 && value.version !== 2) ||
+    (value.version === 1 && (value.cards !== undefined || value.completedWeeks !== undefined)) ||
     (value.lastExplanation !== undefined &&
       (typeof value.lastExplanation !== 'string' || !exerciseIds.has(value.lastExplanation))) ||
     (value.uncertain !== undefined &&
       (!Array.isArray(value.uncertain) ||
         value.uncertain.length > exerciseIds.size ||
         !value.uncertain.every(id => typeof id === 'string' && exerciseIds.has(id)))) ||
+    (value.completedWeeks !== undefined &&
+      (!Array.isArray(value.completedWeeks) ||
+        !value.completedWeeks.every(
+          s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').getUTCDay() === 1
+        ))) ||
+    (value.cards !== undefined &&
+      (!Array.isArray(value.cards) || value.cards.length > cardLimit || !value.cards.every(validCard))) ||
     !Array.isArray(value.attempts) ||
     value.attempts.length > 500 ||
     !value.attempts.every(
@@ -90,9 +101,11 @@ export function parseProgress(raw: string): Progress {
       throw new Error('연습 세션 정보가 올바르지 않습니다.');
   }
   return {
-    version: 1,
+    version: value.version,
+    ...(value.completedWeeks !== undefined && { completedWeeks: value.completedWeeks as string[] }),
     ...(typeof value.lastExplanation === 'string' && { lastExplanation: value.lastExplanation }),
     ...(Array.isArray(value.uncertain) && { uncertain: [...new Set<string>(value.uncertain)] }),
+    ...(value.cards !== undefined && { cards: value.cards as AnswerCard[] }),
     attempts: value.attempts as Attempt[],
     review: [...new Set(value.review as string[])],
     drafts: { ...value.drafts },
@@ -109,12 +122,18 @@ export function markForReview(progress: Progress, id: string): Progress {
   };
 }
 export function recordAttempt(progress: Progress, id: string, correct: boolean, now = Date.now()): Progress {
-  return {
+  const updated = {
     ...progress,
     ...(progress.uncertain?.includes(id) && { uncertain: progress.uncertain.filter(item => item !== id) }),
     attempts: [...progress.attempts, { id, correct, at: now }].slice(-500),
     review: correct ? progress.review.filter(item => item !== id) : [...new Set([...progress.review, id])],
   };
+  const weeks = completedWeeks(updated);
+  return weeks.length ? { ...updated, version: 2, completedWeeks: weeks } : updated;
+}
+export function recordCard(progress: Progress, card: AnswerCard): Progress {
+  const updated = { ...progress, cards: [...(progress.cards ?? []), card].slice(-cardLimit) };
+  return { ...updated, version: 2, completedWeeks: completedWeeks(updated) };
 }
 /** Code problems with real work to resume: edited code or a whiteboard plan. Curriculum order, not recency. */
 export function resumableCodeProblems(progress: Progress) {

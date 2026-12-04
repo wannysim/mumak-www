@@ -5,6 +5,7 @@ import { Button } from '@mumak/ui/components/button';
 
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
+import { completedWeeks, stopTopics } from '@/lib/interview-stops';
 import {
   emptyProgress,
   localDateKey,
@@ -19,6 +20,7 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
   const [message, setMessage] = useState('');
   const file = useRef<HTMLInputElement>(null);
   const [now] = useState(() => Date.now());
+  const weeks = completedWeeks(progress);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = new Date(now);
     date.setDate(date.getDate() - 6 + i);
@@ -75,7 +77,9 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
         <h2 className="mb-6 text-sm font-semibold">최근 7일의 발걸음</h2>
         <div className="grid grid-cols-7 gap-2">
           {days.map(day => {
-            const count = progress.attempts.filter(a => localDateKey(a.at) === localDateKey(day.getTime())).length;
+            const count = [...progress.attempts, ...(progress.cards ?? [])].filter(
+              a => localDateKey(a.at) === localDateKey(day.getTime())
+            ).length;
             return (
               <div key={day.toISOString()} className="text-center">
                 <span className="text-[11px] text-muted-foreground">
@@ -93,10 +97,34 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
             );
           })}
         </div>
-        <p className="mt-5 text-xs text-muted-foreground">
-          답 확인과 코드 실행 횟수예요. 최근 500회까지 서버에 보관합니다.
-        </p>
+        <p className="mt-5 text-xs text-muted-foreground">답 확인·코드 실행과 면접 답변 카드를 합한 횟수예요.</p>
       </div>
+      {!!progress.cards?.length && (
+        <section className="mb-9">
+          <h2 className="mb-3 text-lg font-bold">내 면접 답변 카드</h2>
+          <p className="mb-3 text-xs text-muted-foreground">최근 90장을 보관해요.</p>
+          {progress.cards.toReversed().map((card, i) => (
+            <details key={card.at + '-' + i} className="border-b py-3">
+              <summary className="cursor-pointer font-semibold">
+                {new Date(card.at).toLocaleDateString('ko-KR')} · {stopTopics.find(t => t.id === card.topic)?.title}
+              </summary>
+              <p className="mt-3 whitespace-pre-wrap break-words">{card.answer}</p>
+              <p className="mt-3 text-sm font-semibold">{card.followup}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words">{card.reply}</p>
+            </details>
+          ))}
+        </section>
+      )}
+      {weeks.length > 0 && (
+        <details className="mb-9">
+          <summary className="cursor-pointer font-semibold">세 정거장을 완주한 주</summary>
+          <ul className="mt-3 space-y-2">
+            {weeks.map(week => (
+              <li key={week}>{week} 주간 노선 완주</li>
+            ))}
+          </ul>
+        </details>
+      )}
       <section className="mb-9">
         <h2 className="mb-4 text-lg font-bold">최근에 만난 문제</h2>
         {!progress.attempts.length ? (
