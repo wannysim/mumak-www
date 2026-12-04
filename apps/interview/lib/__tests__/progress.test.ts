@@ -39,7 +39,7 @@ describe('durable practice records', () => {
     expect(() => parseProgress('bad')).toThrow(SyntaxError);
     expect(() => parseProgress('가'.repeat(700000))).toThrow('백업 파일이 너무 큽니다.');
     for (const patch of [
-      { version: 2 },
+      { version: 3 },
       { notes: { unknown: 'text' } },
       { drafts: { cart: 'a'.repeat(20001) } },
       { review: ['unknown'] },

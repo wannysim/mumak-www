@@ -14,6 +14,7 @@ import { useRef, useState } from 'react';
 
 import { CodePractice } from '@/components/code-practice';
 import { ExerciseLibrary } from '@/components/exercise-library';
+import { InterviewStop } from '@/components/interview-stop';
 import { ProgressSyncPanel } from '@/components/progress-sync-panel';
 import { QuestionPractice } from '@/components/question-practice';
 import { Records } from '@/components/records';
@@ -26,7 +27,7 @@ import { understoodIds } from '@/lib/progress';
 import { hasUnsavedProgress, saveProgress, useProgress } from '@/lib/progress-store';
 
 type View =
-  | { tab: 'today'; finished?: boolean }
+  | { tab: 'today'; finished?: boolean; stop?: string }
   | { tab: 'stories' | 'records' }
   | { tab: 'library'; filter?: LibraryFilter; exercise?: { kind: 'question' | 'code'; id: string } };
 
@@ -202,8 +203,16 @@ export function PracticeApp() {
                 progress={progress}
                 back={() => setView({ tab: 'library', filter: '코드 작성' })}
               />
+            ) : view.tab === 'today' && view.stop ? (
+              <InterviewStop
+                key={view.stop}
+                topicId={view.stop}
+                progress={progress}
+                back={() => setView({ tab: 'today' })}
+              />
             ) : view.tab === 'today' ? (
               <Today
+                openStop={stop => setView({ tab: 'today', stop })}
                 progress={progress}
                 minutes={minutes}
                 setMinutes={setMinutes}
