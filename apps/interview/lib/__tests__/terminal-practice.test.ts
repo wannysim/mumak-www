@@ -1,0 +1,110 @@
+import { createTestApp } from 'tui';
+import { describe, expect, it, vi } from 'vitest';
+
+import { questions } from '@/lib/curriculum';
+
+import { createPracticeScreen } from '../terminal-practice';
+import { TerminalSessionExpired } from '../terminal-progress';
+
+function setup(columns = 108, rows = 26) {
+  const quiz = questions.find(question => question.id === 'event-loop')!;
+  const options = {
+    quiz,
+    topic: {
+      id: quiz.id,
+      title: quiz.title,
+      prompt: '출력 순서를 설명해 주세요.',
+      followup: '타이머가 먼저 실행될까요?',
+    },
+    initialCount: 1,
+    startWithAnswer: false,
+    saveQuiz: vi.fn(async (_choice: number | null, _at: number) => 2),
+    askFollowup: vi.fn(async (_answer: string) => null),
+    saveCard: vi.fn(async (_card: object) => 2),
+    finish: vi.fn(),
+    redraw: () => app.frame.redraw(),
+  };
+  const app = createTestApp({ ...createPracticeScreen(options), columns, rows });
+  return { app, options, screen: () => app.screen().join('\n') };
+}
+
+describe('terminal practice screen', () => {
+  it('shows feedback immediately and advances the weekly route after a successful save', async () => {
+    const { app, options, screen } = setup();
+    let accept!: (count: number) => void;
+    options.saveQuiz.mockReturnValueOnce(
+      new Promise(resolve => {
+        accept = resolve;
+      })
+    );
+    expect(screen()).toContain('이번 주 노선');
+    app.press('enter');
+    expect(options.saveQuiz).not.toHaveBeenCalled();
+    app.press('down');
+    app.press('enter');
+    expect(options.saveQuiz).toHaveBeenCalledWith(0, expect.any(Number));
+    expect(screen()).toContain('정답이에요');
+    expect(screen()).toContain('서버에 저장하는 중');
+    expect(screen()).toContain('1/3 정거장');
+    accept(2);
+    await vi.waitFor(() => expect(screen()).toContain('학습 기록 저장 완료'));
+    expect(screen()).toContain('2/3 정거장');
+    app.press('enter');
+    expect(options.finish).toHaveBeenCalledWith('학습 기록 저장 완료 · 이번 주 2/3 정거장');
+  });
+
+  it('keeps the compact view navigable and retries the same review action', async () => {
+    const { app, options, screen } = setup(40, 14);
+    options.saveQuiz.mockRejectedValueOnce(new Error('offline'));
+    expect(screen()).toContain('1/3');
+    expect(screen()).not.toContain('이번 주 노선');
+    expect(screen()).toContain('Pg↑↓');
+    app.press('pagedown');
+    app.press('2');
+    expect(screen()).toContain('아니야');
+    app.press('?');
+    await vi.waitFor(() => expect(screen()).toContain('R 재시도'));
+    app.press('r');
+    await vi.waitFor(() => expect(screen()).toContain('2/3'));
+    expect(options.saveQuiz.mock.calls[1]).toEqual(options.saveQuiz.mock.calls[0]);
+    expect(options.saveQuiz.mock.calls[0]?.[0]).toBeNull();
+  });
+
+  it('allows interrupting a pending request and sends an expired session back to login', async () => {
+    const stopped = setup();
+    stopped.options.saveQuiz.mockReturnValueOnce(new Promise(() => {}));
+    stopped.app.press('?');
+    stopped.app.press('ctrl+c');
+    expect(stopped.options.finish).toHaveBeenCalledOnce();
+
+    const expired = setup();
+    expired.options.saveQuiz.mockRejectedValueOnce(new TerminalSessionExpired('다시 로그인해 주세요.'));
+    expired.app.press('?');
+    await vi.waitFor(() => expect(expired.screen()).toContain('다시 로그인해 주세요.'));
+    expect(expired.screen()).not.toContain('R 재시도');
+    expired.app.press('r');
+    expect(expired.options.saveQuiz).toHaveBeenCalledOnce();
+  });
+
+  it('opens a multiline answer from the quiz, then saves the fallback follow-up card', async () => {
+    const { app, options, screen } = setup(72, 22);
+    app.press('tab');
+    expect(screen()).toContain('출력 순서를 설명해 주세요.');
+    app.type('동기 실행');
+    app.press('escape');
+    expect(screen()).toContain('채점');
+    app.press('tab');
+    expect(screen()).toContain('동기 실행');
+    app.press('shift+enter');
+    app.type('이후 마이크로태스크');
+    app.press('enter');
+    expect(options.askFollowup).toHaveBeenCalledWith('동기 실행\n이후 마이크로태스크');
+    await vi.waitFor(() => expect(screen()).toContain('준비해 둔 꼬리질문'));
+    app.type('타이머는 나중에 실행돼요.');
+    app.press('enter');
+    await vi.waitFor(() => expect(screen()).toContain('답변 카드 저장 완료'));
+    expect(options.saveCard).toHaveBeenCalledWith(
+      expect.objectContaining({ answer: '동기 실행\n이후 마이크로태스크', reply: '타이머는 나중에 실행돼요.' })
+    );
+  });
+});

@@ -91,3 +91,19 @@ vercel deploy --prod --yes --archive=tgz --local-config apps/interview/vercel.js
 홈에서 질문 하나에 말하거나 글로 답하고, 꼬리질문까지 마치면 답변 카드가 남는다. 같은 질문을 다시 연습하면 이전 첫 답변과 비교할 수 있다. 월요일부터 서로 다른 3일에 연습하면 이번 주 노선이 완성된다. 시간제 문제 풀이도 하루 한 칸에 포함한다.
 
 마이크는 HTTPS 또는 localhost에서 사용할 수 있다. 각 녹음은 최대 30초이며 녹음 종료 시 인증된 서버를 거쳐 OpenAI 전사 API로 전달된다. 앱은 원본 오디오를 저장하지 않는다. 받아쓴 글은 수정할 수 있고, 꼬리질문을 요청할 때 현재 문제와 첫 답변만 전송한다. 기존 서버의 `OPENAI_API_KEY`를 사용한다. AI 연결이 어려우면 글 입력과 미리 준비한 꼬리질문으로 마칠 수 있다. 최근 답변 카드 90장은 기존 기록 동기화와 백업에 포함된다.
+
+### 터미널에서 연습
+
+Node 24와 워크스페이스 의존성을 설치한 뒤 저장소에서 실행한다. 첫 로그인에는 웹과 같은 접속 키를 입력한다.
+
+```sh
+pnpm --filter interview tui
+pnpm --filter interview tui --answer
+pnpm --filter interview tui --logout
+```
+
+- 기본 화면은 기존 학습 기록에서 복습 문제를 먼저 고른다. 방향키나 번호로 선택하고 Enter로 채점한다. `?`는 문제를 복습 목록에 추가하고 Esc는 화면을 닫는다. 좁은 창에서 긴 질문이나 해설은 Page Up·Down으로 읽는다.
+- 퀴즈 화면에서 Tab을 누르거나 `--answer`로 실행하면 오늘의 한 정거장에 글로 답할 수 있다. Enter는 답변을 제출하고 Shift+Enter는 줄을 바꾼다. AI가 응답하지 않으면 준비된 꼬리질문을 표시한다.
+- 풀이·복습·답변 카드는 웹과 같은 서버 기록에 저장된다. 웹에서 동시 수정한 내용이 있으면 최신 기록에 이번 풀이를 추가한다.
+- 기본 서버는 `https://interview.wannysim.com`이다. 개발 중에는 `INTERVIEW_TUI_ORIGIN=http://localhost:3008`처럼 학습 서버 주소를 지정할 수 있다.
+- 세션은 서버 주소별로 `${XDG_STATE_HOME:-~/.local/state}/mumak-interview`에 권한 600으로 저장한다. 세션 유효 기간은 웹과 동일하며, `--logout`은 해당 주소의 터미널 세션 파일을 지운다.
