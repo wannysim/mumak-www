@@ -98,11 +98,15 @@ Node 24와 워크스페이스 의존성을 설치한 뒤 저장소에서 실행�
 
 ```sh
 pnpm --filter interview tui
+pnpm --filter interview tui --menu
 pnpm --filter interview tui --answer
 pnpm --filter interview tui --logout
 ```
 
-- 기본 화면은 기존 학습 기록에서 복습 문제를 먼저 고른다. 방향키나 번호로 선택하고 Enter로 채점한다. `?`는 문제를 복습 목록에 추가하고 Esc는 화면을 닫는다. 좁은 창에서 긴 질문이나 해설은 Page Up·Down으로 읽는다.
+- 기본 화면은 기존 학습 기록에서 복습 문제를 먼저 고른다. 방향키나 번호로 선택하고 Enter로 채점한다. 저장되면 Enter로 다음 문제를 풀거나 Esc로 종료한다. `?`는 문제를 복습 목록에 추가한다. 좁은 창에서 긴 질문이나 해설은 Page Up·Down으로 읽는다.
+- `Ctrl+G` 또는 `--menu`로 문제 검색·분류, 복습 목록, 코드 연습, 내 이야기, 학습 기록과 5·10·15분 시간 연습을 연다.
+- 코드 연습의 초안과 풀이 메모는 웹과 공유한다. 코드 편집과 이야기 메모는 `Ctrl+S`로 저장한다. 코드 테스트는 별도의 Chromium에 웹과 같은 격리 실행기를 사용한다. 브라우저가 없으면 `pnpm --filter interview exec playwright install chromium`으로 설치한다.
+- 각 화면 하단의 키 안내는 창 너비에 맞춰 줄을 나눈다. 메뉴의 Esc는 이전 목록으로 돌아가고, 편집기에서는 변경을 취소한다.
 - 퀴즈 화면에서 Tab을 누르거나 `--answer`로 실행하면 오늘의 한 정거장에 글로 답할 수 있다. Enter는 답변을 제출하고 Shift+Enter는 줄을 바꾼다. AI가 응답하지 않으면 준비된 꼬리질문을 표시한다.
 - 풀이·복습·답변 카드는 웹과 같은 서버 기록에 저장된다. 웹에서 동시 수정한 내용이 있으면 최신 기록에 이번 풀이를 추가한다.
 - 기본 서버는 `https://interview.wannysim.com`이다. 개발 중에는 `INTERVIEW_TUI_ORIGIN=http://localhost:3008`처럼 학습 서버 주소를 지정할 수 있다.

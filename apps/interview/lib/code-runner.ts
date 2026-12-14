@@ -8,6 +8,13 @@ export type RunResult = { results: TestResult[]; error?: string };
 // Blob workers inherit the frame CSP: no network, no parent-origin storage/cookies.
 
 export function runCode(code: string, tests: CodeTest[], signal?: AbortSignal): Promise<RunResult> {
+  return runInBrowser({ code, tests, source: workerSource }, signal);
+}
+
+export function runInBrowser(
+  { code, tests, source }: { code: string; tests: CodeTest[]; source: string },
+  signal?: AbortSignal
+): Promise<RunResult> {
   if (signal?.aborted) return Promise.resolve({ results: [], error: '실행이 취소됐어요.' });
   return new Promise(resolve => {
     const frame = document.createElement('iframe');
@@ -70,7 +77,7 @@ export function runCode(code: string, tests: CodeTest[], signal?: AbortSignal): 
         let worker, url, timer;
         const finish = result => { clearTimeout(timer); if(worker) worker.terminate(); if(url) URL.revokeObjectURL(url); parent.postMessage({ id, result }, '*'); };
         try {
-          url = URL.createObjectURL(new Blob([${JSON.stringify(workerSource)}], { type: 'text/javascript' }));
+          url = URL.createObjectURL(new Blob([${JSON.stringify(source)}], { type: 'text/javascript' }));
           worker = new Worker(url);
           timer = setTimeout(() => finish({ results: [], error: '2초 실행 제한에 도달했어요. 반복문의 종료 조건을 확인해 주세요.' }), 2000);
           worker.onmessage = event => finish(event.data);
