@@ -26,6 +26,10 @@ type Workspace = {
 type Item = { value: string; label: string };
 class WorkspaceInterrupted extends Error {}
 
+const questionsById = new Map(questions.map(question => [question.id, question]));
+const codeProblemsById = new Map(codeProblems.map(problem => [problem.id, problem]));
+const filtersByName = new Map<string, LibraryFilter>(filters.map(filter => [filter, filter]));
+
 function runScreen(create: (finish: (value: string | null, interrupted?: boolean) => void) => AppOptions) {
   return new Promise<string | null>((resolve, reject) => {
     const app = runApp(
@@ -82,9 +86,22 @@ ${body}`;
   }
 }
 
+async function setReviewBookmark(workspace: Workspace, id: string, wanted: boolean) {
+  await workspace.save(
+    progress => {
+      const review = new Set(progress.review);
+      if (wanted) review.add(id);
+      else review.delete(id);
+      return { ...progress, review: [...review] };
+    },
+    progress => progress.review.includes(id) === wanted
+  );
+}
+
 async function codeExercise(workspace: Workspace, problem: CodeProblem) {
   while (true) {
     const progress = workspace.current();
+    const reviewing = progress.review.includes(problem.id);
     const action = await choose(problem.title, [
       { value: 'read', label: '문제 설명과 입출력 예시' },
       { value: 'edit', label: progress.drafts[problem.id] !== undefined ? '코드 초안 이어쓰기' : '코드 작성' },
@@ -92,7 +109,7 @@ async function codeExercise(workspace: Workspace, problem: CodeProblem) {
       { value: 'notes', label: '풀이 메모' },
       { value: 'hint', label: '힌트' },
       { value: 'solution', label: '모범 답안과 해설' },
-      { value: 'review', label: progress.review.includes(problem.id) ? '복습 목록에서 빼기' : '복습 목록에 추가' },
+      { value: 'review', label: reviewing ? '복습 목록에서 빼기' : '복습 목록에 추가' },
     ]);
     if (!action) return;
     if (action === 'read') {
@@ -121,14 +138,7 @@ async function codeExercise(workspace: Workspace, problem: CodeProblem) {
         [problem.solution, problem.complexity, ...problem.steps, ...problem.followups].join('\n\n')
       );
     } else if (action === 'review') {
-      const reviewing = progress.review.includes(problem.id);
-      await workspace.save(
-        progress =>
-          reviewing
-            ? { ...progress, review: progress.review.filter(id => id !== problem.id) }
-            : { ...progress, review: [...progress.review, problem.id] },
-        progress => progress.review.includes(problem.id) !== reviewing
-      );
+      await setReviewBookmark(workspace, problem.id, !reviewing);
     } else {
       const outcome = await runTerminalCode(progress.drafts[problem.id] ?? problem.starter, problem.tests);
       const correct =
@@ -162,8 +172,10 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
   let category = '전체';
   let difficulty = '전체';
   while (true) {
-    const { review, drafts } = workspace.current();
-    const understood = understoodIds(workspace.current());
+    const progress = workspace.current();
+    const { review, drafts } = progress;
+    const reviewIds = new Set(review);
+    const understood = understoodIds(progress);
     const { visibleQuestions, visibleCode } = filterExercises({ filter, search, category, difficulty }, review);
     const choice = await choose(`문제 목록 / ${filter}${search ? ` / ${search}` : ''}`, [
       { value: 'search', label: '검색어 입력' },
@@ -176,7 +188,7 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
         : []),
       ...visibleQuestions.map(quiz => ({
         value: `quiz:${quiz.id}`,
-        label: `${quiz.title}  [${review.includes(quiz.id) ? '복습' : understood.has(quiz.id) ? '이해함' : quiz.topic}]`,
+        label: `${quiz.title}  [${reviewIds.has(quiz.id) ? '복습' : understood.has(quiz.id) ? '이해함' : quiz.topic}]`,
       })),
       ...visibleCode.map(problem => ({
         value: `code:${problem.id}`,
@@ -190,7 +202,7 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
         '문제 분류',
         filters.map(value => ({ value, label: value }))
       );
-      filter = filters.find(value => value === next) ?? filter;
+      if (next) filter = filtersByName.get(next) ?? filter;
       if (filter !== '코드 작성') {
         category = '전체';
         difficulty = '전체';
@@ -208,14 +220,13 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
           ['전체', ...difficulties].map(value => ({ value, label: value }))
         )) ?? difficulty;
     } else if (choice.startsWith('quiz:')) {
-      const quiz = questions.find(question => question.id === choice.slice(5))!;
+      const quiz = questionsById.get(choice.slice(5));
+      if (!quiz) continue;
       const destination = await workspace.practice({ quiz });
       if (destination !== 'back') return destination;
     } else {
-      await codeExercise(
-        workspace,
-        codeProblems.find(problem => problem.id === choice.slice(5))!
-      );
+      const problem = codeProblemsById.get(choice.slice(5));
+      if (problem) await codeExercise(workspace, problem);
     }
   }
 }
@@ -265,7 +276,7 @@ async function records(progress: Progress) {
   const cards = (progress.cards ?? []).toReversed();
   const attempts = progress.attempts.toReversed();
   const titleOf = (id: string) =>
-    stopTopics.find(topic => topic.id === id)?.title ?? codeProblems.find(problem => problem.id === id)?.title ?? id;
+    stopTopics.find(topic => topic.id === id)?.title ?? codeProblemsById.get(id)?.title ?? id;
   while (true) {
     const action = await choose(`기록 / 이번 주 ${stopCount(progress, Date.now())}/3`, [
       { value: 'attempts', label: `최근 풀이 (${attempts.length}개)` },
@@ -344,9 +355,10 @@ async function timer(workspace: Workspace) {
   const questionId = action === 'resume' ? session?.questionId : undefined;
   const progress = workspace.current();
   const understood = understoodIds(progress);
+  const reviewIds = new Set(progress.review);
   const quiz =
-    questions.find(question => question.id === questionId) ??
-    questions.find(question => progress.review.includes(question.id)) ??
+    (questionId ? questionsById.get(questionId) : undefined) ??
+    questions.find(question => reviewIds.has(question.id)) ??
     questions.find(question => !understood.has(question.id)) ??
     questions[0]!;
   if (action !== 'resume' || !session?.deadline) {
