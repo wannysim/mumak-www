@@ -25,7 +25,8 @@ const config: KnipConfig = {
       entry: ['postcss.config.mjs'],
     },
     'apps/interview': {
-      entry: ['scripts/*.mjs'],
+      // jiti loads the terminal entry at runtime.
+      entry: ['scripts/*.mjs', 'scripts/interview-tui.ts'],
     },
     'apps/mumak-native': {
       // expo 플러그인은 app.json에 updates.enabled: false가 없으면 expo-updates를 기대한다.

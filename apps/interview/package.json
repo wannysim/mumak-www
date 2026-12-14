@@ -23,7 +23,8 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:debug": "playwright test --debug",
     "clean": "rm -rf .next .turbo coverage test-results playwright-report node_modules/.cache",
-    "setup:local": "node scripts/setup-local.mjs"
+    "setup:local": "node scripts/setup-local.mjs",
+    "tui": "node scripts/interview-tui.mjs"
   },
   "dependencies": {
     "@mumak/session": "workspace:*",
@@ -43,6 +44,8 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "jiti": "2.7.0",
+    "tui": "0.5.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
