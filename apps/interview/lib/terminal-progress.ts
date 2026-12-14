@@ -19,6 +19,17 @@ export function terminalOrigin(value = 'https://interview.wannysim.com') {
   return url.origin;
 }
 
+export function parseTerminalCookie(origin: string, value: string) {
+  const prefix = origin.startsWith('https://') ? '__Host-interview=' : 'interview=';
+  // The older production session has no explicit expiry field. The server verifies both formats.
+  if (
+    !value.startsWith(prefix) ||
+    !/^v1\.\d{10}\.(?:\d{10}\.)?[a-f0-9]{32}\.[a-f0-9]{64}$/.test(value.slice(prefix.length))
+  )
+    return '';
+  return value;
+}
+
 export class TerminalSessionExpired extends Error {}
 
 export function createTerminalClient(origin: string, cookie = '', signal?: AbortSignal) {
@@ -39,15 +50,31 @@ export function createTerminalClient(origin: string, cookie = '', signal?: Abort
     }
   }
 
+  function supportsCards() {
+    return cookie.split('.').length !== 4;
+  }
+
+  function compatibleProgress(progress: Progress): Progress {
+    if (supportsCards() || progress.version === 1) return progress;
+    if (progress.cards?.length) throw new Error('답변 카드를 저장하려면 웹 서버의 업데이트가 필요해요.');
+    // Older servers can compute the current week from attempts, but cannot store rollups.
+    const { completedWeeks: _weeks, cards: _cards, ...legacy } = progress;
+    return { ...legacy, version: 1 };
+  }
+
   return {
+    supportsCards,
     async login(secret: string) {
       const response = await request('/api/session', {
         method: 'POST',
         headers: { Authorization: `Bearer ${secret}` },
       });
       if (response.status === 401) throw new Error('접속 키가 올바르지 않아요.');
-      const session = response.headers.get('set-cookie')?.split(';', 1)[0];
-      if (!response.ok || !session?.startsWith('interview=')) throw new Error('로그인할 수 없어요.');
+      const session = response.headers
+        .getSetCookie()
+        .map(value => parseTerminalCookie(origin, value.split(';', 1)[0] ?? ''))
+        .find(Boolean);
+      if (!response.ok || !session) throw new Error('로그인할 수 없어요.');
       cookie = session;
       return session;
     },
@@ -64,7 +91,7 @@ export function createTerminalClient(origin: string, cookie = '', signal?: Abort
         const body = JSON.stringify({
           baseRevision: base.revision,
           revision: randomUUID(),
-          progress: update(base.progress),
+          progress: compatibleProgress(update(base.progress)),
         });
         const put = () =>
           request('/api/progress', {
@@ -80,6 +107,24 @@ export function createTerminalClient(origin: string, cookie = '', signal?: Abort
         base = parseCloudProgress(await response.json());
       }
       throw new Error('다른 기기에서 기록을 수정 중이에요. 잠시 뒤 다시 시도해 주세요.');
+    },
+    async summarize(input: string) {
+      const response = await request('/api/story-summary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: input,
+      });
+      if (!response.ok) throw new Error('한 줄 요약을 가져오지 못했어요. 서버 설정과 연결을 확인해 주세요.');
+      const data: unknown = await response.json();
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        !('summary' in data) ||
+        typeof data.summary !== 'string' ||
+        !data.summary.trim()
+      )
+        throw new Error('한 줄 요약이 비어 있어요.');
+      return data.summary.trim();
     },
     async followup(topic: string, answer: string) {
       const response = await request('/api/interview-followup', {

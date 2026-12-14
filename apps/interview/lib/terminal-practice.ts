@@ -1,30 +1,13 @@
 import { stripVTControlCharacters } from 'node:util';
-import {
-  defaultTheme,
-  matchesShortcut,
-  paint,
-  Textarea,
-  text,
-  truncate,
-  widthOf,
-  wrap,
-  type AppOptions,
-  type StyleInput,
-} from 'tui';
+import { matchesShortcut, paint, Textarea, text, truncate, widthOf, wrap, type AppOptions, type StyleInput } from 'tui';
 
 import type { Question } from '@/lib/curriculum';
 import { answerLimit, type AnswerCard } from '@/lib/interview-stops';
+import { remainingSeconds, type Session } from '@/lib/progress';
+import { drawTerminalHints, type TerminalHint } from '@/lib/terminal-hints';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
+import { terminalPalette as palette, terminalTheme } from '@/lib/terminal-theme';
 
-const palette = {
-  background: '#101b2a',
-  panel: '#1a2a3d',
-  divider: '#3b536a',
-  text: '#eff4f7',
-  muted: '#a9bbc9',
-  route: '#75dfcd',
-  review: '#ffd08b',
-} as const;
 const ink = { fg: palette.text, bg: palette.background } satisfies StyleInput;
 const muted = { ...ink, fg: palette.muted };
 const rule = { ...ink, fg: palette.divider };
@@ -51,20 +34,25 @@ function displayText(value: string) {
 }
 
 type PracticeOptions = {
-  quiz: Question;
-  topic: AnswerTopic;
+  nextPractice: () => { quiz: Question; topic: AnswerTopic };
   initialCount: number;
   startWithAnswer: boolean;
-  saveQuiz: (choice: number | null, at: number) => Promise<number>;
-  askFollowup: (answer: string) => Promise<string | null>;
+  saveQuiz: (quiz: Question, choice: number | null, at: number) => Promise<number>;
+  askFollowup: (topicId: string, answer: string) => Promise<string | null>;
   saveCard: (card: AnswerCard) => Promise<number>;
   redraw: () => void;
-  finish: (receipt?: string) => void;
+  finish: (receipt?: string, interrupted?: boolean) => void;
+  backOnEscape?: boolean;
+  openMenu?: (receipt?: string) => void;
+  session?: () => Session | null;
+  savePosition?: (quiz: Question) => Promise<void>;
+  cardsAvailable?: boolean;
 };
 
 export function createPracticeScreen(options: PracticeOptions): AppOptions {
-  const { quiz, topic } = options;
+  let { quiz, topic } = options.nextPractice();
   let mode = options.startWithAnswer ? 'answer' : 'quiz';
+  let answerFromQuiz = false;
   let selected: number | null = null;
   let answer = '';
   let draft = '';
@@ -79,7 +67,9 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
   let result: Result | undefined;
   let saved = false;
   let error = '';
+  let positionError = '';
   let expired = false;
+  let receipt: string | undefined;
 
   function save(entry: Result) {
     pending = true;
@@ -89,6 +79,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       .then(nextCount => {
         count = nextCount;
         saved = true;
+        receipt = `${entry.message} · 이번 주 ${count}/3 정거장`;
       })
       .catch((cause: unknown) => {
         expired = cause instanceof TerminalSessionExpired;
@@ -117,7 +108,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         ...(quiz.followup ? [line(''), line('생각해 볼 질문', muted), line(quiz.followup)] : []),
       ],
       message: '학습 기록 저장 완료',
-      save: () => options.saveQuiz(choice, at),
+      save: () => options.saveQuiz(quiz, choice, at),
     };
     offset = 0;
     save(result);
@@ -151,7 +142,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     answer = value.trim();
     pending = true;
     void options
-      .askFollowup(answer)
+      .askFollowup(topic.id, answer)
       .catch(() => null)
       .then(generated => {
         const question = generated ? displayText(generated) : '';
@@ -195,22 +186,72 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     ];
   }
 
-  function close() {
-    options.finish(saved && result ? `${result.message} · 이번 주 ${count}/3 정거장` : undefined);
+  function advance() {
+    const next = options.nextPractice();
+    function showNext() {
+      quiz = next.quiz;
+      if (mode === 'answer' || (!draft && !answer)) {
+        topic = next.topic;
+        answer = '';
+        draft = '';
+        followup = '';
+        fallback = false;
+      }
+      mode = 'quiz';
+      selected = null;
+      offset = 0;
+      result = undefined;
+      saved = false;
+    }
+    if (options.session?.() && options.savePosition) {
+      pending = true;
+      positionError = '';
+      void options
+        .savePosition(next.quiz)
+        .then(showNext)
+        .catch(() => {
+          positionError = '다음 문제 위치를 동기화하지 못했어요. Enter로 다시 시도하세요.';
+        })
+        .finally(() => {
+          pending = false;
+          options.redraw();
+        });
+    } else showNext();
+  }
+
+  function close(interrupted = false) {
+    if (interrupted) options.finish(receipt, true);
+    else options.finish(receipt);
+  }
+
+  function shortcuts(editing: boolean): TerminalHint[] {
+    const escape = options.backOnEscape ? '뒤로' : '종료';
+    const scroll: TerminalHint = ['PgUp/PgDn', '본문 이동'];
+    if (pending) return [['Ctrl+C', '중단']];
+    if (editing) {
+      return [
+        ['Enter', followup ? '카드 저장' : '꼬리질문'],
+        ['Shift+Enter', '줄바꿈'],
+        scroll,
+        ['Esc', answerFromQuiz ? '퀴즈' : escape],
+      ];
+    }
+    const hints: TerminalHint[] = options.openMenu ? [['Ctrl+G', '메뉴']] : [];
+    if (result) {
+      if (error && !expired) hints.push(['R', '재시도']);
+      if (saved) hints.push(['Enter', '다음 문제']);
+    } else {
+      hints.push(['↑/↓', '이동'], [`1–${quiz.choices.length}`, '선택'], ['Enter', '채점'], ['?', '복습']);
+      if (options.cardsAvailable !== false) hints.push(['Tab', '면접 답변']);
+    }
+    hints.push(scroll, ['Esc', escape]);
+    return hints;
   }
 
   return {
+    fps: options.session?.()?.deadline ? 1 : undefined,
     surfaces: false,
-    theme: {
-      ...defaultTheme,
-      primary: route,
-      muted: { fg: palette.muted },
-      heading: ink,
-      selected: route,
-      highlight: { ...route, bg: palette.panel },
-      destructive: review,
-      surface: panel,
-    },
+    theme: terminalTheme,
     view(frame) {
       const { rows, columns } = frame.rect;
       paint(frame, frame.rect, ink);
@@ -236,10 +277,19 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         read(drawStops(start, 1) + 2, 1, `${count}/3`, route);
       } else if (!compact) read(right - widthOf('웹 기록 연동'), 1, '웹 기록 연동', muted);
       read(pad, 2, '━'.repeat(Math.max(0, right - pad)), rule);
+      const session = options.session?.();
+      if (session && rows >= 14) {
+        const left = remainingSeconds(session, Date.now());
+        const timer =
+          left === 0
+            ? '시간 종료'
+            : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}${session.deadline ? '' : ' 일시정지'}`;
+        read(right - widthOf(timer), 3, timer, review);
+      }
 
       if (rows < 14 || columns < 28) {
         read(pad, 4, '창을 28×14 이상으로 넓혀 주세요.', muted);
-        read(pad, rows - 1, pending ? 'Ctrl+C 중단' : 'Esc 닫기', route);
+        drawTerminalHints(frame, pending ? [['Ctrl+C', '중단']] : [['Esc', '뒤로']], pad);
         return;
       }
 
@@ -255,19 +305,27 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
 
       const editing = mode === 'answer' && !result;
-      const editorRows = editing ? (rows >= 21 ? 3 : 2) : 0;
-      const footer = rows - 2;
+      const footer = drawTerminalHints(frame, shortcuts(editing), pad);
       const contentY = rows >= 18 ? 6 : 5;
-      page = Math.max(1, footer - contentY - (editing ? editorRows + 3 : result ? 2 : 1));
+      const editorRows = editing ? Math.max(1, Math.min(3, footer - contentY - 3)) : 0;
+      const editorTitle = footer - editorRows - 1;
+      const contentEnd = editing ? editorTitle : result ? footer - 1 : footer;
+      page = Math.max(1, contentEnd - contentY);
       const lines = bodyLines().flatMap(entry =>
         (entry.text ? wrap(entry.text, contentWidth) : ['']).map(value => ({ ...entry, text: value }))
       );
       maxOffset = Math.max(0, lines.length - page);
       if (revealChoice && selected !== null) {
-        const start = lines.findIndex(entry => entry.option === selected);
-        const end = lines.findLastIndex(entry => entry.option === selected);
-        if (start < offset) offset = start;
-        else if (end >= offset + page) offset = Math.min(start, end - page + 1);
+        const firstChoice = lines.findIndex(entry => entry.option !== undefined);
+        const lastChoice = lines.findLastIndex(entry => entry.option !== undefined);
+        if (lastChoice - firstChoice < page) {
+          offset = Math.max(0, lastChoice - page + 1);
+        } else {
+          const start = lines.findIndex(entry => entry.option === selected);
+          const end = lines.findLastIndex(entry => entry.option === selected);
+          if (start < offset) offset = start;
+          else if (end >= offset + page) offset = Math.min(start, end - page + 1);
+        }
         revealChoice = false;
       }
       offset = Math.min(maxOffset, Math.max(0, offset));
@@ -276,10 +334,9 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         if (entry.style.bg === palette.panel) paint(frame, { x: pad, y, columns: contentWidth, rows: 1 }, entry.style);
         read(pad, y, entry.text, entry.style, contentRight);
       });
-      if (maxOffset) read(pad, contentY + page, `Pg↑↓ 스크롤  ${offset + 1}–${offset + page}/${lines.length}`, muted);
 
       if (editing) {
-        const y = footer - editorRows - 2;
+        const y = editorTitle;
         read(
           pad,
           y,
@@ -308,33 +365,22 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         );
       }
       if (result) {
-        const status = pending ? '서버에 저장하는 중…' : saved ? result.message : error;
-        read(pad, footer - 1, status, error ? review : route);
+        const status = pending ? '서버에 저장하는 중…' : positionError || (saved ? result.message : error);
+        read(pad, footer - 1, status, error || positionError ? review : route);
       }
-      read(pad, footer, '─'.repeat(Math.max(0, right - pad)), rule);
-      const hint = result
-        ? pending
-          ? '저장 확인 중 · Ctrl+C 중단'
-          : expired
-            ? 'Esc 닫기'
-            : error
-              ? 'R 재시도 · Esc 닫기'
-              : 'Enter 닫기'
-        : editing
-          ? `${followup ? '↵ 카드 저장' : '↵ 꼬리질문'}  ⇧↵ 줄바꿈  Esc ${options.startWithAnswer ? '닫기' : '퀴즈'}`
-          : compact
-            ? `↑↓ 1–${quiz.choices.length}  ↵ 채점  ? 복습  Tab 답변`
-            : '↑↓ 또는 번호 선택    Enter 채점    ? 복습    Tab 면접 답변    Esc 닫기';
-      read(pad, footer + 1, hint, muted);
     },
     keys(key, frame) {
+      if (matchesShortcut(key, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
+        options.openMenu(receipt);
+        return true;
+      }
       if (matchesShortcut(key, 'ctrl+c')) {
-        close();
+        close(true);
         return true;
       }
       if (key.name === 'escape') {
         if (pending) return true;
-        if (mode === 'answer' && !result && !options.startWithAnswer) {
+        if (mode === 'answer' && !result && answerFromQuiz) {
           mode = 'quiz';
           offset = 0;
         } else close();
@@ -356,13 +402,14 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
           !key.alt
         )
           save(result);
-        else if (key.name === 'enter' && saved) close();
+        else if (key.name === 'enter' && key.alone && saved) advance();
         return true;
       }
       if (mode === 'answer') return false;
       if (frame.rect.rows < 14 || frame.rect.columns < 28) return false;
-      if (key.name === 'tab') {
+      if (key.name === 'tab' && options.cardsAvailable !== false) {
         mode = 'answer';
+        answerFromQuiz = true;
         offset = 0;
       } else if (key.name === 'enter' && key.alone && selected !== null) check(selected);
       else if (key.name === 'up' || key.name === 'down') {
