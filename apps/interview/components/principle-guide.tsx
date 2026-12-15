@@ -3,11 +3,12 @@ import { useRef, useState } from 'react';
 import { principles } from '@/lib/principles';
 
 export function PrincipleGuide({ exerciseId }: { exerciseId: string }) {
-  const [id, setId] = useState(exerciseId);
+  const [relatedId, setRelatedId] = useState<string>();
+  const id = relatedId ?? exerciseId;
   const lesson = principles.get(id)!;
   const summary = useRef<HTMLElement>(null);
   function navigate(target: string) {
-    setId(target);
+    setRelatedId(target === exerciseId ? undefined : target);
     summary.current?.focus({ preventScroll: true });
     summary.current?.scrollIntoView({ block: 'start' });
   }
