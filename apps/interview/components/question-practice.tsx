@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@mumak/ui/components/button';
 
+import { PrincipleGuide } from '@/components/principle-guide';
 import { ReviewToggle } from '@/components/review-toggle';
 import { UnsureButton } from '@/components/unsure-button';
 import type { Question } from '@/lib/curriculum';
@@ -201,6 +202,7 @@ export function QuestionPractice({
           )}
         </section>
       )}
+      {checked && <PrincipleGuide key={question.id} exerciseId={question.id} />}
       {prediction && checked && (
         <details className="my-4">
           <summary className="cursor-pointer py-3 text-sm font-semibold">코드 다시 보기</summary>

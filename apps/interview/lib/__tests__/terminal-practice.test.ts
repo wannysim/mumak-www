@@ -31,6 +31,23 @@ function setup(columns = 108, rows = 26) {
 }
 
 describe('terminal practice screen', () => {
+  it('returns from a diagram to the saved result without another attempt', async () => {
+    const { app, screen, options, nextQuiz } = setup();
+    app.press('1');
+    app.press('enter');
+    await vi.waitFor(() => expect(screen()).toContain('P 원리 그림'));
+    app.press('p');
+    expect(screen()).toContain('작업 큐의 우선순위');
+    expect(screen()).not.toContain('A D C E B');
+    app.press('enter');
+    expect(screen()).toContain('A D C E B');
+    app.press('escape');
+    expect(screen()).toContain('Enter 다음 문제');
+    app.press('enter');
+    expect(screen()).toContain(nextQuiz.title);
+    expect(options.saveQuiz).toHaveBeenCalledOnce();
+  });
+
   it('shows feedback immediately and advances the weekly route after a successful save', async () => {
     const { app, options, quiz, nextQuiz, screen } = setup();
     let accept!: (count: number) => void;
