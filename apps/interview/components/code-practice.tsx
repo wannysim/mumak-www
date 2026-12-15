@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@mumak/ui/components/button';
 
 import { ExplanationNotes } from '@/components/explanation-notes';
+import { PrincipleGuide } from '@/components/principle-guide';
 import { ReviewToggle } from '@/components/review-toggle';
 import { UnsureButton } from '@/components/unsure-button';
 import { runCode, type RunResult } from '@/lib/code-runner';
@@ -67,6 +68,7 @@ export function CodePractice({
       )}
       <p className="mt-4 text-sm leading-7 text-muted-foreground">{problem.description}</p>
       <p className="mt-4 rounded-xl border bg-card p-4 text-xs leading-6">{problem.contract}</p>
+      <PrincipleGuide key={problem.id} exerciseId={problem.id} />
       <ExplanationNotes problem={problem} progress={progress} />
       <details className="mt-5 rounded-xl border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">입출력 예시 · {problem.tests.length}개</summary>

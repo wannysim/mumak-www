@@ -6,6 +6,7 @@ import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
 import { categories, difficulties } from '@/lib/problems/types';
 import { recordAttempt, remainingSeconds, understoodIds, type Progress, type Session } from '@/lib/progress';
 import { runTerminalCode } from '@/lib/terminal-code';
+import { createPrincipleGuide } from '@/lib/terminal-principles';
 import {
   createTerminalDocument,
   createTerminalPicker,
@@ -109,6 +110,7 @@ async function codeExercise(workspace: Workspace, problem: CodeProblem) {
       { value: 'notes', label: '풀이 메모' },
       { value: 'hint', label: '힌트' },
       { value: 'solution', label: '모범 답안과 해설' },
+      { value: 'principle', label: '그림으로 보는 원리' },
       { value: 'review', label: reviewing ? '복습 목록에서 빼기' : '복습 목록에 추가' },
     ]);
     if (!action) return;
@@ -137,6 +139,8 @@ async function codeExercise(workspace: Workspace, problem: CodeProblem) {
         problem.title,
         [problem.solution, problem.complexity, ...problem.steps, ...problem.followups].join('\n\n')
       );
+    } else if (action === 'principle') {
+      await runScreen(finish => createPrincipleGuide(problem.id, interrupted => finish(null, interrupted)));
     } else if (action === 'review') {
       await setReviewBookmark(workspace, problem.id, !reviewing);
     } else {

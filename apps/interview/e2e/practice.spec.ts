@@ -66,6 +66,29 @@ test('quiz, review, timer and notes survive reload; layout fits the viewport', a
   await expect(page.getByLabel('01문제와 맥락')).toHaveValue('사용자가 입력한 값이 저장 과정에서 사라졌다.');
 });
 
+test('principle diagrams hide transfer answers and connect lessons on quiz and code screens', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await expect(page.getByText(/그림으로 보는 원리/)).toHaveCount(0);
+  await page.getByRole('button', { name: '아니야', exact: true }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  await expect(page.getByText('마이크로태스크', { exact: true })).toBeVisible();
+  await expect(page.getByText(/A D C E B/)).toBeHidden();
+  await page.getByText('예측한 뒤 이유 확인').click();
+  await expect(page.getByText(/A D C E B/)).toBeVisible();
+  await page.getByRole('button', { name: '다음 원리 →' }).click();
+  await expect(page.getByRole('heading', { name: '함수가 읽는 변수' })).toBeVisible();
+  await page.getByRole('button', { name: '이 문제로', exact: true }).click();
+  await expect(page.getByText(/A D C E B/)).toBeHidden();
+  await page.getByRole('button', { name: '연습 마치기' }).click();
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /장바구니 합계 계산/ }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  await expect(page.getByText('250 − 80 = 170')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test('320px layout keeps controls reachable and shows keyboard focus in search', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await login(page);

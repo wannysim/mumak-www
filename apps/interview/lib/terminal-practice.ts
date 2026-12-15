@@ -5,6 +5,7 @@ import type { Question } from '@/lib/curriculum';
 import { answerLimit, type AnswerCard } from '@/lib/interview-stops';
 import { remainingSeconds, type Session } from '@/lib/progress';
 import { drawTerminalHints, type TerminalHint } from '@/lib/terminal-hints';
+import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
 import { terminalPalette as palette, terminalTheme } from '@/lib/terminal-theme';
 
@@ -64,6 +65,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
   let maxOffset = 0;
   let revealChoice = false;
   let pending = false;
+  let guide: ReturnType<typeof createPrincipleGuide> | undefined;
   let result: Result | undefined;
   let saved = false;
   let error = '';
@@ -239,6 +241,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     const hints: TerminalHint[] = options.openMenu ? [['Ctrl+G', '메뉴']] : [];
     if (result) {
       if (error && !expired) hints.push(['R', '재시도']);
+      if (mode === 'quiz') hints.push(['P', '원리 그림']);
       if (saved) hints.push(['Enter', '다음 문제']);
     } else {
       hints.push(['↑/↓', '이동'], [`1–${quiz.choices.length}`, '선택'], ['Enter', '채점'], ['?', '복습']);
@@ -253,6 +256,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     surfaces: false,
     theme: terminalTheme,
     view(frame) {
+      if (guide) return guide.view(frame);
       const { rows, columns } = frame.rect;
       paint(frame, frame.rect, ink);
       const pad = columns >= 46 ? 3 : 1;
@@ -370,6 +374,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
     },
     keys(key, frame) {
+      if (guide) return guide.keys(key, frame);
       if (matchesShortcut(key, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
         options.openMenu(receipt);
         return true;
@@ -392,7 +397,12 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
       if (pending) return true;
       if (result) {
-        if (
+        if (mode === 'quiz' && matchesShortcut(key, 'p')) {
+          guide = createPrincipleGuide(quiz.id, interrupted => {
+            guide = undefined;
+            if (interrupted) close(true);
+          });
+        } else if (
           error &&
           !expired &&
           key.name === 'char' &&
