@@ -2,7 +2,13 @@ import { act, createEvent, fireEvent, render, screen, within } from '@testing-li
 import { describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/app';
-import { OPEN_HANDOFF_DURATION_MS, REDUCED_MOTION_CROSSFADE_MS } from '@/model/book/opening';
+import {
+  createOpeningTimeline,
+  openingDuration,
+  OPEN_HANDOFF_DURATION_MS,
+  REDUCED_MOTION_CROSSFADE_MS,
+} from '@/model/book/opening';
+import { INITIAL_ORIENTATION } from '@/model/book/rotation';
 import { renderedFacingFace } from '@/test/book-faces';
 import { resizeViewport, stubReducedMotion } from '@/test/browser';
 
@@ -315,8 +321,9 @@ describe('App', () => {
     expect(openBookButton()).toHaveAttribute('aria-disabled', 'true');
     advance(300);
     expect(screen.queryByRole('region', { name: '펼친 책' })).not.toBeInTheDocument();
-    // 앞으로 돌기(약 98ms) + 표지 열기 650ms. 마지막 120ms는 3D 책과 펼친 책 DOM이 겹친다.
-    advance(748 - 300 - OPEN_HANDOFF_DURATION_MS / 2);
+    // 첫 자세에서 앞으로 돌아온 뒤 표지와 펼친 책이 겹치는 구간의 가운데로 간다.
+    const timeline = createOpeningTimeline(INITIAL_ORIENTATION);
+    advance(openingDuration(timeline) - 300 - timeline.handoffMs / 2);
     const region = bookRegion();
     expect(region).toHaveFocus();
     const reveal = Number(region.style.getPropertyValue('--chrome-reveal'));
@@ -436,7 +443,8 @@ describe('App', () => {
     pointerAt('pointerMove', area, { pointerId: 1, buttons: 1, clientX: 250, clientY: 650 }, 1040);
     pointerAt('pointerUp', area, { pointerId: 1, clientX: 260, clientY: 650 }, 1050);
     expect(closedStage()).toHaveAttribute('data-motion', 'spin');
-    const transform = () => document.querySelector<HTMLElement>('.closed-book')?.style.transform;
+    const transform = () =>
+      document.querySelector<HTMLElement>('.closed-book')?.style.getPropertyValue('--book-transform');
     advance(16);
     const early = transform();
     advance(100);
@@ -453,7 +461,8 @@ describe('App', () => {
     stubReducedMotion(true);
     render(<App />);
     const area = surface();
-    const transform = () => document.querySelector<HTMLElement>('.closed-book')?.style.transform;
+    const transform = () =>
+      document.querySelector<HTMLElement>('.closed-book')?.style.getPropertyValue('--book-transform');
     const before = transform();
     pointerAt('pointerDown', area, { pointerId: 1, button: 0, clientX: 150, clientY: 650 }, 1000);
     pointerAt('pointerMove', area, { pointerId: 1, buttons: 1, clientX: 250, clientY: 650 }, 1040);

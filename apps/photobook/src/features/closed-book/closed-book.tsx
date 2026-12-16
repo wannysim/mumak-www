@@ -13,13 +13,21 @@ import { isActivationTarget } from '@/lib/keyboard-focus';
 import type { BookEvent, ClosedMotion } from '@/model/book/book-state';
 import { initialView } from '@/model/book/book-state';
 import type { ClosedPlacement, OpenGeometry } from '@/model/book/geometry';
-import { computeClosedPlacement, coverLayout } from '@/model/book/geometry';
+import { BOARD_RATIO, computeClosedPlacement, coverLayout } from '@/model/book/geometry';
 import { closedBookKeyAction } from '@/model/book/keyboard';
 import type { Viewport } from '@/model/book/layout';
 import type { ContactShadow, SceneLight } from '@/model/book/light';
 import { castShadowOutline, contactShadow, faceShade } from '@/model/book/light';
 import type { TransitionPose } from '@/model/book/opening';
-import { bookMotionFrame, closedPerspective, outlineBounds, projectedBookOutline } from '@/model/book/projection';
+import type { Perspective } from '@/model/book/projection';
+import {
+  bookMotionFrame,
+  bookPerspectiveDistance,
+  closedPerspective,
+  isPointInConvexPolygon,
+  outlineBounds,
+  projectedBookOutline,
+} from '@/model/book/projection';
 import type { Quat, Vec3 } from '@/model/book/quaternion';
 import { multiplyQuat, quatFromAxisAngle, toCssMatrix3d, Y_AXIS } from '@/model/book/quaternion';
 import type { BookFace, CoverSide, Orientation } from '@/model/book/rotation';
@@ -27,6 +35,11 @@ import { coverAngleDeg, faceNormal, facingOf, isTurnedAway } from '@/model/book/
 import type { SpinGesture, SpinGestureEvent } from '@/model/book/spin';
 import { IDLE_SPIN_GESTURE, reduceSpinGesture, touchGuardInsets } from '@/model/book/spin';
 import type { BookView, Vec2 } from '@/model/fold';
+import { createHardcover } from '@/render/hardcover';
+
+import { CoverSheen } from './cover-sheen';
+import { useBookCanvas } from './use-book-canvas';
+import { useCoverTilt } from './use-cover-tilt';
 
 import './closed-book.css';
 
@@ -38,21 +51,14 @@ const FIRST_SPREAD_PAGES: readonly number[] = [1, 2];
  * 진하기는 직접광 세기(밤·해 질 녘이면 옅다)를 곱하고, 번짐은 닫힌 책 높이에 비례한다.
  * 임시, open-decisions G0 "닫힌 책 형태·재질·조명, 그림자".
  */
-const CAST_SHADOW_CORE_OPACITY = 0.3;
-const CAST_SHADOW_SOFT_OPACITY = 0.2;
-const CAST_SHADOW_CORE_BLUR_OF_HEIGHT = 0.012;
-const CAST_SHADOW_SOFT_BLUR_OF_HEIGHT = 0.05;
+const CAST_SHADOW_CORE_OPACITY = 0.12;
+const CAST_SHADOW_SOFT_OPACITY = 0.14;
+const CAST_SHADOW_CORE_BLUR_OF_HEIGHT = 0.035;
+const CAST_SHADOW_SOFT_BLUR_OF_HEIGHT = 0.085;
 
 /** 접지 그림자(light.ts contactShadow): 해와 무관하게 책이 바닥에 닿은 자리에 깔린다. 진하기는 닿은 정도를 곱한다. 임시, 위와 같은 행. */
 const CONTACT_SHADOW_OPACITY = 0.28;
 const CONTACT_SHADOW_BLUR_OF_HEIGHT = 0.02;
-
-/**
- * 하이라이트의 빛 번짐 두 겹(실루엣 가까이 진한 층, 넓게 퍼진 층). 번짐은 닫힌 책 높이에 비례한다. 층별 진하기와
- * 언제 보일지는 closed-book.css. 임시, open-decisions G4 "접근성 대안의 보이는 모습".
- */
-const AURA_CORE_BLUR_OF_HEIGHT = 0.008;
-const AURA_SOFT_BLUR_OF_HEIGHT = 0.045;
 
 /**
  * 키보드 포커스 테두리: 실루엣에서 떨어진 간격과 굵기(CSS px, 책 크기와 무관). 굵기 2px은 WCAG 2.4.13의 최소 면적 기준이다.
@@ -61,15 +67,12 @@ const AURA_SOFT_BLUR_OF_HEIGHT = 0.045;
 const RING_GAP_PX = 4;
 const RING_WIDTH_PX = 2;
 
-/** 앞·뒤 판 두께 띠(책배·윗면·아랫면 양 끝의 표지 색) = 쪽 폭의 비율. 임시, open-decisions G0 "닫힌 책 형태·재질". */
-const BOARD_RATIO = 0.012;
-
 /** 면 음영 막 투명도의 소수 자리. 매 프레임 새로 계산하므로 문자열 길이를 줄인다. */
 const SHADE_DIGITS = 3;
 
 /**
  * 책등 이름을 그릴 최소 정도(책등 면 법선의 z). 이보다 비스듬하면 책등이 몇 px 띠로 눌려 세로 글자가 검은 점처럼 보여 숨긴다
- * (뒤표지로 덮은 쉬는 자세의 책등이 약 0.19). 임시, open-decisions G0 "앞표지·뒤표지·책등에 넣을 정보".
+ * (뒤표지로 덮은 쉬는 자세의 책등이 약 0.29). 임시, open-decisions G0 "앞표지·뒤표지·책등에 넣을 정보".
  */
 const SPINE_LABEL_MIN_FACING = 0.3;
 
@@ -82,9 +85,15 @@ function warmFirstSpread() {
   }
 }
 
-function bookTransform(placement: ClosedPlacement, pose: TransitionPose): string {
+function bookTransform(placement: ClosedPlacement, pose: TransitionPose, perspective: Perspective): string {
+  // 각 면의 중심에서 공통 소실점으로 원점을 옮겨 원근을 적용한다.
+  const { target } = placement;
+  const distance = bookPerspectiveDistance(perspective, pose.travel);
+  const dx = perspective.origin.x - (target.x + target.width / 2);
+  const dy = perspective.origin.y - (target.y + target.height / 2);
   const { offset, scale } = bookMotionFrame(placement, pose.travel);
   return [
+    distance === null ? '' : `translate(${dx}px, ${dy}px) perspective(${distance}px) translate(${-dx}px, ${-dy}px)`,
     `translate3d(${offset.x}px, ${offset.y}px, ${offset.z}px)`,
     `scale3d(${scale}, ${scale}, ${scale})`,
     toCssMatrix3d(pose.orientation),
@@ -131,25 +140,12 @@ function BlurredPolygon({
   );
 }
 
-/**
- * 책을 가리키면 둘레가 빛나는 하이라이트(2026-11-19 사용자 요청: 게임처럼 책에 마우스를 올리면 얕게 빛나고,
- * 접근성에 필요한 포커스 표시도 검은 사각형 대신 같은 결로). 책 실루엣(투영 다각형) 둘레에 그린다.
- * - 빛 번짐(aura): 흐리게 번진 다각형 두 겹(BlurredPolygon). 책 아래에 깔려 실루엣 밖으로만 보인다.
- * - 테두리(ring): 실루엣에서 RING_GAP_PX 떨어진 RING_WIDTH_PX 선. 모서리는 둥글다(다각형을 원으로 키운 모양).
- *   굵은 선과 가는 선의 차를 mask로 남겨 그린다.
- * 언제 보일지는 closed-book.css가 정한다: 마우스가 책 위면 빛 번짐, 키보드 포커스면 빛 번짐과 테두리(포커스 표시).
- * 꺼져 있으면 display: none이라 그리는 비용이 없다(hover가 없는 폰은 키보드 포커스가 아니면 늘 꺼져 있다).
- */
-function BookHighlight({ outline, placement }: { outline: readonly Vec2[]; placement: ClosedPlacement }) {
+/** 키보드 포커스는 책 실루엣을 따라가는 테두리로 표시한다. */
+function BookHighlight({ outline }: { outline: readonly Vec2[] }) {
   const id = useSvgId('book-highlight');
-  const height = placement.frontBox.height;
   const points = polygonPoints(outline);
   return (
     <div className="closed-book__highlight" aria-hidden="true">
-      <div className="closed-book__aura">
-        <BlurredPolygon className="closed-book__aura-soft" points={points} blur={height * AURA_SOFT_BLUR_OF_HEIGHT} />
-        <BlurredPolygon className="closed-book__aura-core" points={points} blur={height * AURA_CORE_BLUR_OF_HEIGHT} />
-      </div>
       <svg className="closed-book__ring-layer">
         <defs>
           <mask id={`${id}-ring`} maskUnits="userSpaceOnUse">
@@ -225,11 +221,6 @@ function FaceShade({ shade }: { shade: number }) {
   return <div className="closed-book__shade" style={{ opacity: Number(shade.toFixed(SHADE_DIGITS)) }} />;
 }
 
-/** 표지 위를 한 번 지나가는 빛줄기. 하이라이트가 켜질 때 closed-book.css가 움직인다(BookHighlight와 같은 요청). */
-function CoverSheen() {
-  return <div className="closed-book__sheen" />;
-}
-
 const HIDDEN: React.CSSProperties = { visibility: 'hidden' };
 
 /** 회전 행렬로 돌린 면 법선이 확실히 돌아섰으면 숨긴다(rotation.ts isTurnedAway). */
@@ -249,20 +240,28 @@ const EDGE_FACES: readonly Exclude<BookFace, 'front' | 'back'>[] = ['spine', 'fo
  */
 function CoverArt({ side }: { side: CoverSide }) {
   return (
-    <img
-      className="closed-book__cover-art"
-      src={COVER_ART[side].src}
-      alt=""
-      decoding="async"
-      fetchPriority={side === 'front' ? 'high' : 'auto'}
-      draggable={false}
-    />
+    <div className="closed-book__jacket">
+      <img
+        className="closed-book__cover-art"
+        src={COVER_ART[side].src}
+        alt=""
+        decoding="async"
+        fetchPriority={side === 'front' ? 'high' : 'auto'}
+        draggable={false}
+      />
+      {side === 'front' ? (
+        <>
+          <span className="closed-book__title">Photobook</span>
+          <span className="closed-book__credit">Wanny Sim</span>
+        </>
+      ) : null}
+    </div>
   );
 }
 
 /**
- * 닫힌 3D 책(CSS 3D, 시안 closed-a 기준). 앞·뒤표지는 fursona 명함 앞뒷면이다.
- * - 자세는 쿼터니언을 matrix3d로 건다. 여섯 면(앞표지·뒤표지·책등·책배·윗면·아랫면)을 모두 그린다.
+ * 표지 그림과 글자는 DOM에 두고 닫힌 책의 표지판·책등·속지는 WebGL2로 그린다.
+ * - 자세는 쿼터니언을 matrix3d로 건다. WebGL2가 없거나 여닫는 중에는 CSS로 여섯 면을 모두 그린다.
  * - 3D 책은 펼친 뒤 쪽 크기로 그리고 scale로 줄인다. 펼침이 끝나면 변환 없는 DOM 쪽과 같은 크기에 착지한다.
  * - 닫힌 채면 화면 전체(좌우 가장자리 24px 제외)가 회전 영역이다. 어디를 끌어도 돌고, 놓으면 관성으로 돌다 선다.
  *   끌지 않고 뗀 탭이 책을 원근 투영한 다각형 안이면 펼친다(spin.ts가 판정). 빈 곳 탭은 아무 일도 하지 않는다.
@@ -308,19 +307,39 @@ function ClosedBook({
   const gestureRef = React.useRef<SpinGesture>(IDLE_SPIN_GESTURE);
   const touchInsets = touchGuardInsets(useSafeAreaInsets());
   const interactive = phase === 'closed';
-  useHeldArrows(interactive, direction => onBookEvent({ type: 'key-spin', direction, reducedMotion }));
+  const tilt = useCoverTilt(orientation, interactive && motion === 'rest' && !reducedMotion);
+
+  // 호버 도중 직접 잡거나 키를 눌렀을 때 화면에서 보던 자세 그대로 이어 간다.
+  function takeOver(grab = false) {
+    if (tilt.tilted !== orientation) {
+      onBookEvent({ type: 'spin-grab', orientation: tilt.tilted });
+    } else if (grab) {
+      onBookEvent({ type: 'spin-grab' });
+    }
+    tilt.reset();
+  }
+
+  function openBook() {
+    takeOver();
+    onBookEvent({ type: 'open', reducedMotion });
+  }
+
+  useHeldArrows(interactive, direction => {
+    takeOver();
+    onBookEvent({ type: 'key-spin', direction, reducedMotion });
+  });
   useDocumentKeyDown(event => {
     if (!interactive || event.defaultPrevented || event.isComposing || isActivationTarget(event.target)) {
       return;
     }
     if (closedBookKeyAction(event) === 'open') {
       event.preventDefault();
-      onBookEvent({ type: 'open', reducedMotion });
+      openBook();
     }
   });
 
   const pose: TransitionPose = transition?.pose ?? {
-    orientation,
+    orientation: tilt.tilted,
     side: 'front',
     coverOpen: 0,
     travel: 0,
@@ -333,6 +352,19 @@ function ClosedBook({
   const perspective = closedPerspective(viewport);
   const outline = projectedBookOutline(viewport, placement, pose.orientation, pose.travel);
   const hitBox = outlineBounds(outline);
+  const bindingRef = useBookCanvas(
+    createHardcover,
+    pose.travel === 0
+      ? {
+          placement,
+          orientation: pose.orientation,
+          bounds: hitBox,
+          light,
+        }
+      : null
+  );
+  // 회전 중 GPU 버퍼를 매번 다시 만들지 않고 투영된 책 상자에 맞춰 표시한다.
+  const bindingSize = Math.min(1440, Math.ceil(placement.frontBox.height * Math.min(2, window.devicePixelRatio || 1)));
   const showPages = transition !== null && !pose.crossfade;
 
   const frontAngle = coverAngleDeg('front', pose.side === 'front' ? pose.coverOpen : 0);
@@ -366,13 +398,20 @@ function ClosedBook({
       if (event.pointerType === 'mouse') {
         event.preventDefault();
       }
-      onBookEvent({ type: 'spin-grab' });
+      if (isPointInConvexPolygon({ x: event.clientX, y: event.clientY }, outline)) {
+        takeOver(true);
+      } else {
+        // 빈 곳을 탭해도 돌아오던 기울기가 영구 자세로 남지 않게 한다.
+        tilt.leave();
+        onBookEvent({ type: 'spin-grab' });
+      }
     } else if (effect.type === 'drag') {
+      if (tilt.tilted !== orientation) takeOver();
       onBookEvent({ type: 'spin-drag', delta: effect.delta });
     } else if (effect.type === 'release') {
       onBookEvent({ type: 'spin-release', delta: effect.delta, velocity: effect.velocity, reducedMotion });
     } else if (effect.type === 'open') {
-      onBookEvent({ type: 'open', reducedMotion });
+      openBook();
     }
   }
 
@@ -388,14 +427,14 @@ function ClosedBook({
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     // 포인터 탭은 위 판별(투영 다각형)이 이미 맡았다. 키보드·보조 기술 활성화(detail 0)만 여기서 펼친다.
     if (event.detail === 0) {
-      onBookEvent({ type: 'open', reducedMotion });
+      openBook();
     }
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
     if (closedBookKeyAction(event) === 'open') {
       event.preventDefault();
-      onBookEvent({ type: 'open', reducedMotion });
+      openBook();
     }
   }
 
@@ -404,7 +443,7 @@ function ClosedBook({
     top: target.y,
     width: target.width,
     height: target.height,
-    transform: bookTransform(placement, pose),
+    '--book-transform': bookTransform(placement, pose, perspective),
     '--book-w': `${target.width}px`,
     '--book-h': `${target.height}px`,
     '--book-d': `${depth}px`,
@@ -414,13 +453,9 @@ function ClosedBook({
     '--edge-opacity': 1 - pose.travel,
     '--chrome-reveal': pose.travel,
     '--board': `${target.width * BOARD_RATIO}px`,
-    '--cover-front-color': COVER_ART.front.background,
-    '--cover-back-color': COVER_ART.back.background,
   } as React.CSSProperties;
 
   const stageStyle: React.CSSProperties = {
-    perspective: `${perspective.distance}px`,
-    perspectiveOrigin: `${perspective.origin.x}px ${perspective.origin.y}px`,
     opacity: pose.handoff > 0 ? 1 - pose.handoff : undefined,
   };
 
@@ -457,7 +492,16 @@ function ClosedBook({
         placement={placement}
         travel={pose.travel}
       />
-      <BookHighlight outline={outline} placement={placement} />
+      <BookHighlight outline={outline} />
+      <canvas
+        ref={bindingRef}
+        className="closed-book__binding"
+        aria-hidden="true"
+        hidden={pose.travel !== 0}
+        width={bindingSize}
+        height={bindingSize}
+        style={{ left: hitBox.x, top: hitBox.y, width: hitBox.width, height: hitBox.height }}
+      />
       <div className="closed-book" style={bookStyle} data-layout={geometry.layout} aria-hidden="true">
         {showPages ? (
           <div
@@ -477,7 +521,7 @@ function ClosedBook({
           >
             <CoverArt side="front" />
             <FaceShade shade={shadeOf(frontBoard, 'front')} />
-            <CoverSheen />
+            <CoverSheen orientation={pose.orientation} offset={tilt.offset} />
           </div>
           {showPages && pose.side === 'front' ? (
             <div
@@ -497,7 +541,7 @@ function ClosedBook({
           >
             <CoverArt side="back" />
             <FaceShade shade={shadeOf(backBoard, 'back')} />
-            <CoverSheen />
+            <CoverSheen orientation={pose.orientation} offset={tilt.offset} back />
           </div>
           {showPages && pose.side === 'back' ? (
             <div
@@ -563,6 +607,15 @@ function ClosedBook({
           } as React.CSSProperties
         }
         onPointerEnter={warmFirstSpread}
+        onPointerMove={event => {
+          if (event.pointerType === 'mouse' && event.buttons === 0 && gestureRef.current.phase === 'idle') {
+            tilt.follow({
+              x: (2 * (event.clientX - hitBox.x)) / hitBox.width - 1,
+              y: (2 * (event.clientY - hitBox.y)) / hitBox.height - 1,
+            });
+          }
+        }}
+        onPointerLeave={tilt.leave}
         onFocus={warmFirstSpread}
         onClick={handleClick}
         onKeyDown={handleKeyDown}

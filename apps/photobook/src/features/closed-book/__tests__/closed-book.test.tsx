@@ -103,7 +103,7 @@ describe('ClosedBook', () => {
     expect(document.querySelector('.closed-book')?.getAttribute('style')).toContain('matrix3d(');
     expect(stage).toHaveClass('extra');
     expect(stage).toHaveAttribute('data-phase', 'closed');
-    expect(stage?.style.perspective).toBe('2400px');
+    expect(document.querySelector('.closed-book')?.getAttribute('style')).not.toContain('perspective(');
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     // 바깥 회전 영역은 화면 전체(마우스), touch-action: none을 거는 안쪽은 가장자리를 뺀다(safe area가 없으면 좌우 24px).
     expect(surface).toHaveClass('inset-0');
@@ -394,9 +394,9 @@ describe('ClosedBook', () => {
         document.querySelectorAll<SVGElement>('.closed-book__cast-shadow .closed-book__blur-layer'),
         layer => layer.style.filter
       );
-      // 넓은 해 그림자(책 높이의 5%), 진한 해 그림자(1.2%), 접지 그림자(2%).
+      // 넓은 해 그림자(책 높이의 8.5%), 진한 해 그림자(3.5%), 접지 그림자(2%).
       expect(blurs).toEqual(
-        [0.05, 0.012, 0.02].map(ratio => `blur(${(placement.frontBox.height * ratio).toFixed(2)}px)`)
+        [0.085, 0.035, 0.02].map(ratio => `blur(${(placement.frontBox.height * ratio).toFixed(2)}px)`)
       );
       expect(document.querySelector('.closed-book__cast-shadow [filter], .closed-book__highlight [filter]')).toBeNull();
       expect(document.querySelector('filter')).toBeNull();
@@ -428,13 +428,13 @@ describe('ClosedBook', () => {
       return outline.map(point => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
     }
 
-    it('should glow and ring the book silhouette, not the button box, even when the book is tilted', () => {
+    it('should ring the book silhouette, not the button box, even when the book is tilted', () => {
       renderClosedBook({ orientation: TILTED });
       const outline = projectedBookOutline(viewport, computeClosedPlacement(viewport, geometry), TILTED);
       const highlight = document.querySelector('.closed-book__highlight');
       expect(highlight).toHaveAttribute('aria-hidden', 'true');
-      const layers = document.querySelectorAll('.closed-book__aura polygon, .closed-book__ring');
-      expect(layers).toHaveLength(3);
+      const layers = document.querySelectorAll('.closed-book__ring');
+      expect(layers).toHaveLength(1);
       for (const layer of layers) {
         expect(layer).toHaveAttribute('points', pointsOf(outline));
       }
@@ -463,9 +463,9 @@ describe('ClosedBook', () => {
       renderClosedBook();
       for (const cover of ['cover-front', 'back']) {
         const layers = Array.from(document.querySelector(`.closed-book__${cover}`)?.children ?? [], layer =>
-          layer.tagName === 'IMG' ? 'art' : layer.className.replace('closed-book__', '')
+          layer.className.replace('closed-book__', '')
         );
-        expect(layers).toEqual(['art', 'shade', 'sheen']);
+        expect(layers).toEqual(['jacket', 'shade', 'sheen']);
       }
     });
   });

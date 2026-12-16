@@ -8,7 +8,7 @@ type CoverArt = {
 
 /**
  * 앞·뒤표지 그림. 2026-11-18 사용자가 준 Meoru 명함 앞뒷면이다(원본·변환은 public/assets.md).
- * 명함 판형은 5:9(2228×4010)이고 쪽 판형(geometry.ts PAGE_ASPECT)과 다르면 object-fit: cover로 가운데를 맞춰 자른다.
+ * 앞면은 제목과 서명 사이에 맞춰 자르고, 뒷면은 QR이 잘리지 않게 전체를 넣는다.
  */
 export const COVER_ART: Readonly<Record<CoverSide, CoverArt>> = {
   front: { src: `${import.meta.env.BASE_URL}covers/front.webp`, background: '#ff9738' },

@@ -1,9 +1,8 @@
 /*
- * 닫힌 책(CSS 3D). 시안 mockups/still closed-a의 면 구성에서 출발했다. 2026-11-18 사용자 판단으로 두께를 늘리고(geometry.ts),
- * 책등을 앞표지 색으로 감싸고, 종이 단면을 크림색으로, 책배·윗면·아랫면 양 끝에 앞뒤 판 색 띠를 둘렀다.
+ * 닫힌 책의 표지, 책등, WebGL2를 쓸 수 없을 때의 단면을 그린다.
  * 면 밝기와 바닥 그림자는 화면 밖 해의 빛을 따른다(src/model/book/light.ts).
  * 책은 펼친 뒤의 쪽 크기로 그리고 인라인 transform의 scale로 줄인다. 그래서 표지 글자·여백은 그 배율로 나눠 둔다.
- * 자세(matrix3d)와 무대 원근(perspective, perspective-origin)은 src/model/book이 계산해 인라인으로 건다(projection.ts가 정본).
+ * 자세(matrix3d)와 무대 원근(perspective)은 src/model/book이 계산해 인라인으로 건다(projection.ts가 정본).
  * 형태·재질·조명·그림자는 모두 임시, open-decisions G0 "닫힌 책 형태·재질·조명, 그림자, 책 바깥 여백".
  */
 .closed-stage {
@@ -38,8 +37,7 @@
 
 .closed-book {
   position: absolute;
-  transform-style: preserve-3d;
-  transform-origin: 50% 50%;
+
   pointer-events: none;
   /* 종이 단면 색. 임시, open-decisions G0 "닫힌 책 형태·재질". */
   --page-edge: #f6f1e7;
@@ -64,20 +62,31 @@
  * 표지 판 두 장. 둘 다 책등(왼쪽 가장자리)을 축으로 돈다. 앞표지는 바깥 = 명함 앞면, 안쪽 = 펼침면 왼쪽 쪽.
  * 뒤표지는 바깥 = 명함 뒷면, 안쪽 = 펼침면 오른쪽 쪽. 각도는 rotation.ts coverAngleDeg.
  */
+/* 중첩된 3D 변환을 평면으로 합성하는 환경에서도 제본과 어긋나지 않게 각 면에 원근과 자세를 한 번에 건다. */
 .closed-book__cover,
 .closed-book__back-cover {
   position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
-  transform-origin: 0 50%;
 }
 
 .closed-book__cover {
-  transform: translateZ(calc(var(--book-d) / 2)) rotateY(var(--cover-angle));
+  --plate: var(--book-transform) translateZ(calc(var(--book-d) / 2)) translateX(-50%) rotateY(var(--cover-angle))
+    translateX(50%);
 }
 
 .closed-book__back-cover {
-  transform: translateZ(calc(var(--book-d) / -2)) rotateY(var(--back-cover-angle));
+  --plate: var(--book-transform) translateZ(calc(var(--book-d) / -2)) translateX(-50%) rotateY(var(--back-cover-angle))
+    translateX(50%);
+}
+
+.closed-book__cover-front,
+.closed-book__back-inside {
+  transform: var(--plate);
+}
+
+.closed-book__back,
+.closed-book__cover-inside {
+  transform: var(--plate) rotateY(180deg);
 }
 
 .closed-book__cover-front,
@@ -93,35 +102,119 @@
 .closed-book__cover-front,
 .closed-book__back {
   overflow: hidden;
+  border-radius: calc(var(--book-w) * 0.009);
 }
 
-.closed-book__back {
-  transform: rotateY(180deg);
+/* 표지 판에서 책등 쪽에 접히는 홈과 가장자리의 작은 반사를 함께 그린다. */
+.closed-book__jacket {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+  background: var(--binding);
+  color: var(--ink);
 }
 
-/*
- * 명함 판형(5:9)과 쪽 판형(geometry.ts PAGE_ASPECT)이 다르면 가운데를 맞춰 자른다.
- * 판형을 어떻게 맞출지는 임시, open-decisions G0 "닫힌 책 형태"·"책 안 화면 구성과 펼침면 비율".
- */
+.closed-book__jacket::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-left: 2cqw solid var(--primary);
+  background: linear-gradient(
+    90deg,
+    rgb(255 255 255 / 0.26),
+    transparent 1.5%,
+    rgb(0 0 0 / 0.14) 3%,
+    rgb(255 255 255 / 0.16) 3.8%,
+    transparent 5.6%,
+    transparent 98.8%,
+    rgb(0 0 0 / 0.08)
+  );
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.28),
+    inset 0 -1px rgb(0 0 0 / 0.1);
+}
+
+.closed-book__back .closed-book__jacket::after {
+  transform: scaleX(-1);
+}
+
+.photobook {
+  --binding: #fffcf1;
+  --desk: #f5f1e8;
+  --ink: #211f1b;
+}
+
+.photobook::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: var(--desk, transparent);
+  opacity: 0;
+  transition: opacity 0.32s ease-out;
+}
+.photobook:has(.closed-stage[data-phase='closed'])::before {
+  opacity: 1;
+}
+.photobook:has(.closed-stage[data-phase='closed']) > header {
+  color: var(--ink, var(--foreground));
+}
+
 .closed-book__cover-art {
   display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   user-select: none;
+  position: absolute;
+  inset: 10% 0;
+  margin: auto;
+  width: auto;
+  height: 80%;
+  object-fit: contain;
+}
+.closed-book__title,
+.closed-book__credit {
+  display: block;
+  position: absolute;
+  line-height: 1;
 }
 
-.closed-book__cover-inside {
-  transform: rotateY(180deg);
+.closed-book__cover-front .closed-book__cover-art {
+  width: 82%;
+  height: 65%;
+  inset: 21% 7% 14% 11%;
+  object-position: 50% 29%;
+  object-fit: cover;
+}
+.closed-book__title {
+  top: 5.5%;
+  left: 10%;
+  font-size: 17.4cqw;
+  font-weight: 740;
+  letter-spacing: -0.06em;
+}
+.closed-book__credit {
+  bottom: 5%;
+  left: 11%;
+  width: 82%;
+  border-top: 0.25cqw solid;
+  padding-top: 2cqw;
+  font-size: 4cqw;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photobook::before {
+    transition: none;
+  }
 }
 
 /* 표지가 덮이는 쪽(책 몸 맨 위 쪽). 앞표지 아래는 앞쪽, 뒤표지 아래는 뒤쪽을 본다. */
 .closed-book__under[data-cover='front'] {
-  transform: translateZ(calc(var(--book-d) / 2 - 1px));
+  transform: var(--book-transform) translateZ(calc(var(--book-d) / 2 - 1px));
 }
 
 .closed-book__under[data-cover='back'] {
-  transform: rotateY(180deg) translateZ(calc(var(--book-d) / 2 - 1px));
+  transform: var(--book-transform) rotateY(180deg) translateZ(calc(var(--book-d) / 2 - 1px));
 }
 
 /*
@@ -191,6 +284,17 @@
   );
 }
 
+/* CSS 표지와 책등 글자는 그대로 둔다. WebGL이 그려진 동안에만 평면 단면을 숨긴다. */
+.closed-book__binding {
+  position: absolute;
+  pointer-events: none;
+}
+.closed-book__binding[data-renderer='webgl2']:not([hidden])
+  + .closed-book
+  :is(.closed-book__fore, .closed-book__top, .closed-book__bottom) {
+  display: none;
+}
+
 .closed-book__spine,
 .closed-book__fore {
   top: 0;
@@ -207,8 +311,8 @@
   font-size: calc(1rem / var(--closed-scale));
   /* 앞표지 색으로 감싼 책등. 가운데가 살짝 밝아 둥근 등처럼 보인다(재질이라 자세와 무관). */
   background:
-    linear-gradient(to right, rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1) 45%, rgb(0 0 0 / 0.14)), var(--cover-front-color);
-  transform: rotateY(-90deg) translateZ(calc(var(--book-w) / 2));
+    linear-gradient(to right, rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1) 45%, rgb(0 0 0 / 0.14)), var(--binding);
+  transform: var(--book-transform) rotateY(-90deg) translateZ(calc(var(--book-w) / 2));
 }
 
 .closed-book__spine-label {
@@ -225,12 +329,12 @@
   background:
     linear-gradient(
       to right,
-      var(--cover-front-color) 0 var(--board),
+      var(--binding) 0 var(--board),
       transparent var(--board) calc(100% - var(--board)),
-      var(--cover-back-color) calc(100% - var(--board))
+      var(--binding) calc(100% - var(--board))
     ),
     repeating-linear-gradient(to right, var(--page-edge-line) 0 1px, var(--page-edge) 1px 3px);
-  transform: rotateY(90deg) translateZ(calc(var(--book-w) / 2));
+  transform: var(--book-transform) rotateY(90deg) translateZ(calc(var(--book-w) / 2));
 }
 
 /*
@@ -248,63 +352,32 @@
   background:
     linear-gradient(
       var(--board-direction),
-      var(--cover-front-color) 0 var(--board),
+      var(--binding) 0 var(--board),
       transparent var(--board) calc(100% - var(--board)),
-      var(--cover-back-color) calc(100% - var(--board))
+      var(--binding) calc(100% - var(--board))
     ),
     var(--page-edge);
 }
 
 .closed-book__top {
   --board-direction: to top;
-  transform: rotateX(90deg) translateZ(calc(var(--book-h) / 2));
+  transform: var(--book-transform) rotateX(90deg) translateZ(calc(var(--book-h) / 2));
 }
 
 .closed-book__bottom {
   --board-direction: to bottom;
-  transform: rotateX(-90deg) translateZ(calc(var(--book-h) / 2));
+  transform: var(--book-transform) rotateX(-90deg) translateZ(calc(var(--book-h) / 2));
 }
 
-/*
- * 하이라이트(closed-book.tsx BookHighlight, 2026-11-19 사용자 요청: 게임처럼 책에 마우스를 올리면 얕게 빛나고 표지에 빛이 한 번 스친다.
- * 포커스 표시는 접근성상 필요하니 검은 사각형 대신 같은 결로).
- * - 마우스가 책 위에 있으면(hover가 있는 입력만) 실루엣 둘레가 주황으로 번지고 표지 위로 빛줄기가 한 번 지나간다.
- * - 키보드 포커스(:focus-visible)면 빛 번짐이 조금 더 진하고, 실루엣을 따라가는 테두리가 포커스 표시다(WCAG 2.4.7).
- * - 여닫는 동안(data-phase가 closed가 아님)에는 끈다.
- * 색·진하기·빛줄기 모양과 길이는 임시, open-decisions G4 "접근성 대안의 보이는 모습".
- */
-/*
- * 꺼져 있으면 display: none이라 흐린 레이어를 그리지 않는다(hover가 없는 폰은 키보드 포커스가 아니면 늘 꺼져 있다).
- * 켜질 때는 @starting-style로 투명에서 들어오고, 꺼질 때는 display를 늦게 바꿔(allow-discrete) 빛이 사라질 시간을 둔다.
- */
+/* 포커스 표시는 강제 색 모드에서도 마스크의 흑백을 보존한다. */
 .closed-book__highlight {
   display: none;
   position: absolute;
   inset: 0;
   pointer-events: none;
-  transition: display 220ms allow-discrete;
-  /* 강제 색 모드가 mask의 흑백을 바꾸지 않게 한다. 테두리 색은 아래 forced-colors에서 시스템 색으로 준다. */
   forced-color-adjust: none;
 }
 
-.closed-book__aura {
-  fill: var(--primary);
-  opacity: 0;
-  transition: opacity 220ms ease-out;
-}
-
-.closed-book__aura-soft {
-  opacity: 0.7;
-}
-
-.closed-book__aura-core {
-  opacity: 0.8;
-}
-
-/*
- * 테두리는 primary를 foreground로 25% 눌러, 둘레에 번진 빛 위에서도 3:1을 넘긴다(WCAG 1.4.11. 2026-11-19 스크린샷 픽셀 실측:
- * 그려진 테두리 rgb(175 64 41)과 흰 바탕 5.85, 실루엣 쪽 간격의 빛 3.35, 바깥 빛 4.54. primary 그대로면 간격 쪽이 1.99라 모자랐다).
- */
 .closed-book__ring-layer {
   position: absolute;
   inset: 0;
@@ -321,46 +394,20 @@
   transition: opacity 120ms ease-out;
 }
 
-/* 표지 빛줄기: 비스듬한 흰 띠가 왼쪽 밖에서 오른쪽 밖으로 한 번 지나간다. 켜는 규칙은 아래 @supports 안. */
+/* 코팅 반사는 표지에만 얹는다. WebGL2를 쓸 수 없을 때도 포인터를 따라간다. */
 .closed-book__sheen {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
-.closed-book__sheen::before {
-  content: '';
-  position: absolute;
-  top: -20%;
-  bottom: -20%;
-  left: 0;
-  width: 40%;
-  background: linear-gradient(
-    90deg,
-    rgb(255 255 255 / 0) 0%,
-    rgb(255 255 255 / 0.12) 30%,
-    rgb(255 255 255 / 0.42) 50%,
-    rgb(255 255 255 / 0.12) 70%,
-    rgb(255 255 255 / 0) 100%
-  );
-  transform: translateX(-130%) skewX(-18deg);
+.closed-book__sheen[data-renderer='css'] {
+  background-image: radial-gradient(ellipse at center, rgb(255 250 240 / 0.22), transparent 35%);
+  background-size: 180% 180%;
 }
 
-@keyframes closed-book-sheen {
-  from {
-    transform: translateX(-130%) skewX(-18deg);
-  }
-
-  to {
-    transform: translateX(330%) skewX(-18deg);
-  }
-}
-
-/*
- * :has()로 책 버튼의 :hover·:focus-visible을 앞쪽 형제(빛·표지)에 건다. 버튼은 실루엣 모양으로 잘라(--hit-clip) 상자 모서리가
- * 아니라 책 위에서만 :hover가 켜진다. :has()가 없는 엔진은 이 블록을 통째로 건너뛰고 예전 사각형 외곽선을 쓴다(포커스 표시가 사라지지 않게).
- */
 @supports selector(:has(*)) {
   .closed-book__hit {
     clip-path: var(--hit-clip);
@@ -370,64 +417,33 @@
     outline: none;
   }
 
-  @media (hover: hover) {
-    .closed-stage[data-phase='closed']:has(.closed-book__hit:hover) .closed-book__highlight {
-      display: block;
-    }
-
-    .closed-stage[data-phase='closed']:has(.closed-book__hit:hover) .closed-book__aura {
-      opacity: 0.85;
-    }
-
-    @starting-style {
-      .closed-stage[data-phase='closed']:has(.closed-book__hit:hover) .closed-book__aura {
-        opacity: 0;
-      }
-    }
-
-    .closed-stage[data-phase='closed']:has(.closed-book__hit:hover) .closed-book__sheen::before {
-      animation: closed-book-sheen 950ms cubic-bezier(0.3, 0, 0.2, 1) both;
-    }
-  }
-
   .closed-stage[data-phase='closed']:has(.closed-book__hit:focus-visible) .closed-book__highlight {
     display: block;
-  }
-
-  .closed-stage[data-phase='closed']:has(.closed-book__hit:focus-visible) .closed-book__aura {
-    opacity: 1;
-  }
-
-  @starting-style {
-    .closed-stage[data-phase='closed']:has(.closed-book__hit:focus-visible)
-      :is(.closed-book__aura, .closed-book__ring) {
-      opacity: 0;
-    }
   }
 
   .closed-stage[data-phase='closed']:has(.closed-book__hit:focus-visible) .closed-book__ring {
     opacity: 1;
   }
+}
 
-  .closed-stage[data-phase='closed']:has(.closed-book__hit:focus-visible) .closed-book__sheen::before {
-    animation: closed-book-sheen 950ms cubic-bezier(0.3, 0, 0.2, 1) both;
+/* 동작 줄이기에서는 표지 안쪽에 정적인 반사만 남긴다. */
+@media (prefers-reduced-motion: reduce) and (hover: hover) and (forced-colors: none) {
+  .closed-stage[data-phase='closed']:has(.closed-book__hit:hover)
+    :is(.closed-book__cover-front, .closed-book__back)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, rgb(255 250 240 / 0.16), transparent 65%);
   }
 }
 
-/* 빛줄기는 움직임이라 동작 줄이기면 그리지 않는다. 빛 번짐과 테두리는 투명도만 바뀌어 그대로 둔다. */
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .closed-book__sheen {
     display: none;
   }
 }
 
-/* 강제 색 모드(Windows 고대비): 장식 빛은 빼고 테두리는 시스템 강조색으로 그린다. */
 @media (forced-colors: active) {
-  .closed-book__aura,
-  .closed-book__sheen {
-    display: none;
-  }
-
   .closed-book__ring {
     fill: Highlight;
     stroke: Highlight;

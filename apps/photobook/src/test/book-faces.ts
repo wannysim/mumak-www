@@ -31,9 +31,12 @@ export function facingFace(orientation: Orientation): BookFace {
  * CSS matrix3d는 열 우선이라 3·7·11번째 값(0부터 2·6·10)이 회전 행렬의 z 행이다.
  */
 export function renderedFacingFace(book: HTMLElement): BookFace {
-  const values = /matrix3d\(([^)]*)\)/.exec(book.style.transform)?.[1]?.split(',').map(Number);
+  const values = /matrix3d\(([^)]*)\)/
+    .exec(book.style.getPropertyValue('--book-transform'))?.[1]
+    ?.split(',')
+    .map(Number);
   if (values === undefined) {
-    throw new Error(`닫힌 책 자세(matrix3d)를 찾지 못했다: ${book.style.transform}`);
+    throw new Error(`닫힌 책 자세(matrix3d)를 찾지 못했다: ${book.style.getPropertyValue('--book-transform')}`);
   }
   const [zx, zy, zz] = [values[2] ?? 0, values[6] ?? 0, values[10] ?? 0];
   return mostFacing(normal => zx * normal.x + zy * normal.y + zz * normal.z);

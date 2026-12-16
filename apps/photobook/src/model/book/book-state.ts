@@ -133,7 +133,7 @@ export type BookState = {
 };
 
 export type BookEvent =
-  | { readonly type: 'spin-grab' }
+  | { readonly type: 'spin-grab'; readonly orientation?: Orientation }
   | { readonly type: 'spin-drag'; readonly delta: Vec2 }
   | { readonly type: 'spin-release'; readonly delta: Vec2; readonly velocity: Vec2; readonly reducedMotion: boolean }
   /** 누르고 있는 화살표 조합이 바뀌었다. direction은 그 방향 합(keyboard.ts arrowDirection), 다 뗐으면 0이다. */
@@ -569,7 +569,11 @@ export function reduceBook(state: BookState, event: BookEvent): BookState {
   const { scene } = state;
   switch (event.type) {
     case 'spin-grab':
-      return onClosed(state, closed => (closed.motion.type === 'rest' ? closed : { ...closed, motion: REST }));
+      return onClosed(state, closed =>
+        closed.motion.type === 'rest' && !event.orientation
+          ? closed
+          : { ...closed, orientation: event.orientation ?? closed.orientation, motion: REST }
+      );
     case 'spin-drag':
       return onClosed(state, closed => ({
         phase: 'closed',

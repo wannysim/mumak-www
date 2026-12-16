@@ -127,7 +127,7 @@ describe('projection', () => {
     it('should follow the book when it is tilted to show the bottom', () => {
       const outline = projectedBookOutline(viewport, placement, quatFromAxisAngle(X_AXIS, 90));
       const bounds = outlineBounds(outline);
-      expect(bounds.height).toBeLessThan(frontBox.height / 4);
+      expect(bounds.height).toBeCloseTo(placement.depth * placement.scale);
       expect(bounds.width).toBeGreaterThan(frontBox.width * 0.9);
       expect(isPointInConvexPolygon({ x: center.x, y: frontBox.y + 20 }, outline)).toBe(false);
     });

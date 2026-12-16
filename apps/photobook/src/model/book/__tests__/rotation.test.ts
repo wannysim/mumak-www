@@ -32,8 +32,8 @@ function pitch(degrees: number): Quat {
 }
 
 describe('rotation', () => {
-  it('should start from the closed-a pose with the front cover facing the viewer', () => {
-    expectSameRotation(INITIAL_ORIENTATION, multiplyQuat(pitch(-8), yaw(-11)));
+  it('should start from the hardcover resting pose with the front cover facing the viewer', () => {
+    expectSameRotation(INITIAL_ORIENTATION, multiplyQuat(pitch(-11), yaw(-17)));
     expect(facingFace(INITIAL_ORIENTATION)).toBe('front');
   });
 

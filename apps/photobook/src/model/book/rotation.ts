@@ -27,11 +27,11 @@ export type CoverSide = 'front' | 'back';
 export type BookFace = 'front' | 'spine' | 'back' | 'fore' | 'top' | 'bottom';
 
 /**
- * 닫힌 책을 쉬게 둘 때의 기울기(시안 closed-a `rotateX(-8deg) rotateY(-11deg)`). 첫 화면과 덮은 뒤 쉬는 자세에
+ * 닫힌 책을 쉬게 둘 때의 기울기(속지의 위쪽과 오른쪽 단면이 함께 보이는 각도). 첫 화면과 덮은 뒤 쉬는 자세에
  * 같은 기울기를 건다. 임시, open-decisions G0 "닫힌 책 형태"·G3 "닫힌 책 회전 범위와 감각".
  */
-const PRESENTATION_PITCH_DEG = -8;
-const PRESENTATION_YAW_DEG = -11;
+const PRESENTATION_PITCH_DEG = -11;
+const PRESENTATION_YAW_DEG = -17;
 const PRESENTATION_TILT: Quat = multiplyQuat(
   quatFromAxisAngle(X_AXIS, PRESENTATION_PITCH_DEG),
   quatFromAxisAngle(Y_AXIS, PRESENTATION_YAW_DEG)

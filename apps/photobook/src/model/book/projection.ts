@@ -11,8 +11,8 @@ import { applyMatrix3, quatToMatrix } from './quaternion';
  *   화면 점 = 원근(무대) · [상자 가운데 + 이동(offset) + 배율(scale) · R(자세) · 책 좌표 점]
  *
  * - 책 좌표는 책 상자 가운데가 원점이고 x 오른쪽, y 아래, z 앞표지 쪽이다. 꼭짓점은 (±W/2, ±H/2, ±D/2)다.
- * - 원근은 무대(.closed-stage, 화면 전체)의 CSS perspective와 perspective-origin이다. 이 파일이 값의 정본이고
- *   컴포넌트는 여기서 읽어 인라인으로 건다.
+ * - 닫힌 책은 평행 투영으로 표지와 단면의 평행선을 유지한다. 펼치며 쪽을 향해 다가갈 때 원근을 더한다.
+ *   바닥에 드리우는 그림자는 고정된 무대 시점으로 투영한다.
  * - 탭이 책 위인지는 8개 꼭짓점을 투영한 볼록 다각형 안인지로 가린다(2026-11-16 사용자 결정 B.4).
  */
 
@@ -102,6 +102,11 @@ export function toStagePoint(point: Vec3, placement: ClosedPlacement, orientatio
   };
 }
 
+/** 펼침 진행도에 비례해서 원근을 더한다. 닫힌 책은 원근이 없는 평행 투영이다. */
+export function bookPerspectiveDistance(perspective: Perspective, travel: number) {
+  return travel > 0 ? perspective.distance / travel : null;
+}
+
 export function projectBookPoint(
   point: Vec3,
   placement: ClosedPlacement,
@@ -109,7 +114,9 @@ export function projectBookPoint(
   travel: number,
   perspective: Perspective
 ): Vec2 {
-  return projectStagePoint(toStagePoint(point, placement, orientation, travel), perspective);
+  const stage = toStagePoint(point, placement, orientation, travel);
+  const distance = bookPerspectiveDistance(perspective, travel);
+  return distance === null ? { x: stage.x, y: stage.y } : projectStagePoint(stage, { ...perspective, distance });
 }
 
 /** 무대 좌표 점 → 화면 점(무대 CSS perspective). 책 밖의 점(예: 바닥에 떨어진 그림자)에도 쓴다. */

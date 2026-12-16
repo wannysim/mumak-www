@@ -83,8 +83,14 @@ function closedStage(page: Page) {
   return page.locator('.closed-stage');
 }
 
+function staticSheen(page: Page) {
+  return page.locator('.closed-book__cover-front').evaluate(el => getComputedStyle(el, '::after').backgroundImage);
+}
+
 function bookTransform(page: Page) {
-  return page.locator('.closed-book').evaluate(element => (element as HTMLElement).style.transform);
+  return page
+    .locator('.closed-book')
+    .evaluate(element => (element as HTMLElement).style.getPropertyValue('--book-transform'));
 }
 
 /** 다음 두 애니메이션 프레임을 기다린다(임의 시간 대기 대신 프레임으로 잰다). */
@@ -119,7 +125,7 @@ function renderedBookCorners(page: Page): Promise<Point[]> {
       for (const y of [0, element.offsetHeight]) {
         for (const z of [-depth / 2, depth / 2]) {
           const probe = document.createElement('div');
-          probe.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:0;height:0;transform:translateZ(${z}px)`;
+          probe.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:0;height:0;transform-origin:calc(var(--book-w) / 2 - ${x}px) calc(var(--book-h) / 2 - ${y}px);transform:var(--book-transform) translateZ(${z}px)`;
           element.append(probe);
           const rect = probe.getBoundingClientRect();
           corners.push({ x: rect.x, y: rect.y });
@@ -316,6 +322,12 @@ test.describe('Photobook', () => {
         .poll(() => page.locator(`${face} img`).evaluate(image => (image as HTMLImageElement).naturalWidth))
         .toBeGreaterThan(0);
     }
+    const binding = page.locator('.closed-book__binding');
+    const hasContext = await binding.evaluate(
+      layer => layer instanceof HTMLCanvasElement && !!layer.getContext('webgl2')
+    );
+    await expect(binding).toHaveAttribute('data-renderer', hasContext ? 'webgl2' : 'css');
+    await expect(page.locator('.closed-book__fore')).toHaveCSS('display', hasContext ? 'none' : 'block');
     // 잡지 표지에는 쪽 번호가 없다. 펼치면 나타난다.
     await expect(folio(page)).toHaveCount(0);
     const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -572,14 +584,14 @@ test.describe('Photobook', () => {
       await page.goto('/');
       const front = await renderedBookSize(page);
 
-      // 책 밖 빈 곳에서 오른쪽으로 90°만큼 끌면 책이 옆으로 돌아 책등이 정면에 온다(끄는 동안 바로 따라온다).
+      // 책 밖 빈 곳에서 초기 기울기까지 더해 오른쪽으로 약 108°만큼 끌면 책이 옆으로 돌아 책등이 정면에 온다(끄는 동안 바로 따라온다).
       await page.mouse.move(150, 650);
       await page.mouse.down();
-      await page.mouse.move(375, 650, { steps: 10 });
+      await page.mouse.move(420, 650, { steps: 10 });
       await expect.poll(async () => (await renderedBookSize(page)).width).toBeLessThan(front.width * 0.6);
       const sideways = await bookTransform(page);
       // 이어서 위로 크게 끌면 위아래 제한 없이 넘어간다.
-      await page.mouse.move(375, 200, { steps: 10 });
+      await page.mouse.move(420, 200, { steps: 10 });
       await expect.poll(() => bookTransform(page)).not.toBe(sideways);
       await page.mouse.up();
       await expect(closedStage(page)).toHaveAttribute('data-motion', 'rest');
@@ -604,21 +616,19 @@ test.describe('Photobook', () => {
       const front = await renderedBookSize(page);
       await page.mouse.move(2, 650);
       await page.mouse.down();
-      await page.mouse.move(227, 650, { steps: 10 });
+      await page.mouse.move(272, 650, { steps: 10 });
       await expect.poll(async () => (await renderedBookSize(page)).width).toBeLessThan(front.width * 0.6);
       await page.mouse.up();
     });
 
-    test('turns the book slowly while an arrow key is held anywhere and coasts to a stop after release', async ({
-      page,
-    }) => {
+    test('turns the book while an arrow key is held anywhere and coasts to a stop after release', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/');
       const front = await renderedBookSize(page);
       const height = async () => (await renderedBookSize(page)).height;
       // 책에 포커스를 두지 않아도(첫 화면 그대로) 받는다.
       await expect(page.getByRole('button', { name: '책 펼치기' })).not.toBeFocused();
-      // 위 화살표를 누르고 있으면 책이 위로 천천히 넘어가 높이만 크게 준다(책밑이 정면). 누르는 동안은 서지 않는다.
+      // 위 화살표를 누르고 있으면 책이 위로 넘어가 높이만 크게 준다(책밑이 정면). 누르는 동안은 서지 않는다.
       // 계속 돌아 다시 커지기 전에 잡도록 자주 잰다. 어느 쪽으로 도는지는 단위 테스트(rotation.test.ts)가 본다.
       await page.keyboard.down('ArrowUp');
       await expect(closedStage(page)).toHaveAttribute('data-motion', 'key');
@@ -687,11 +697,10 @@ test.describe('Photobook', () => {
       expect(distanceOutside(middle, hull)).toBeLessThan(-12);
 
       // 하이라이트도 그려진 책 위에서만 켜진다(버튼을 실루엣 모양으로 잘랐다).
-      const aura = page.locator('.closed-book__aura');
       await page.mouse.move(middle.x, middle.y);
-      await expect(aura).toHaveCSS('opacity', '0.85');
+      await expect.poll(() => staticSheen(page)).not.toBe('none');
       await page.mouse.move(emptyCorner.x, emptyCorner.y);
-      await expect(aura).toHaveCSS('opacity', '0');
+      await expect.poll(() => staticSheen(page)).toBe('none');
 
       await page.mouse.click(emptyCorner.x, emptyCorner.y);
       await nextFrames(page);
@@ -726,13 +735,7 @@ test.describe('Photobook', () => {
   });
 
   test.describe('closed book highlight', () => {
-    function sheenAnimation(page: Page) {
-      return page
-        .locator('.closed-book__cover-front .closed-book__sheen')
-        .evaluate(sheen => getComputedStyle(sheen, '::before').animationName);
-    }
-
-    test('glows with a sheen under the mouse and rings the book only for keyboard focus', async ({
+    test('tilts with the pointer and returns to the original pose, reserving the ring for keyboard focus', async ({
       page,
       browserName,
     }) => {
@@ -740,37 +743,72 @@ test.describe('Photobook', () => {
       await page.goto('/');
       const book = page.getByRole('button', { name: '책 펼치기' });
       await expect(book).toBeVisible();
-      const aura = page.locator('.closed-book__aura');
+      const sheen = page.locator('.closed-book__cover-front .closed-book__sheen');
       const ring = page.locator('.closed-book__ring');
-      await expect(aura).toHaveCSS('opacity', '0');
-      expect(await sheenAnimation(page)).toBe('none');
-
-      // 마우스를 책에 올리면 빛 번짐과 빛줄기만 켜지고 테두리는 없다. 빈 곳으로 옮기면 꺼진다.
-      const box = await boxOf(book);
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await expect(aura).toHaveCSS('opacity', '0.85');
-      await expect.poll(() => sheenAnimation(page)).toBe('closed-book-sheen');
+      const initial = await bookTransform(page);
+      await expect(sheen).toHaveCSS('opacity', '0');
       await expect(ring).toHaveCSS('opacity', '0');
-      await page.mouse.move(box.x - 80, box.y + box.height / 2);
-      await expect(aura).toHaveCSS('opacity', '0');
-      await expect.poll(() => sheenAnimation(page)).toBe('none');
 
-      // 키보드 포커스면 빛이 더 진하고, 사각형 외곽선 대신 실루엣 테두리가 포커스 표시다.
+      const box = await boxOf(book);
+      await page.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
+      await expect(sheen).toHaveCSS('opacity', '1');
+      const hasContext = await sheen.evaluate(
+        layer => layer instanceof HTMLCanvasElement && !!layer.getContext('webgl2')
+      );
+      await expect(sheen).toHaveAttribute('data-renderer', hasContext ? 'webgl2' : 'css');
+      await expect(ring).toHaveCSS('opacity', '0');
+      const left = await bookTransform(page);
+      expect(left).not.toBe(initial);
+      await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+      await expect.poll(() => bookTransform(page)).not.toBe(left);
+      await page.mouse.click(box.x - 80, box.y + box.height / 2);
+      await expect(sheen).toHaveCSS('opacity', '0');
+      expect(await bookTransform(page)).toBe(initial);
+
       await tabTo(page, book, browserName);
       await expect(ring).toHaveCSS('opacity', '1');
-      await expect(aura).toHaveCSS('opacity', '1');
       await expect(book).toHaveCSS('outline-style', 'none');
     });
 
-    test('keeps the glow but drops the moving sheen when reduced motion is requested', async ({ page }) => {
+    test('keeps the tilted pose on grab and opens without WebGL2', async ({ page }) => {
+      await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (
+          this: HTMLCanvasElement,
+          ...args: Parameters<typeof getContext>
+        ) {
+          return args[0] === 'webgl2' ? null : Reflect.apply(getContext, this, args);
+        } as typeof getContext;
+      });
+      await page.goto('/');
+      const book = page.getByRole('button', { name: '책 펼치기' });
+      const box = await boxOf(book);
+      const sheen = page.locator('.closed-book__cover-front .closed-book__sheen');
+      await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.35);
+      await expect(page.locator('.closed-book__binding')).toHaveAttribute('data-renderer', 'css');
+      await expect(page.locator('.closed-book__fore')).toBeVisible();
+      await expect(sheen).toHaveAttribute('data-renderer', 'css');
+      await expect(sheen).toHaveCSS('opacity', '1');
+      const tilted = await bookTransform(page);
+      await page.mouse.down();
+      await expect(sheen).toHaveCSS('opacity', '0');
+      expect(await bookTransform(page)).toBe(tilted);
+      await page.mouse.up();
+      await expect(page.getByRole('region', { name: '펼친 책' })).toBeVisible();
+    });
+
+    test('leaves the cover still when reduced motion is requested', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/');
       const book = page.getByRole('button', { name: '책 펼치기' });
       const box = await boxOf(book);
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await expect(page.locator('.closed-book__aura')).toHaveCSS('opacity', '0.85');
+      const initial = await bookTransform(page);
+      await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.4);
+      await nextFrames(page);
+      expect(await bookTransform(page)).toBe(initial);
       await expect(page.locator('.closed-book__cover-front .closed-book__sheen')).toBeHidden();
+      await expect.poll(() => staticSheen(page)).not.toBe('none');
     });
   });
 

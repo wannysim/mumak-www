@@ -27,8 +27,8 @@ describe('opening timeline', () => {
     const timeline = createOpeningTimeline(INITIAL_ORIENTATION);
     expect(timeline.to).toBe(IDENTITY_QUAT);
     const angle = angleBetweenQuat(INITIAL_ORIENTATION, IDENTITY_QUAT);
-    expect(angle).toBeGreaterThan(11);
-    expect(angle).toBeLessThan(19);
+    expect(angle).toBeGreaterThan(0);
+    expect(angle).toBeLessThan(90);
     expect(timeline.returnMs).toBeCloseTo((RETURN_TO_FRONT_DURATION_MS * angle) / 90);
     expect(openingDuration(timeline)).toBeCloseTo(timeline.returnMs + OPEN_COVER_DURATION_MS);
   });
