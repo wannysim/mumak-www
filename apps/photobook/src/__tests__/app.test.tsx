@@ -159,17 +159,17 @@ describe('App', () => {
     useFakeFrames();
     stubReducedMotion(true);
     render(<App />);
-    // 누르고 있는 동안만 돈다(동작 줄이기면 가속·관성 없이 60°/s). 1.5초면 약 90°라 책등이 정면에 온다.
+    // 누르고 있는 동안만 돈다(동작 줄이기면 가속·관성 없이 96°/s). 0.95초면 약 90°라 책등이 정면에 온다.
     // 책에 포커스가 없어도(body) 받는다.
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     expect(closedStage()).toHaveAttribute('data-motion', 'key');
-    advance(1500);
+    advance(950);
     fireEvent.keyUp(document.body, { key: 'ArrowRight' });
     expect(closedStage()).toHaveAttribute('data-motion', 'rest');
     expect(shownFace()).toBe('spine');
     fireEvent.keyDown(openBookButton(), { key: 'ArrowLeft' });
-    advance(3000);
+    advance(1900);
     fireEvent.keyUp(openBookButton(), { key: 'ArrowLeft' });
     expect(shownFace()).toBe('fore');
     expect(folio()).toBeNull();
@@ -359,9 +359,9 @@ describe('App', () => {
     stubReducedMotion(false);
     render(<App />);
     fireEvent.keyDown(openBookButton(), { key: 'ArrowRight' });
-    // 키 회전도 프레임 시각으로 돈다. 약 3.3초 누르면 반 바퀴쯤 돌아 뒷면이 보이고, 떼면 조금 더 돌다 선다.
+    // 키 회전도 프레임 시각으로 돈다. 약 2.1초 누르면 반 바퀴쯤 돌아 뒷면이 보이고, 떼면 조금 더 돌다 선다.
     expect(shownFace()).toBe('front');
-    advance(3300);
+    advance(2100);
     fireEvent.keyUp(openBookButton(), { key: 'ArrowRight' });
     expect(closedStage()).toHaveAttribute('data-motion', 'spin');
     advance(1000);
@@ -382,7 +382,7 @@ describe('App', () => {
     render(<App />);
     fireEvent.keyDown(openBookButton(), { key: 'ArrowRight' });
     expect(closedStage()).toHaveAttribute('data-motion', 'key');
-    advance(1500);
+    advance(1200);
     fireEvent.keyUp(openBookButton(), { key: 'ArrowRight' });
     // 떼면 관성으로 돌다가, 동작 줄이기로 바뀌면 다음 프레임에 그 자리에 선다.
     expect(closedStage()).toHaveAttribute('data-motion', 'spin');

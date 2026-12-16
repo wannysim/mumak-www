@@ -434,26 +434,26 @@ describe('book state', () => {
       expect(run(closed, release(0.001)).scene).toMatchObject({ motion: { type: 'rest' } });
     });
 
-    it('should keep turning slowly while an arrow is held and coast to a stop after release', () => {
+    it('should keep turning while an arrow is held and coast to a stop after release', () => {
       const holding = run(closed, hold(1, 0));
       expect(holding.scene).toMatchObject({ motion: { type: 'key' } });
       expect(needsFrames(holding.scene)).toBe(true);
-      // 출발은 부드럽다: 처음 200ms는 일정 빠르기(60°/s)로 돈 12°보다 덜 돈다.
+      // 출발은 부드럽다: 처음 200ms는 일정 빠르기(96°/s)로 돈 19.2°보다 덜 돈다.
       const early = run(holding, frame(0), frame(200));
-      expect(angleBetweenQuat(orientationOf(early), INITIAL_ORIENTATION)).toBeLessThan(12 / 2);
-      // 1.8초쯤 누르고 있으면 약 90° 돌아 책등이 정면에 온다. 누르는 동안은 서지 않는다.
-      const turned = run(holding, frame(0), frame(1800));
+      expect(angleBetweenQuat(orientationOf(early), INITIAL_ORIENTATION)).toBeLessThan(19.2 / 2);
+      // 1.2초쯤 누르고 있으면 약 90° 돌아 책등이 정면에 온다. 누르는 동안은 서지 않는다.
+      const turned = run(holding, frame(0), frame(1200));
       expect(facingFace(orientationOf(turned))).toBe('spine');
       expect(turned.scene).toMatchObject({ motion: { type: 'key' } });
       // 다 떼면 그 빠르기로 관성에 넘겨 조금 더 돌다 선다.
       const released = run(turned, hold(0, 0));
       expect(released.scene).toMatchObject({ motion: { type: 'spin' } });
       expect(orientationOf(released)).toBe(orientationOf(turned));
-      const rested = runFrames(released, spread, 1800);
+      const rested = runFrames(released, spread, 1200);
       expect(rested.scene).toMatchObject({ motion: { type: 'rest' } });
       const coast = angleBetweenQuat(orientationOf(rested), orientationOf(turned));
       expect(coast).toBeGreaterThan(5);
-      expect(coast).toBeLessThan(20);
+      expect(coast).toBeLessThan(24);
     });
 
     it('should turn at the same speed diagonally', () => {
@@ -470,7 +470,7 @@ describe('book state', () => {
       const right = run(closed, hold(1, 0), frame(0), frame(500));
       const both = run(right, hold(1, 1));
       expect(orientationOf(both)).toBe(orientationOf(right));
-      expect(keySpinOf(both).initial.x).toBeCloseTo(0.06 * (1 - Math.exp(-500 / 250)));
+      expect(keySpinOf(both).initial.x).toBeCloseTo(0.096 * (1 - Math.exp(-500 / 250)));
       expect(keySpinOf(both).lastTime).toBe(500);
       // 끌어서 던진 관성 중에 누르면 그 관성 빠르기(1px/ms × 0.4°/px × e^(-100/250))에서 이어 간다.
       const coasting = run(closed, release(1), frame(0), frame(100));
@@ -491,8 +491,8 @@ describe('book state', () => {
 
     it('should turn only while held, without easing, with reduced motion', () => {
       const holding = run(closed, hold(0, -1, true), frame(0), frame(1000));
-      // 가속 없이 60°/s.
-      expect(angleBetweenQuat(orientationOf(holding), INITIAL_ORIENTATION)).toBeCloseTo(60, 6);
+      // 가속 없이 96°/s.
+      expect(angleBetweenQuat(orientationOf(holding), INITIAL_ORIENTATION)).toBeCloseTo(96, 6);
       const released = run(holding, hold(0, 0, true));
       expect(released.scene).toEqual({
         phase: 'closed',

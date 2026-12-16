@@ -6,7 +6,7 @@ import { screenRotation } from './rotation';
 import { SPIN_DECAY_TIME_MS } from './spin';
 
 /**
- * 닫힌 책의 화살표 키 회전(2026-11-16 사용자 결정: 90°씩 끊어 돌지 않고 누르는 동안 천천히 돈다).
+ * 닫힌 책의 화살표 키 회전(2026-11-16 사용자 결정: 90°씩 끊어 돌지 않고 누르는 동안 연속으로 돈다).
  *
  * - 누르는 동안 화면 기준 축으로 KEY_SPIN_DEG_PER_MS로 돈다. 방향은 끌기와 같다: →는 오른쪽으로, ↓는 아래로 끈 것이다.
  *   두 화살표를 함께 누르면 대각선으로 같은 빠르기로 돌고, 반대 화살표는 서로 지운다(keyboard.ts arrowDirection).
@@ -34,10 +34,10 @@ export type KeySpin = {
 };
 
 /**
- * 누르는 동안의 각속도(deg/ms). 0.06은 초당 60°라 90°를 도는 데 출발 가속을 더해 약 1.75초다.
+ * 누르는 동안의 각속도(deg/ms). 초당 96°로 90°를 도는 데 출발 가속을 더해 약 1.18초다.
  * 임시, open-decisions G3 "닫힌 책 회전 범위와 감각".
  */
-export const KEY_SPIN_DEG_PER_MS = 0.06;
+export const KEY_SPIN_DEG_PER_MS = 0.096;
 
 const ZERO: Vec2 = { x: 0, y: 0 };
 
