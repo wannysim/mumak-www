@@ -6,11 +6,19 @@
 
 - `src/model/fold/`: 넘김 동작 규칙(반사 접힘, 책등 제한, 진행도, 놓기 판정, 속도, 클릭 넘김 경로, 원통, 쪽 매핑, 입력 우선순위). 순수 TS, node 환경 테스트.
 - `src/model/book/`: 책 상태 기계(closed → opening → open ↔ turning, open → closing → closed), 쿼터니언 자유 회전(`quaternion.ts`·`rotation.ts`)과 관성(`spin.ts`), 화살표를 누르는 동안의 회전(`key-spin.ts`), 원근 투영과 책 다각형 탭 판정(`projection.ts`), 덮기 시간표와 끌어 덮기 진행도(`closing.ts`), 배치 판정(spread·single), 키 매핑, 넘김 세션, 펼침 시간표, 화면 기하 변환(`geometry.ts`, 덮기 배치 `coverLayout` 포함). 순수 TS.
-- `src/features/closed-book/`: CSS 3D 닫힌 책(여섯 면, matrix3d), 닫힌 상태의 화면 전체 회전 영역, 펼침·덮기 전환, 책을 가리키면 실루엣(투영 다각형) 둘레에 그리는 하이라이트(빛 번짐·포커스 테두리 SVG, 표지 빛줄기. 켜는 조건은 CSS `:has()`로 책 버튼의 `:hover`·`:focus-visible`을 보고, 꺼지면 `display: none`). 바닥 그림자와 빛 번짐의 흐림은 SVG 필터가 아니라 겹마다 합성 레이어(`will-change: filter`)의 CSS `blur()`다. SVG `feGaussianBlur`는 다각형이 바뀔 때마다 Safari가 다시 계산해 아이폰에서 닫힌 책 회전이 끊겼다(2026-11-19 사용자 보고. 폰 크기 WebKit 측정 16–26fps → 59–60fps, 경위는 blog 가든 노트 `svg-filter-blur-on-safari`). `src/features/book-spread/`: 쪽과 평면 DOM 접힘 넘김(clip-path 다각형과 반사 matrix). `src/features/running-head/`: 러닝 헤드(펼친 동안 이름이 덮기 버튼).
+- `src/features/photo-intro/`는 포토북에만 적용한 인트로다. 사진과 제목을 분리한 C안을 쓴다. 샘플 사진의 축소본으로 RGB 히스토그램을 한 번 계산하고, 빛 6개·색상 4개·톤 곡선·사진 필터·제목의 선명도를 180~1060ms에 한꺼번에 바꾼다. 각 보정값은 연출용이다. 2.9초 뒤나 첫 키·포인터 입력 때 끝난다. 동작 줄이기에서는 바로 책을 보여준다.
+- `/?view=intro`는 보정 완료 장면에서 멈추고, `/?view=book`은 바로 책으로 들어간다.
+- `src/features/closed-book/`에서 화면 전체 회전, 펼침·덮기를 맡는다. 마우스가 책 실루엣 안에서 움직이면 기울기와 반사광이 따라오고, 책을 잡으면 보이는 각도에서 드래그가 이어진다. 방향키 회전 목표 속도는 초당 96도다. 키보드 포커스 테두리는 투영 다각형을 따르고 바닥 그림자는 합성 레이어별 CSS `blur()`로 처리한다.
+- `src/render/`에서 닫힌 책의 앞판·뒤판·속지·책등을 WebGL2로 그린다. 속지는 표지보다 작고 가장자리에 그늘이 생긴다. 표지 반사는 별도 셰이더로 그린다. 표지 그림과 글자, 펼친 쪽은 DOM에 남는다. 컨텍스트가 없거나 손실되면 CSS 단면·반사로 전환하고 복구 시 현재 자세로 다시 그린다.
+- 닫힌 책은 평행 투영을 사용한다. 중첩된 3D 변환을 평면으로 합성하는 환경에서도 표지와 제본이 맞도록 각 면에 전체 변환을 적용한다. 펼칠 때는 이동에 따라 원근을 더하며 CSS 3D로 전환한다. `projection.ts`에서 같은 방식으로 클릭 영역을 구한다.
+- `src/features/book-spread/`: 쪽과 평면 DOM 접힘 넘김(clip-path 다각형과 반사 matrix). `src/features/running-head/`: 러닝 헤드(펼친 동안 이름이 덮기 버튼).
 - `src/content/`: 쪽 지도(`pages.ts`)와 임시 문구·값(`temporary.ts`). `src/hooks/`: 창 크기, safe area, 동작 줄이기, 프레임 루프, 문서 단위 키(Esc 덮기), 누르고 있는 화살표(닫힌 책 회전).
 - 서체는 blog의 Pretendard 서브셋을 `src/assets/fonts/`에 자체 호스팅하고, 색은 blog 토큰을 `src/index.css`에 옮겼다(출처 주석).
-- 렌더는 1페이즈 동안 DOM만 쓴다. WebGL·three는 아직 없다. `src/render/`는 WebGL 코드용으로 coverage에서 빼 두었다.
 - dev 전용 페이지: `mockups/still/`(정지 화면 시안), `spikes/s1/`(글자·사진 래스터 비교 하네스). 프로덕션 빌드에 들어가지 않는다.
+
+## 닫힌 책 확인 범위
+
+2026-12-17 macOS에서 Playwright 헤드리스 Chromium 153.0.8010.12, Firefox 155.0, WebKit 26.6으로 앞뒤 표지와 제본을 확인했다. Chromium에서 WebGL2 컨텍스트를 강제로 잃었을 때 CSS 단면으로 전환하고, 복구 후 입체 단면을 다시 그리는 것도 확인했다. 모바일 화면 크기는 브라우저에서 바꿔 확인했고 실제 휴대폰의 터치감과 프레임 속도는 아직 측정하지 않았다.
 
 ## 유지한 기반
 
