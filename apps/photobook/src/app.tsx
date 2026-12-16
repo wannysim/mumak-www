@@ -4,6 +4,7 @@ import { PAGE_COUNT } from '@/content/pages';
 import { closedAnnouncement, folioReading, landingAnnouncement } from '@/content/temporary';
 import { BookSpread } from '@/features/book-spread/book-spread';
 import { ClosedBook } from '@/features/closed-book/closed-book';
+import { PhotoIntro } from '@/features/photo-intro/photo-intro';
 import { RunningHead } from '@/features/running-head/running-head';
 import { useDocumentKeyDown } from '@/hooks/use-document-key-down';
 import { useFrameLoop } from '@/hooks/use-frame-loop';
@@ -109,6 +110,10 @@ export function App() {
   const layout = decideLayout(viewport);
   const reducedMotion = usePrefersReducedMotion();
   const light = useSceneLight();
+  const [preview] = React.useState(() => new URLSearchParams(window.location.search).get('view'));
+  const holdIntro = preview === 'intro';
+  const [showIntro, setShowIntro] = React.useState(preview !== 'book');
+  const finishIntro = React.useCallback(() => setShowIntro(false), []);
   const [state, dispatch] = React.useReducer(reduceBook, PAGE_COUNT, createInitialBookState);
   const geometry = computeOpenGeometry(viewport, layout);
   const closedButtonRef = React.useRef<HTMLButtonElement | null>(null);
@@ -119,6 +124,9 @@ export function App() {
     dispatch({ type: 'resize', geometry });
   }
   const { scene, announcement } = state;
+  if (showIntro && ((reducedMotion && !holdIntro) || scene.phase !== 'closed')) {
+    setShowIntro(false);
+  }
 
   useFrameLoop(needsFrames(scene), time => dispatch({ type: 'frame', time, geometry, reducedMotion }));
 
@@ -162,7 +170,8 @@ export function App() {
   const spread = spreadFor(scene, transition, layout);
 
   return (
-    <>
+    <div className="photobook">
+      {showIntro ? <PhotoIntro hold={holdIntro} reducedMotion={reducedMotion} onFinish={finishIntro} /> : null}
       <RunningHead
         parts={runningHeadParts(viewport, layout)}
         folio={pageFolio?.folio ?? null}
@@ -200,6 +209,6 @@ export function App() {
       <p role="status" className="sr-only">
         {announcement === null ? null : <span key={announcement.serial}>{announcementText(announcement)}</span>}
       </p>
-    </>
+    </div>
   );
 }

@@ -269,6 +269,38 @@ async function drag(page: Page, from: { x: number; y: number }, moves: Array<{ x
 }
 
 test.describe('Photobook', () => {
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+    [667, 375],
+  ] as const) {
+    test(`develops the cover photo with separate typography at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      const intro = page.locator('.photo-intro');
+      await expect(intro).toBeVisible();
+      await expectInsideViewport(page, [intro.locator('.photo-intro__panel'), intro.locator('.photo-intro__print')]);
+      await expect
+        .poll(() => intro.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth))
+        .toBeGreaterThan(0);
+      await expect(intro.locator('.tone-curve g path')).toHaveCount(3);
+      const title = await boxOf(intro.locator('.photo-intro__type'));
+      const photo = await boxOf(intro.locator('img'));
+      expect(title.y + title.height).toBeLessThanOrEqual(photo.y);
+      await expect(intro).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '책 펼치기' })).toBeVisible();
+    });
+  }
+
+  test('shows a still intro only in the explicit preview with reduced motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/?view=intro');
+    await expect(page.locator('.photo-intro__type')).toHaveCSS('opacity', '1');
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: '책 펼치기' })).toBeVisible();
+    await expect(page.locator('.photo-intro')).toHaveCount(0);
+  });
+
   test('shows the closed book first', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });

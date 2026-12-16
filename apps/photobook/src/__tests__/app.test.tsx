@@ -85,6 +85,61 @@ function pressEscape(target: Element = document.body) {
 }
 
 describe('App', () => {
+  it('reveals the title and adjusts the tone curve once before handing off to the book', () => {
+    stubReducedMotion(false);
+    useFakeFrames();
+    render(<App />);
+    const intro = document.querySelector('.photo-intro');
+    expect(intro?.querySelector('img')).toHaveAttribute('src', '/photos/lake.jpg');
+    const title = intro?.querySelector<HTMLElement>('.photo-intro__type');
+    const curve = intro?.querySelector('.tone-curve path:last-of-type');
+    const straight = curve?.getAttribute('d');
+    expect(intro).toHaveAttribute('aria-hidden', 'true');
+    expect(title?.style.opacity).toBe('0.18');
+    const knobs = Array.from(document.querySelectorAll<HTMLElement>('.photo-intro__panel .adjustment i'));
+    const positions = () => knobs.map(knob => parseFloat(knob.style.left));
+    expect(positions()).toEqual(Array(10).fill(50));
+    advance(620);
+    const middle = positions();
+    expect(curve?.getAttribute('d')).not.toBe(straight);
+    expect(Number(title?.style.opacity)).toBeGreaterThan(0.18);
+    advance(500);
+    positions().forEach((end, index) => {
+      expect(end).not.toBe(50);
+      expect(((middle[index] ?? 50) - 50) / (end - 50)).toBeCloseTo(0.5, 1);
+    });
+    advance(780);
+    expect(title?.style.opacity).toBe('1');
+    expect(curve?.getAttribute('d')).not.toBe(straight);
+    advance(1200);
+    expect(intro).not.toBeInTheDocument();
+    expect(openBookButton()).toBeEnabled();
+  });
+
+  it('holds the developed photo from the first frame in a reduced-motion intro preview', () => {
+    stubReducedMotion(true);
+    useFakeFrames();
+    const originalUrl = window.location.href;
+    try {
+      window.history.replaceState(null, '', '?view=intro');
+      render(<App />);
+      const title = document.querySelector<HTMLElement>('.photo-intro__type');
+      expect(title?.style.opacity).toBe('1');
+      advance(3100);
+      expect(title).toBeInTheDocument();
+      expect(title?.style.opacity).toBe('1');
+    } finally {
+      window.history.replaceState(null, '', originalUrl);
+    }
+  });
+
+  it('skips the intro for reduced motion', () => {
+    stubReducedMotion(true);
+    render(<App />);
+    expect(document.querySelector('.photo-intro')).toBeNull();
+    expect(openBookButton()).toBeEnabled();
+  });
+
   it('should show the closed book with its cover described for screen readers and no page number', () => {
     stubReducedMotion(true);
     render(<App />);
