@@ -752,10 +752,13 @@ test.describe('Photobook', () => {
       const box = await boxOf(book);
       await page.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
       await expect(sheen).toHaveCSS('opacity', '1');
-      const hasContext = await sheen.evaluate(
+      // WebGL2가 있으면 반사를 제본 캔버스가 표지 위에 그리고 CSS 반사는 숨는다. 없으면 CSS 반사가 보인다.
+      const binding = page.locator('.closed-book__binding');
+      const hasContext = await binding.evaluate(
         layer => layer instanceof HTMLCanvasElement && !!layer.getContext('webgl2')
       );
-      await expect(sheen).toHaveAttribute('data-renderer', hasContext ? 'webgl2' : 'css');
+      await expect(binding).toHaveAttribute('data-renderer', hasContext ? 'webgl2' : 'css');
+      await expect(sheen).toHaveCSS('display', hasContext ? 'none' : 'block');
       await expect(ring).toHaveCSS('opacity', '0');
       const left = await bookTransform(page);
       expect(left).not.toBe(initial);
@@ -787,7 +790,7 @@ test.describe('Photobook', () => {
       await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.35);
       await expect(page.locator('.closed-book__binding')).toHaveAttribute('data-renderer', 'css');
       await expect(page.locator('.closed-book__fore')).toBeVisible();
-      await expect(sheen).toHaveAttribute('data-renderer', 'css');
+      await expect(sheen).toHaveCSS('display', 'block');
       await expect(sheen).toHaveCSS('opacity', '1');
       const tilted = await bookTransform(page);
       await page.mouse.down();

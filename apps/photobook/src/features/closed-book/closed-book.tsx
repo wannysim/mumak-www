@@ -37,7 +37,7 @@ import { IDLE_SPIN_GESTURE, reduceSpinGesture, touchGuardInsets } from '@/model/
 import type { BookView, Vec2 } from '@/model/fold';
 import { createHardcover } from '@/render/hardcover';
 
-import { CoverSheen } from './cover-sheen';
+import { CoverSheen, facingSheenPoint } from './cover-sheen';
 import { useBookCanvas } from './use-book-canvas';
 import { useCoverTilt } from './use-cover-tilt';
 
@@ -75,6 +75,29 @@ const SHADE_DIGITS = 3;
  * (뒤표지로 덮은 쉬는 자세의 책등이 약 0.29). 임시, open-decisions G0 "앞표지·뒤표지·책등에 넣을 정보".
  */
 const SPINE_LABEL_MIN_FACING = 0.3;
+
+/**
+ * 제본 캔버스의 화면 배율과 버퍼 한 변 상한. 휴대폰의 3배 화면을 그대로 채우면 칠할 픽셀만 늘고 차이는 보이지 않는다.
+ * 큰 화면에서도 버퍼가 끝없이 커지지 않게 묶는다.
+ */
+const BINDING_MAX_PIXEL_RATIO = 2;
+const BINDING_MAX_BUFFER_PX = 1536;
+/** 가장자리 안티에일리어싱이 잘리지 않게 책 둘레에 남기는 여유(CSS px). */
+const BINDING_MARGIN_PX = 2;
+
+/**
+ * 제본 캔버스 한 변의 절반(CSS px). 책을 어떻게 돌려도 들어가는 구(대각선 절반)에 맞춘다.
+ * 자세와 무관해서 도는 동안 캔버스 크기와 GPU 버퍼가 바뀌지 않고, 화면 픽셀과 버퍼 픽셀의 비율도 가로세로가 같다.
+ */
+function bindingExtent(placement: ClosedPlacement): number {
+  const { width, height } = placement.frontBox;
+  const depth = placement.depth * placement.scale;
+  return Math.ceil(Math.sqrt(width * width + height * height + depth * depth) / 2) + BINDING_MARGIN_PX;
+}
+
+function isForcedColors(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(forced-colors: active)').matches;
+}
 
 function warmFirstSpread() {
   for (const page of FIRST_SPREAD_PAGES) {
@@ -260,7 +283,7 @@ function CoverArt({ side }: { side: CoverSide }) {
 }
 
 /**
- * 표지 그림과 글자는 DOM에 두고 닫힌 책의 표지판·책등·속지는 WebGL2로 그린다.
+ * 표지 그림과 글자는 DOM에 두고 닫힌 책의 표지판·책등·속지와 표지 위의 빛은 WebGL2 캔버스 한 장으로 그 위에 그린다.
  * - 자세는 쿼터니언을 matrix3d로 건다. WebGL2가 없거나 여닫는 중에는 CSS로 여섯 면을 모두 그린다.
  * - 3D 책은 펼친 뒤 쪽 크기로 그리고 scale로 줄인다. 펼침이 끝나면 변환 없는 DOM 쪽과 같은 크기에 착지한다.
  * - 닫힌 채면 화면 전체(좌우 가장자리 24px 제외)가 회전 영역이다. 어디를 끌어도 돌고, 놓으면 관성으로 돌다 선다.
@@ -352,19 +375,23 @@ function ClosedBook({
   const perspective = closedPerspective(viewport);
   const outline = projectedBookOutline(viewport, placement, pose.orientation, pose.travel);
   const hitBox = outlineBounds(outline);
+  const extent = bindingExtent(placement);
   const bindingRef = useBookCanvas(
     createHardcover,
     pose.travel === 0
       ? {
           placement,
           orientation: pose.orientation,
-          bounds: hitBox,
+          extent,
           light,
+          sheen: isForcedColors() ? { x: 0, y: 0, strength: 0 } : facingSheenPoint(pose.orientation, tilt.offset),
         }
       : null
   );
-  // 회전 중 GPU 버퍼를 매번 다시 만들지 않고 투영된 책 상자에 맞춰 표시한다.
-  const bindingSize = Math.min(1440, Math.ceil(placement.frontBox.height * Math.min(2, window.devicePixelRatio || 1)));
+  const bindingSize = Math.min(
+    BINDING_MAX_BUFFER_PX,
+    Math.round(2 * extent * Math.min(BINDING_MAX_PIXEL_RATIO, window.devicePixelRatio || 1))
+  );
   const showPages = transition !== null && !pose.crossfade;
 
   const frontAngle = coverAngleDeg('front', pose.side === 'front' ? pose.coverOpen : 0);
@@ -500,7 +527,12 @@ function ClosedBook({
         hidden={pose.travel !== 0}
         width={bindingSize}
         height={bindingSize}
-        style={{ left: hitBox.x, top: hitBox.y, width: hitBox.width, height: hitBox.height }}
+        style={{
+          left: placement.center.x - extent,
+          top: placement.center.y - extent,
+          width: 2 * extent,
+          height: 2 * extent,
+        }}
       />
       <div className="closed-book" style={bookStyle} data-layout={geometry.layout} aria-hidden="true">
         {showPages ? (
@@ -521,7 +553,7 @@ function ClosedBook({
           >
             <CoverArt side="front" />
             <FaceShade shade={shadeOf(frontBoard, 'front')} />
-            <CoverSheen orientation={pose.orientation} offset={tilt.offset} />
+            <CoverSheen orientation={pose.orientation} side="front" offset={tilt.offset} />
           </div>
           {showPages && pose.side === 'front' ? (
             <div
@@ -541,7 +573,7 @@ function ClosedBook({
           >
             <CoverArt side="back" />
             <FaceShade shade={shadeOf(backBoard, 'back')} />
-            <CoverSheen orientation={pose.orientation} offset={tilt.offset} back />
+            <CoverSheen orientation={pose.orientation} side="back" offset={tilt.offset} />
           </div>
           {showPages && pose.side === 'back' ? (
             <div

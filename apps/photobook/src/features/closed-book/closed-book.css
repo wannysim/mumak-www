@@ -98,10 +98,16 @@
   background: var(--background);
 }
 
-/* 바탕색은 표지 그림의 바탕색을 인라인으로 깐다(src/content/covers.ts). 그림이 오기 전에도 표지 색이 보인다. */
+/*
+ * 바탕색은 표지 그림의 바탕색을 인라인으로 깐다(src/content/covers.ts). 그림이 오기 전에도 표지 색이 보인다.
+ * 바탕은 가장자리 1px 안쪽까지만 칠한다. 끝까지 칠하면 그 위를 덮은 표지 종이와 같은 선에서 반투명해져, 돌려 본 책의
+ * 표지 둘레에 바탕색(주황·보라)이 실선으로 비친다.
+ */
 .closed-book__cover-front,
 .closed-book__back {
   overflow: hidden;
+  padding: 1px;
+  background-clip: content-box;
   border-radius: calc(var(--book-w) * 0.009);
 }
 
@@ -284,15 +290,63 @@
   );
 }
 
-/* CSS 표지와 책등 글자는 그대로 둔다. WebGL이 그려진 동안에만 평면 단면을 숨긴다. */
+/*
+ * 제본 캔버스(src/render/hardcover.ts)는 DOM 표지 위에 놓인다. 표지 그림·글자와 책등 글자는 DOM 그대로 비쳐 보이고,
+ * 캔버스가 그 위에 빛과 판 모서리·속지 단면을 그린다. 판정은 아래 버튼과 회전 영역이 받는다.
+ */
 .closed-book__binding {
   position: absolute;
+  z-index: 1;
   pointer-events: none;
 }
+
+/*
+ * WebGL이 그려진 동안에는 같은 것을 CSS로 겹쳐 그리지 않는다: 평면 단면, 면 음영 막, 코팅 반사,
+ * 표지의 홈·가장자리 그림(책등 쪽 주황 띠는 남긴다), 책등의 둥근 등 그림.
+ */
 .closed-book__binding[data-renderer='webgl2']:not([hidden])
   + .closed-book
-  :is(.closed-book__fore, .closed-book__top, .closed-book__bottom) {
+  :is(.closed-book__fore, .closed-book__top, .closed-book__bottom, .closed-book__shade, .closed-book__sheen) {
   display: none;
+}
+
+.closed-book__binding[data-renderer='webgl2']:not([hidden]) + .closed-book .closed-book__jacket::after {
+  background: none;
+  box-shadow: none;
+}
+
+.closed-book__binding[data-renderer='webgl2']:not([hidden]) + .closed-book .closed-book__spine {
+  background: var(--binding);
+}
+
+/*
+ * 표지와 책등은 따로 변환한 면이라 맞닿는 모서리의 반투명 가장자리 사이로 바탕이 점점이 비친다. 캔버스가 위에서 빛만 얹으므로
+ * 가려 주는 것이 없다. 표지의 주황 띠와 같은 색 띠를 모서리에 2px 폭으로 깔아 틈을 메운다(표지와 책등이 나중에 그려져 그 위를 덮는다).
+ * 표지 면과 같은 변환을 쓰도록 변환 기준점을 표지 면의 가운데에 맞춘다. box-shadow로 넘기면 표지 위아래 가장자리에도 색이 번진다.
+ */
+.closed-book__binding[data-renderer='webgl2']:not([hidden])
+  + .closed-book
+  :is(.closed-book__cover, .closed-book__back-cover)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--primary);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.closed-book__binding[data-renderer='webgl2']:not([hidden]) + .closed-book .closed-book__cover::before {
+  left: -1px;
+  transform: var(--plate);
+  transform-origin: calc(var(--book-w) / 2 + 1px) 50%;
+}
+
+.closed-book__binding[data-renderer='webgl2']:not([hidden]) + .closed-book .closed-book__back-cover::before {
+  right: -1px;
+  transform: var(--plate) rotateY(180deg);
+  transform-origin: calc(1px - var(--book-w) / 2) 50%;
 }
 
 .closed-book__spine,
@@ -394,16 +448,11 @@
   transition: opacity 120ms ease-out;
 }
 
-/* 코팅 반사는 표지에만 얹는다. WebGL2를 쓸 수 없을 때도 포인터를 따라간다. */
+/* WebGL2를 쓸 수 없을 때 표지에 얹는 코팅 반사. 포인터를 따라간다. */
 .closed-book__sheen {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
   pointer-events: none;
-}
-
-.closed-book__sheen[data-renderer='css'] {
   background-image: radial-gradient(ellipse at center, rgb(255 250 240 / 0.22), transparent 35%);
   background-size: 180% 180%;
 }

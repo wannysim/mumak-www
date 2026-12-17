@@ -57,6 +57,9 @@ const AMBIENT_LIGHT = 0.65;
 const KEY_LIGHT = 0.3;
 const VIEW_FILL_LIGHT = 0.3;
 
+/** 같은 식을 픽셀마다 계산하는 렌더러(src/render/hardcover.ts)가 쓰는 계수. CSS 음영 막과 밝기가 어긋나지 않게 여기서만 정한다. */
+export const FACE_LIGHT = { ambient: AMBIENT_LIGHT, key: KEY_LIGHT, viewFill: VIEW_FILL_LIGHT } as const;
+
 /** 접지 그림자로 내리비출 띠: 책에서 가장 낮은 점부터 닫힌 책 높이의 이 비율 안의 부분. */
 const CONTACT_BAND_OF_HEIGHT = 0.06;
 /** 가장 낮은 점이 바닥에서 닫힌 책 높이의 이 비율만큼 뜨면 접지 그림자가 사라진다. */
