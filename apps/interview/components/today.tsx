@@ -21,6 +21,45 @@ import { localDateKey, resumableCodeProblems, reviewQueue, understoodIds, type P
 import { recallPlan } from '@/lib/recall';
 import { daysUntil } from '@/lib/spacing';
 
+function recallStatus(recall: ReturnType<typeof recallPlan>, now: number) {
+  if (recall.queue.length) {
+    return recall.due ? `다시 떠올릴 그림 ${recall.due}장이 기다려요.` : '보지 않고 원리를 그려 보고, 정본과 대조해요.';
+  }
+  if (recall.nextDueAt === undefined) return '모든 그림을 졸업했어요.';
+  const days = daysUntil(recall.nextDueAt, now);
+  return `오늘 볼 그림은 다 봤어요. 다음은 ${days === 1 ? '내일이에요' : `${days}일 뒤예요`}.`;
+}
+
+function RecallCard({ progress, now, open }: { progress: Progress; now: number; open: () => void }) {
+  const recall = recallPlan(progress, now);
+  return (
+    <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-labelledby="recall-title">
+      <div className="flex items-start gap-4">
+        <span className="rounded-xl bg-accent p-3 text-primary">
+          <PencilLine aria-hidden className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="recall-title" className="font-bold">
+            백지에서 꺼내기
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{recallStatus(recall, now)}</p>
+        </div>
+      </div>
+      <Button
+        onClick={open}
+        variant={recall.queue.length ? 'default' : 'outline'}
+        className="mt-4 h-13 w-full rounded-xl px-6 text-base sm:w-auto"
+      >
+        {recall.queue.length ? `백지 회상 시작 · ${recall.queue.length}장` : '백지 회상 일정 보기'}
+        <ArrowRight aria-hidden />
+      </Button>
+      <p className="mt-3 text-xs text-muted-foreground">
+        1일, 3일, 7일, 21일 간격으로 돌아와요 · 졸업 {recall.retired} / {recall.total}
+      </p>
+    </section>
+  );
+}
+
 export function Today({
   progress,
   minutes,
@@ -64,8 +103,6 @@ export function Today({
   const lastId = progress.lastExplanation ?? lastGradedConcept?.id;
   const last = questions.find(q => q.id === lastId) ?? codeProblems.find(p => p.id === lastId);
   const done = questions.filter(q => solved.has(q.id)).length;
-  const recall = recallPlan(progress, now);
-  const recallReturns = recall.nextDueAt === undefined ? undefined : daysUntil(recall.nextDueAt, now);
   const reviewCount = reviewQueue(progress, now).length;
   const today = [...progress.attempts, ...(progress.cards ?? []), ...(progress.recalls ?? [])].filter(
     a => localDateKey(a.at) === todayKey
@@ -136,38 +173,7 @@ export function Today({
           </text>
         </svg>
       </section>
-      <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-labelledby="recall-title">
-        <div className="flex items-start gap-4">
-          <span className="rounded-xl bg-accent p-3 text-primary">
-            <PencilLine aria-hidden className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 id="recall-title" className="font-bold">
-              백지에서 꺼내기
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              {recall.queue.length === 0
-                ? recallReturns === undefined
-                  ? '모든 그림을 졸업했어요.'
-                  : `오늘 볼 그림은 다 봤어요. 다음은 ${recallReturns === 1 ? '내일이에요' : `${recallReturns}일 뒤예요`}.`
-                : recall.due
-                  ? `다시 떠올릴 그림 ${recall.due}장이 기다려요.`
-                  : '보지 않고 원리를 그려 보고, 정본과 대조해요.'}
-            </p>
-          </div>
-        </div>
-        <Button
-          onClick={openRecall}
-          variant={recall.queue.length ? 'default' : 'outline'}
-          className="mt-4 h-13 w-full rounded-xl px-6 text-base sm:w-auto"
-        >
-          {recall.queue.length ? `백지 회상 시작 · ${recall.queue.length}장` : '백지 회상 일정 보기'}
-          <ArrowRight aria-hidden />
-        </Button>
-        <p className="mt-3 text-xs text-muted-foreground">
-          1일, 3일, 7일, 21일 간격으로 돌아와요 · 졸업 {recall.retired} / {recall.total}
-        </p>
-      </section>
+      <RecallCard progress={progress} now={now} open={openRecall} />
       <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-label="시간을 정해 문제 풀기">
         <div>
           <p className="mb-3 text-sm font-semibold" id="duration-label">
