@@ -1,6 +1,6 @@
 import { codeProblems, questions, stories } from '@/lib/curriculum';
 import { cardLimit, completedWeeks, validCard, type AnswerCard } from '@/lib/interview-stops';
-import { dueIds } from '@/lib/spacing';
+import { compactHistory, dueIds } from '@/lib/spacing';
 
 type Attempt = { id: string; correct: boolean; at: number };
 export type Session = { minutes: number; remaining: number; deadline: number | null; questionId: string };
@@ -28,6 +28,7 @@ export const emptyProgress = (): Progress => ({
   notes: {},
   session: null,
 });
+const historyLimit = 500;
 const questionIds = new Set(questions.map(q => q.id));
 const exerciseIds = new Set([...questionIds, ...codeProblems.map(p => p.id)]);
 const noteIds = new Set([
@@ -135,7 +136,7 @@ export function recordAttempt(progress: Progress, id: string, correct: boolean, 
   const updated = {
     ...progress,
     ...(progress.uncertain?.includes(id) && { uncertain: progress.uncertain.filter(item => item !== id) }),
-    attempts: [...progress.attempts, { id, correct, at: now }].slice(-500),
+    attempts: compactHistory([...progress.attempts, { id, correct, at: now }], historyLimit),
     review: correct ? progress.review.filter(item => item !== id) : [...new Set([...progress.review, id])],
   };
   const weeks = completedWeeks(updated);
@@ -146,7 +147,10 @@ export function recordCard(progress: Progress, card: AnswerCard): Progress {
   return { ...updated, version: 2, completedWeeks: completedWeeks(updated) };
 }
 export function recordRecall(progress: Progress, id: string, correct: boolean, now = Date.now()): Progress {
-  const updated = { ...progress, recalls: [...(progress.recalls ?? []), { id, correct, at: now }].slice(-500) };
+  const updated = {
+    ...progress,
+    recalls: compactHistory([...(progress.recalls ?? []), { id, correct, at: now }], historyLimit),
+  };
   return { ...updated, version: 2, completedWeeks: completedWeeks(updated) };
 }
 /** Bookmarked or missed exercises first, then concept questions whose spaced review day has arrived. */

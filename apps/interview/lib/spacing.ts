@@ -45,6 +45,28 @@ export function scheduleOf(history: readonly Graded[], id: string, now: number):
   return { state: now >= dueAt ? 'due' : 'waiting', streak, dueAt };
 }
 
+/**
+ * Trims history to `limit` without changing any schedule. Only entries scheduleOf ignores are dropped,
+ * oldest first: those before an item's latest miss, and repeat successes within one local day.
+ */
+export function compactHistory<T extends Graded>(history: readonly T[], limit: number): T[] {
+  let excess = history.length - limit;
+  if (excess <= 0) return [...history];
+  const lastMiss = new Map<string, number>();
+  history.forEach((entry, index) => {
+    if (!entry.correct) lastMiss.set(entry.id, index);
+  });
+  const credited = new Map<string, number>();
+  return history.filter((entry, index) => {
+    const day = dayStart(entry.at);
+    const counts = index >= (lastMiss.get(entry.id) ?? 0) && (!entry.correct || credited.get(entry.id) !== day);
+    if (counts && entry.correct) credited.set(entry.id, day);
+    if (counts || excess <= 0) return true;
+    excess -= 1;
+    return false;
+  });
+}
+
 /** Ids whose review day has arrived, longest overdue first. */
 export function dueIds(history: readonly Graded[], ids: readonly string[], now: number) {
   return ids

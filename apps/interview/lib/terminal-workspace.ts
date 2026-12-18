@@ -187,7 +187,10 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
     const { review, drafts } = progress;
     const reviewIds = new Set(review);
     const understood = understoodIds(progress);
-    const { visibleQuestions, visibleCode } = filterExercises({ filter, search, category, difficulty }, review);
+    const { visibleQuestions, visibleCode } = filterExercises(
+      { filter, search, category, difficulty },
+      reviewQueue(progress, Date.now())
+    );
     const choice = await choose(`문제 목록 / ${filter}${search ? ` / ${search}` : ''}`, [
       { value: 'search', label: '검색어 입력' },
       { value: 'filter', label: '분류 바꾸기' },

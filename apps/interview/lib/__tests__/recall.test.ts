@@ -49,4 +49,20 @@ describe('blank-page recall', () => {
     const bookmarked = { ...recordAttempt(progress, 'closures', false, at(6)), review: ['cart', 'closures'] };
     expect(reviewQueue(bookmarked, at(6, 1))).toEqual(['cart', 'closures', 'event-loop']);
   });
+
+  it('keeps a graduated diagram retired when later practice overflows the stored history', () => {
+    const [first, second] = chapters.flatMap(chapter => chapter.lessons).map(lesson => lesson.id);
+    const start = new Date(2026, 0, 1, 9).getTime();
+    let progress = emptyProgress();
+    for (const day of [0, 1, 4, 11, 32]) progress = recordRecall(progress, first!, true, start + day * 86_400_000);
+    const later = start + 40 * 86_400_000;
+    for (let turn = 0; turn < 600; turn += 1) progress = recordRecall(progress, second!, turn % 2 === 0, later + turn);
+
+    expect(progress.recalls).toHaveLength(500);
+    expect(parseProgress(JSON.stringify(progress))).toEqual(progress);
+    const plan = recallPlan(progress, later + 1000);
+    expect(plan.retired).toBe(1);
+    expect(plan.queue).not.toContain(first);
+    expect(plan.queue[0]).toBe(second);
+  });
 });
