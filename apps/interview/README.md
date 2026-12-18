@@ -72,6 +72,17 @@
 
 [조사 근거와 범위](docs/curriculum-research.md)에 공식 자료, 난이도 선정 이유, 실제 출제와의 구분을 기록했다. 외부의 확정되지 않은 출제 빈도를 표시하지 않는다. JSX 렌더링·자유 그림판·복잡도 자동 증명은 지원하지 않는다.
 
+### 문제 세트 추가
+
+문제와 기록은 웹과 터미널이 함께 읽는 `lib/`에만 둔다. 화면마다 따로 등록하는 곳은 없다.
+
+- 선택형 문제: `lib/questions/`에 세트 파일을 만들고 `lib/curriculum.ts`의 `questions`에 한 줄을 더한다. 새 `topic`은 양쪽의 분류와 오늘 화면의 진도에 자동으로 나온다.
+- 코드 문제: `lib/problems/`에 파일을 만들고 `lib/problems/index.ts`에 더한다. 새 분야는 `lib/problems/types.ts`의 `categories`에 넣는다.
+- 모든 문제는 `lib/principles.ts`에 원리 그림이 하나씩 있어야 한다. 빠지면 `principles.test.ts`가 실패한다.
+- 한 번 쓴 문제 id는 바꾸거나 다른 문제에 다시 쓰지 않는다. 저장된 기록이 id로 연결된다.
+
+`lib/__tests__/catalog.test.ts`가 가짜 세트 하나를 등록해 분류, 기록 저장과 복원, 간격 복습, 터미널 목록에서 열기까지 확인한다.
+
 ## 배포
 
 Vercel 프로젝트를 GitHub 저장소에 연결했고 production branch는 `main`이다. `vercel.json`의 `git.deploymentEnabled`가 `main` 외 브랜치와 PR 배포를 막으므로 운영 반영 시점은 release PR의 `main` merge다. develop 병합만으로는 운영이 바뀌지 않는다. Vercel은 Root Directory의 `vercel.json`을 읽어 함수 리전 `hnd1`을 적용한다.

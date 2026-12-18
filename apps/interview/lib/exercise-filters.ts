@@ -1,23 +1,10 @@
-import { codeProblems, questions } from '@/lib/curriculum';
+import { codeProblems, questions, topics } from '@/lib/curriculum';
 
-export const filters = [
-  '전체',
-  'JavaScript',
-  'React',
-  '설계·테스트',
-  '코드 작성',
-  '기업 공개 자료',
-  '다시 보기',
-] as const;
-export type LibraryFilter = (typeof filters)[number];
+/** Topic filters come from the questions themselves; the rest are fixed views. */
+export const filters = ['전체', ...topics, '코드 작성', '기업 공개 자료', '다시 보기'];
 
 export function filterExercises(
-  {
-    filter,
-    category,
-    difficulty,
-    search,
-  }: { filter: LibraryFilter; category: string; difficulty: string; search: string },
+  { filter, category, difficulty, search }: { filter: string; category: string; difficulty: string; search: string },
   review: readonly string[]
 ) {
   const query = search.toLowerCase();

@@ -23,14 +23,13 @@ import { StoryNotes } from '@/components/story-notes';
 import { Today } from '@/components/today';
 import { Brand } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
-import type { LibraryFilter } from '@/lib/exercise-filters';
 import { reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { hasUnsavedProgress, saveProgress, useProgress } from '@/lib/progress-store';
 
 type View =
   | { tab: 'today'; finished?: boolean; stop?: string; recall?: boolean }
   | { tab: 'stories' | 'records' }
-  | { tab: 'library'; filter?: LibraryFilter; exercise?: { kind: 'question' | 'code'; id: string } };
+  | { tab: 'library'; filter?: string; exercise?: { kind: 'question' | 'code'; id: string } };
 
 const tabs = [
   { id: 'today', title: '오늘', icon: House },

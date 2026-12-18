@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@mumak/ui/components/button';
 
-import { codeProblems, questions, resources } from '@/lib/curriculum';
+import { codeProblems, questions, resources, topics } from '@/lib/curriculum';
 import { nextStop, stopCount, weekOf } from '@/lib/interview-stops';
 import { localDateKey, resumableCodeProblems, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { recallPlan } from '@/lib/recall';
@@ -346,7 +346,7 @@ export function Today({
           <Route aria-hidden className="size-4 text-muted-foreground" />
         </div>
         <div className="grid gap-5 sm:grid-cols-3">
-          {(['JavaScript', 'React', '설계·테스트'] as const).map((topic, i) => {
+          {topics.map((topic, i) => {
             const group = questions.filter(q => q.topic === topic);
             const count = group.filter(q => solved.has(q.id)).length;
             return (
