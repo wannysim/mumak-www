@@ -6,14 +6,17 @@ import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
 import { categories, difficulties } from '@/lib/problems/types';
 import {
   recordAttempt,
+  recordRecall,
   remainingSeconds,
   reviewQueue,
   understoodIds,
   type Progress,
   type Session,
 } from '@/lib/progress';
+import { recallPlan } from '@/lib/recall';
 import { runTerminalCode } from '@/lib/terminal-code';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
+import { createRecallScreen } from '@/lib/terminal-recall';
 import {
   createTerminalDocument,
   createTerminalPicker,
@@ -37,14 +40,19 @@ class WorkspaceInterrupted extends Error {}
 const questionsById = new Map(questions.map(question => [question.id, question]));
 const codeProblemsById = new Map(codeProblems.map(problem => [problem.id, problem]));
 
-function runScreen(create: (finish: (value: string | null, interrupted?: boolean) => void) => AppOptions) {
+function runScreen(
+  create: (finish: (value: string | null, interrupted?: boolean) => void, redraw: () => void) => AppOptions
+) {
   return new Promise<string | null>((resolve, reject) => {
     const app = runApp(
-      create((value, interrupted) => {
-        app.stop();
-        if (interrupted) reject(new WorkspaceInterrupted());
-        else resolve(value);
-      })
+      create(
+        (value, interrupted) => {
+          app.stop();
+          if (interrupted) reject(new WorkspaceInterrupted());
+          else resolve(value);
+        },
+        () => app.redraw()
+      )
     );
   });
 }
@@ -381,11 +389,37 @@ async function timer(workspace: Workspace) {
   return workspace.practice({ quiz });
 }
 
+function blankRecall(workspace: Workspace) {
+  return runScreen((finish, redraw) =>
+    createRecallScreen({
+      progress: workspace.current,
+      save: (id, correct, at) =>
+        workspace.save(
+          progress => recordRecall(progress, id, correct, at),
+          progress =>
+            (progress.recalls ?? []).some(item => item.id === id && item.at === at && item.correct === correct)
+        ),
+      close: interrupted => finish(null, interrupted),
+      redraw,
+    })
+  );
+}
+
 async function workspaceLoop(workspace: Workspace) {
   while (true) {
+    const plan = recallPlan(workspace.current(), Date.now());
     const action = await choose(
       '다음 정거장 / 메뉴',
       [
+        // Recall records need the same server version as answer cards.
+        ...(workspace.cardsAvailable()
+          ? [
+              {
+                value: 'recall',
+                label: `백지 회상 · 복습 ${plan.due} · 이번 ${plan.queue.length} · 졸업 ${plan.retired}/${plan.total}`,
+              },
+            ]
+          : []),
         { value: 'quiz', label: '오늘의 퀴즈' },
         { value: 'library', label: '문제 검색과 탐색' },
         { value: 'review', label: '다시 보기' },
@@ -420,7 +454,8 @@ async function workspaceLoop(workspace: Workspace) {
           'exit'
         )
           return;
-      } else if (action === 'stories') await storyNotes(workspace);
+      } else if (action === 'recall') await blankRecall(workspace);
+      else if (action === 'stories') await storyNotes(workspace);
       else if (action === 'records') await records(workspace.current());
       else if ((await timer(workspace)) === 'exit') return;
     } catch (error) {

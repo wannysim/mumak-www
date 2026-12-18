@@ -9,8 +9,16 @@ import { codeProblems, questions } from '@/lib/curriculum';
 import { principles } from '@/lib/principles';
 import { recordRecall, type Progress } from '@/lib/progress';
 import { saveProgress } from '@/lib/progress-store';
-import { recallPlan } from '@/lib/recall';
-import { daysUntil, scheduleOf } from '@/lib/spacing';
+import {
+  currentLesson,
+  gradeRecall,
+  nextVisit,
+  retryMissed,
+  startRecall,
+  whenLabel,
+  type RecallLesson,
+  type RecallSession,
+} from '@/lib/recall';
 
 const exerciseTitles = new Map([...questions, ...codeProblems].map(item => [item.id, item.title]));
 const actionBar =
@@ -22,19 +30,6 @@ function enterStep(heading: HTMLHeadingElement | null) {
   heading.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
-function whenLabel(days: number) {
-  return days === 0 ? '오늘' : days === 1 ? '내일' : `${days}일 뒤`;
-}
-/** Where a diagram goes after this result, in the words shown to the learner. */
-function nextVisit(progress: Progress, id: string, correct: boolean, now: number) {
-  const schedule = scheduleOf([...(progress.recalls ?? []), { id, correct, at: now }], id, now);
-  if (schedule.state === 'done') return '다섯 번 떠올렸어요. 이 그림은 졸업이에요.';
-  if (schedule.state === 'new' || schedule.streak === 0) return '오늘 다시 만나요.';
-  return `${whenLabel(daysUntil(schedule.dueAt, now))} 다시 만나요.`;
-}
-
-type Principle = NonNullable<ReturnType<typeof principles.get>>;
-type Result = { id: string; correct: boolean; next: string };
 type Checked = { at: number; known: boolean; draft: string };
 
 function BackButton({ back }: { back: () => void }) {
@@ -66,7 +61,15 @@ function RecallEmpty({ nextDays, back }: { nextDays?: number; back: () => void }
   );
 }
 
-function RecallSummary({ results, retry, back }: { results: Result[]; retry: () => void; back: () => void }) {
+function RecallSummary({
+  results,
+  retry,
+  back,
+}: {
+  results: RecallSession['results'];
+  retry: () => void;
+  back: () => void;
+}) {
   const passed = results.filter(result => result.correct).length;
   const failed = results.length - passed;
   return (
@@ -109,7 +112,7 @@ function RecallSummary({ results, retry, back }: { results: Result[]; retry: () 
 }
 
 /** The blank diagram. Mounted fresh per card, so the cue and the draft never leak into the next one. */
-function RecallAttempt({ lesson, reveal }: { lesson: Principle; reveal: (known: boolean, draft: string) => void }) {
+function RecallAttempt({ lesson, reveal }: { lesson: RecallLesson; reveal: (known: boolean, draft: string) => void }) {
   const [cue, setCue] = useState(false);
   const [draft, setDraft] = useState('');
   return (
@@ -176,7 +179,7 @@ function RecallCheck({
   progress,
   grade,
 }: {
-  lesson: Principle;
+  lesson: RecallLesson;
   checked: Checked;
   progress: Progress;
   grade: (correct: boolean) => void;
@@ -256,31 +259,19 @@ function stepTone(position: number, index: number) {
 }
 
 export function BlankRecall({ progress, back }: { progress: Progress; back: () => void }) {
-  const [opened] = useState(() => {
-    const now = Date.now();
-    const plan = recallPlan(progress, now);
-    return { queue: plan.queue, nextDays: plan.nextDueAt === undefined ? undefined : daysUntil(plan.nextDueAt, now) };
-  });
-  const [queue, setQueue] = useState(opened.queue);
-  const [index, setIndex] = useState(0);
+  const [session, setSession] = useState(() => startRecall(progress, Date.now()));
   const [checked, setChecked] = useState<Checked>();
-  const [results, setResults] = useState<Result[]>([]);
-  const lesson = principles.get(queue[index] ?? '');
+  const { queue, index } = session;
+  const lesson = currentLesson(session);
 
   function grade(id: string, at: number, correct: boolean) {
-    setResults(current => [...current, { id, correct, next: nextVisit(progress, id, correct, at) }]);
+    setSession(current => gradeRecall(current, progress, correct, at));
     saveProgress(p => recordRecall(p, id, correct, at));
     setChecked(undefined);
-    setIndex(index + 1);
-  }
-  function retryMissed() {
-    setQueue(results.filter(result => !result.correct).map(result => result.id));
-    setResults([]);
-    setIndex(0);
   }
 
-  if (!queue.length) return <RecallEmpty nextDays={opened.nextDays} back={back} />;
-  if (!lesson) return <RecallSummary results={results} retry={retryMissed} back={back} />;
+  if (!queue.length) return <RecallEmpty nextDays={session.nextDays} back={back} />;
+  if (!lesson) return <RecallSummary results={session.results} retry={() => setSession(retryMissed)} back={back} />;
 
   return (
     <div>

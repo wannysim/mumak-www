@@ -46,6 +46,8 @@ export function createPrincipleGuide(exerciseId: string, close: (interrupted: bo
       offset = revealed ? Infinity : 0;
     } else if (key.name === 'up' || key.name === 'down') {
       offset = Math.max(0, Math.min(limit, offset + (key.name === 'up' ? -1 : 1)));
+    } else if (key.mouse?.action === 'scroll-up' || key.mouse?.action === 'scroll-down') {
+      offset = Math.max(0, Math.min(limit, offset + (key.mouse.action === 'scroll-up' ? -3 : 3)));
     } else if (key.name === 'left' || key.name === 'right') {
       const id = key.name === 'left' ? lesson.previous : lesson.next;
       if (id) {
