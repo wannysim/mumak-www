@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
-import { filters, filterExercises, type LibraryFilter } from '@/lib/exercise-filters';
+import { filters, filterExercises } from '@/lib/exercise-filters';
 import { categories, difficulties } from '@/lib/problems/types';
 import { reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 
@@ -14,7 +14,7 @@ export function ExerciseLibrary({
   onCode,
 }: {
   progress: Progress;
-  initialFilter: LibraryFilter;
+  initialFilter: string;
   onQuestion: (id: string) => void;
   onCode: (id: string) => void;
 }) {
@@ -24,7 +24,7 @@ export function ExerciseLibrary({
   const solved = understoodIds(progress);
   const [opened] = useState(() => Date.now());
   const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, reviewQueue(progress, opened));
-  function selectFilter(filter: LibraryFilter) {
+  function selectFilter(filter: string) {
     setSelection({ filter, category: '전체', difficulty: '전체' });
   }
   function selectCodeFacet(facet: 'category' | 'difficulty', value: string) {

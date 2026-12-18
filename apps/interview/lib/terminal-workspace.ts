@@ -1,7 +1,7 @@
 import { runApp, type AppOptions } from 'tui';
 
 import { codeProblems, questions, stories, storySections, type CodeProblem, type Question } from '@/lib/curriculum';
-import { filterExercises, filters, type LibraryFilter } from '@/lib/exercise-filters';
+import { filterExercises, filters } from '@/lib/exercise-filters';
 import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
 import { categories, difficulties } from '@/lib/problems/types';
 import {
@@ -36,7 +36,6 @@ class WorkspaceInterrupted extends Error {}
 
 const questionsById = new Map(questions.map(question => [question.id, question]));
 const codeProblemsById = new Map(codeProblems.map(problem => [problem.id, problem]));
-const filtersByName = new Map<string, LibraryFilter>(filters.map(filter => [filter, filter]));
 
 function runScreen(create: (finish: (value: string | null, interrupted?: boolean) => void) => AppOptions) {
   return new Promise<string | null>((resolve, reject) => {
@@ -177,7 +176,7 @@ async function codeExercise(workspace: Workspace, problem: CodeProblem) {
   }
 }
 
-async function library(workspace: Workspace, initialFilter: LibraryFilter) {
+async function library(workspace: Workspace, initialFilter: string) {
   let filter = initialFilter;
   let search = '';
   let category = '전체';
@@ -216,7 +215,7 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
         '문제 분류',
         filters.map(value => ({ value, label: value }))
       );
-      if (next) filter = filtersByName.get(next) ?? filter;
+      if (next) filter = next;
       if (filter !== '코드 작성') {
         category = '전체';
         difficulty = '전체';
