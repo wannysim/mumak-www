@@ -6,6 +6,8 @@ import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 type Item = { value: string; label: string };
 type Field = { value: string; maxLength: number };
+/** Clicks and the wheel only. Selecting text then needs Shift, or Option in iTerm2 and Terminal.app. */
+const mouse = { motion: false };
 type Finish = (value: string | null, interrupted?: boolean) => void;
 
 export function safeTerminalText(value: string) {
@@ -15,6 +17,7 @@ export function safeTerminalText(value: string) {
 export function createTerminalPicker(message: string, items: Item[], finish: Finish, escapeLabel = '뒤로'): AppOptions {
   return {
     theme: terminalTheme,
+    mouse,
     view(frame) {
       paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
       const columns = Math.max(1, frame.rect.columns - 4);
@@ -60,6 +63,7 @@ export function createTerminalDocument(
   let page = 1;
   return {
     theme: terminalTheme,
+    mouse,
     view(frame) {
       paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
       const { columns, rows } = frame.rect;
@@ -117,6 +121,8 @@ export function createTerminalDocument(
         offset = Math.max(0, Math.min(limit, offset + (key.name === 'pageup' ? -page : page)));
       } else if (!field && (key.name === 'up' || key.name === 'down')) {
         offset = Math.max(0, Math.min(limit, offset + (key.name === 'up' ? -1 : 1)));
+      } else if (key.mouse?.action === 'scroll-up' || key.mouse?.action === 'scroll-down') {
+        offset = Math.max(0, Math.min(limit, offset + (key.mouse.action === 'scroll-up' ? -3 : 3)));
       } else return false;
       return true;
     },
@@ -126,6 +132,7 @@ export function createTerminalDocument(
 export function createTerminalSearch(previous: string, finish: Finish): AppOptions {
   return {
     theme: terminalTheme,
+    mouse,
     view(frame) {
       paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
       const columns = Math.max(1, frame.rect.columns - 4);

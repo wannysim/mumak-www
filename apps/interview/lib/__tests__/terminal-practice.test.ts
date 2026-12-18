@@ -31,6 +31,24 @@ function setup(columns = 108, rows = 26) {
 }
 
 describe('terminal practice screen', () => {
+  it('selects a choice with a click, grades from the footer, and opens the diagram the same way', async () => {
+    const { app, screen, options, quiz } = setup();
+    const second = app.find(quiz.choices[1]!)!;
+    app.click(second.x, second.y);
+    expect(screen()).toContain(`▸ 2   ${quiz.choices[1]}`);
+    // Selecting is not grading.
+    expect(options.saveQuiz).not.toHaveBeenCalled();
+    const first = app.find(quiz.choices[0]!)!;
+    app.click(first.x, first.y);
+    const grade = app.find('Enter 채점')!;
+    app.click(grade.x, grade.y);
+    await vi.waitFor(() => expect(screen()).toContain('P 원리 그림'));
+    expect(options.saveQuiz).toHaveBeenCalledWith(quiz, 0, expect.any(Number));
+    const diagram = app.find('P 원리 그림')!;
+    app.click(diagram.x, diagram.y);
+    expect(screen()).toContain('작업 큐의 우선순위');
+  });
+
   it('returns from a diagram to the saved result without another attempt', async () => {
     const { app, screen, options, nextQuiz } = setup();
     app.press('1');

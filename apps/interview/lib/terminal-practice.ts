@@ -1,10 +1,21 @@
 import { stripVTControlCharacters } from 'node:util';
-import { matchesShortcut, paint, Textarea, text, truncate, widthOf, wrap, type AppOptions, type StyleInput } from 'tui';
+import {
+  matchesShortcut,
+  paint,
+  Textarea,
+  text,
+  truncate,
+  widthOf,
+  wrap,
+  type AppOptions,
+  type Key,
+  type StyleInput,
+} from 'tui';
 
 import type { Question } from '@/lib/curriculum';
 import { answerLimit, type AnswerCard } from '@/lib/interview-stops';
 import { remainingSeconds, type Session } from '@/lib/progress';
-import { drawTerminalHints, type TerminalHint } from '@/lib/terminal-hints';
+import { drawTerminalHints, type HintPlace, type TerminalHint } from '@/lib/terminal-hints';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
 import { terminalPalette as palette, terminalTheme } from '@/lib/terminal-theme';
@@ -17,6 +28,16 @@ const review = { ...ink, fg: palette.review, bold: true };
 const panel = { ...ink, bg: palette.panel };
 
 type Line = { text: string; style: StyleInput; option?: number };
+/** The key a click on a footer hint stands for. */
+const hintKeys: Record<string, Partial<Key>> = {
+  Enter: { name: 'enter' },
+  Esc: { name: 'escape' },
+  Tab: { name: 'tab' },
+  P: { name: 'char', text: 'p', base: 'p' },
+  R: { name: 'char', text: 'r', base: 'r' },
+  '?': { name: 'char', text: '?', base: '?' },
+  'Ctrl+G': { name: 'char', text: 'g', base: 'g', ctrl: true },
+};
 type AnswerTopic = { title: string; prompt: string; code?: string; followup: string; id: string };
 type Result = { headline: string; body: Line[]; message: string; save: () => Promise<number> };
 
@@ -72,6 +93,8 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
   let positionError = '';
   let expired = false;
   let receipt: string | undefined;
+  let choiceRows = new Map<number, number>();
+  let hintPlaces: HintPlace[] = [];
 
   function save(entry: Result) {
     pending = true;
@@ -251,11 +274,15 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     return hints;
   }
 
-  return {
+  const screen: AppOptions = {
     fps: options.session?.()?.deadline ? 1 : undefined,
     surfaces: false,
     theme: terminalTheme,
+    // Clicks and the wheel only. Selecting text then needs Shift, or Option in iTerm2 and Terminal.app.
+    mouse: { motion: false },
     view(frame) {
+      choiceRows = new Map();
+      hintPlaces = [];
       if (guide) return guide.view(frame);
       const { rows, columns } = frame.rect;
       paint(frame, frame.rect, ink);
@@ -309,7 +336,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
 
       const editing = mode === 'answer' && !result;
-      const footer = drawTerminalHints(frame, shortcuts(editing), pad);
+      const footer = drawTerminalHints(frame, shortcuts(editing), pad, editing ? undefined : hintPlaces);
       const contentY = rows >= 18 ? 6 : 5;
       const editorRows = editing ? Math.max(1, Math.min(3, footer - contentY - 3)) : 0;
       const editorTitle = footer - editorRows - 1;
@@ -337,6 +364,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         const y = contentY + index;
         if (entry.style.bg === palette.panel) paint(frame, { x: pad, y, columns: contentWidth, rows: 1 }, entry.style);
         read(pad, y, entry.text, entry.style, contentRight);
+        if (entry.option !== undefined) choiceRows.set(y, entry.option);
       });
 
       if (editing) {
@@ -375,6 +403,23 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     },
     keys(key, frame) {
       if (guide) return guide.keys(key, frame);
+      if (key.mouse) {
+        const { action, button, x, y } = key.mouse;
+        if (action === 'scroll-up' || action === 'scroll-down') {
+          offset += action === 'scroll-up' ? -3 : 3;
+          return true;
+        }
+        if (action !== 'press' || button !== 'left') return false;
+        const option = choiceRows.get(y);
+        if (option !== undefined && !pending) {
+          // A click only selects. Grading stays a separate step, as with the number keys.
+          selected = option;
+          return true;
+        }
+        const hint = hintPlaces.find(place => place.y === y && x >= place.x && x < place.x + place.width);
+        const stands = hint && hintKeys[hint.key];
+        return stands ? screen.keys!({ ...key, mouse: undefined, alone: true, ...stands }, frame) : false;
+      }
       if (matchesShortcut(key, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
         options.openMenu(receipt);
         return true;
@@ -439,4 +484,5 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       return true;
     },
   };
+  return screen;
 }
