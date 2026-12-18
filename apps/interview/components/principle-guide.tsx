@@ -2,6 +2,25 @@ import { useRef, useState } from 'react';
 
 import { principles } from '@/lib/principles';
 
+/** One diagram state: values as chips, arrows between them. */
+export function StateChips({ state }: { state: string }) {
+  return (
+    <code className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-bold text-primary">
+      {state.split(/\s*([→←⇄↦])\s*/u).map((part, position) =>
+        position % 2 ? (
+          <span key={position}>{part}</span>
+        ) : (
+          <span
+            key={position}
+            className="rounded-md bg-primary/10 px-2 py-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
+          >
+            {part}
+          </span>
+        )
+      )}
+    </code>
+  );
+}
 export function PrincipleGuide({ exerciseId }: { exerciseId: string }) {
   const [relatedId, setRelatedId] = useState<string>();
   const id = relatedId ?? exerciseId;
@@ -35,20 +54,7 @@ export function PrincipleGuide({ exerciseId }: { exerciseId: string }) {
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
                   <span className="text-xs font-medium text-muted-foreground">{label}</span>
-                  <code className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-bold text-primary">
-                    {state.split(/\s*([→←⇄↦])\s*/u).map((part, position) =>
-                      position % 2 ? (
-                        <span key={position}>{part}</span>
-                      ) : (
-                        <span
-                          key={position}
-                          className="rounded-md bg-primary/10 px-2 py-1 whitespace-pre-wrap [overflow-wrap:anywhere]"
-                        >
-                          {part}
-                        </span>
-                      )
-                    )}
-                  </code>
+                  <StateChips state={state} />
                 </div>
               </li>
             ))}

@@ -79,7 +79,7 @@ export function weekOf(at: number) {
 
 function weeklyStops(progress: Progress) {
   const weeks = new Map<number, Set<string>>();
-  for (const { at } of [...progress.attempts, ...(progress.cards ?? [])]) {
+  for (const { at } of [...progress.attempts, ...(progress.cards ?? []), ...(progress.recalls ?? [])]) {
     const week = weekOf(at);
     const days = weeks.get(week) ?? new Set<string>();
     days.add(new Date(at).toDateString());

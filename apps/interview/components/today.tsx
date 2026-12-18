@@ -8,6 +8,7 @@ import {
   Footprints,
   Headphones,
   MessageCircle,
+  PencilLine,
   Route,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -16,7 +17,9 @@ import { Button } from '@mumak/ui/components/button';
 
 import { codeProblems, questions, resources } from '@/lib/curriculum';
 import { nextStop, stopCount, weekOf } from '@/lib/interview-stops';
-import { localDateKey, resumableCodeProblems, understoodIds, type Progress } from '@/lib/progress';
+import { localDateKey, resumableCodeProblems, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
+import { recallPlan } from '@/lib/recall';
+import { daysUntil } from '@/lib/spacing';
 
 export function Today({
   progress,
@@ -24,6 +27,7 @@ export function Today({
   setMinutes,
   start,
   openStop,
+  openRecall,
   openCode,
   openStories,
   openReview,
@@ -33,6 +37,7 @@ export function Today({
   setMinutes: (minutes: number) => void;
   start: () => void;
   openStop: (id: string) => void;
+  openRecall: () => void;
   openCode: (id?: string) => void;
   openStories: () => void;
   openReview: () => void;
@@ -59,7 +64,12 @@ export function Today({
   const lastId = progress.lastExplanation ?? lastGradedConcept?.id;
   const last = questions.find(q => q.id === lastId) ?? codeProblems.find(p => p.id === lastId);
   const done = questions.filter(q => solved.has(q.id)).length;
-  const today = [...progress.attempts, ...(progress.cards ?? [])].filter(a => localDateKey(a.at) === todayKey).length;
+  const recall = recallPlan(progress, now);
+  const recallReturns = recall.nextDueAt === undefined ? undefined : daysUntil(recall.nextDueAt, now);
+  const reviewCount = reviewQueue(progress, now).length;
+  const today = [...progress.attempts, ...(progress.cards ?? []), ...(progress.recalls ?? [])].filter(
+    a => localDateKey(a.at) === todayKey
+  ).length;
   return (
     <div>
       <section className="relative overflow-hidden rounded-[28px] bg-sidebar-accent px-7 py-9 sm:p-10 lg:p-12">
@@ -125,6 +135,38 @@ export function Today({
             다음 정거장
           </text>
         </svg>
+      </section>
+      <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-labelledby="recall-title">
+        <div className="flex items-start gap-4">
+          <span className="rounded-xl bg-accent p-3 text-primary">
+            <PencilLine aria-hidden className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="recall-title" className="font-bold">
+              백지에서 꺼내기
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {recall.queue.length === 0
+                ? recallReturns === undefined
+                  ? '모든 그림을 졸업했어요.'
+                  : `오늘 볼 그림은 다 봤어요. 다음은 ${recallReturns === 1 ? '내일이에요' : `${recallReturns}일 뒤예요`}.`
+                : recall.due
+                  ? `다시 떠올릴 그림 ${recall.due}장이 기다려요.`
+                  : '보지 않고 원리를 그려 보고, 정본과 대조해요.'}
+            </p>
+          </div>
+        </div>
+        <Button
+          onClick={openRecall}
+          variant={recall.queue.length ? 'default' : 'outline'}
+          className="mt-4 h-13 w-full rounded-xl px-6 text-base sm:w-auto"
+        >
+          {recall.queue.length ? `백지 회상 시작 · ${recall.queue.length}장` : '백지 회상 일정 보기'}
+          <ArrowRight aria-hidden />
+        </Button>
+        <p className="mt-3 text-xs text-muted-foreground">
+          1일, 3일, 7일, 21일 간격으로 돌아와요 · 졸업 {recall.retired} / {recall.total}
+        </p>
       </section>
       <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-label="시간을 정해 문제 풀기">
         <div>
@@ -236,7 +278,7 @@ export function Today({
             <ChevronRight className="size-3" aria-hidden />
           </p>
           <p className="mt-2 text-2xl font-bold text-primary tabular-nums">
-            {progress.review.length}
+            {reviewCount}
             <span className="ml-1 text-xs font-normal text-muted-foreground">개</span>
           </p>
         </button>

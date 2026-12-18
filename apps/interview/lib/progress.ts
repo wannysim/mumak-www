@@ -1,5 +1,6 @@
 import { codeProblems, questions, stories } from '@/lib/curriculum';
 import { cardLimit, completedWeeks, validCard, type AnswerCard } from '@/lib/interview-stops';
+import { dueIds } from '@/lib/spacing';
 
 type Attempt = { id: string; correct: boolean; at: number };
 export type Session = { minutes: number; remaining: number; deadline: number | null; questionId: string };
@@ -9,6 +10,8 @@ export type Progress = {
   uncertain?: string[];
   attempts: Attempt[];
   cards?: AnswerCard[];
+  /** Self-graded blank-page recalls of a principle diagram, keyed by exercise id. */
+  recalls?: Attempt[];
   completedWeeks?: string[];
   review: string[];
   drafts: Record<string, string>;
@@ -44,6 +47,22 @@ function textMap(value: unknown, allowed: Set<string>, max: number): value is Re
     Object.entries(value).every(([key, text]) => allowed.has(key) && typeof text === 'string' && text.length <= max)
   );
 }
+function attemptList(value: unknown): value is Attempt[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 500 &&
+    value.every(
+      a =>
+        record(a) &&
+        typeof a.id === 'string' &&
+        exerciseIds.has(a.id) &&
+        typeof a.correct === 'boolean' &&
+        typeof a.at === 'number' &&
+        Number.isSafeInteger(a.at) &&
+        a.at >= 0
+    )
+  );
+}
 export function parseProgress(raw: string): Progress {
   if (byteLength(raw) > MAX_BACKUP_BYTES) throw new Error('백업 파일이 너무 큽니다.');
   const value: unknown = JSON.parse(raw);
@@ -64,18 +83,8 @@ export function parseProgress(raw: string): Progress {
         ))) ||
     (value.cards !== undefined &&
       (!Array.isArray(value.cards) || value.cards.length > cardLimit || !value.cards.every(validCard))) ||
-    !Array.isArray(value.attempts) ||
-    value.attempts.length > 500 ||
-    !value.attempts.every(
-      a =>
-        record(a) &&
-        typeof a.id === 'string' &&
-        exerciseIds.has(a.id) &&
-        typeof a.correct === 'boolean' &&
-        typeof a.at === 'number' &&
-        Number.isSafeInteger(a.at) &&
-        a.at >= 0
-    ) ||
+    !attemptList(value.attempts) ||
+    (value.recalls !== undefined && (value.version !== 2 || !attemptList(value.recalls))) ||
     !Array.isArray(value.review) ||
     value.review.length > exerciseIds.size ||
     !value.review.every(id => typeof id === 'string' && exerciseIds.has(id)) ||
@@ -106,6 +115,7 @@ export function parseProgress(raw: string): Progress {
     ...(typeof value.lastExplanation === 'string' && { lastExplanation: value.lastExplanation }),
     ...(Array.isArray(value.uncertain) && { uncertain: [...new Set<string>(value.uncertain)] }),
     ...(value.cards !== undefined && { cards: value.cards as AnswerCard[] }),
+    ...(value.recalls !== undefined && { recalls: value.recalls as Attempt[] }),
     attempts: value.attempts as Attempt[],
     review: [...new Set(value.review as string[])],
     drafts: { ...value.drafts },
@@ -134,6 +144,19 @@ export function recordAttempt(progress: Progress, id: string, correct: boolean, 
 export function recordCard(progress: Progress, card: AnswerCard): Progress {
   const updated = { ...progress, cards: [...(progress.cards ?? []), card].slice(-cardLimit) };
   return { ...updated, version: 2, completedWeeks: completedWeeks(updated) };
+}
+export function recordRecall(progress: Progress, id: string, correct: boolean, now = Date.now()): Progress {
+  const updated = { ...progress, recalls: [...(progress.recalls ?? []), { id, correct, at: now }].slice(-500) };
+  return { ...updated, version: 2, completedWeeks: completedWeeks(updated) };
+}
+/** Bookmarked or missed exercises first, then concept questions whose spaced review day has arrived. */
+export function reviewQueue(progress: Progress, now: number) {
+  const due = dueIds(
+    progress.attempts,
+    questions.map(q => q.id),
+    now
+  );
+  return [...new Set([...progress.review, ...due])];
 }
 /** Code problems with real work to resume: edited code or a whiteboard plan. Curriculum order, not recency. */
 export function resumableCodeProblems(progress: Progress) {

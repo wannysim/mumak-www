@@ -4,7 +4,14 @@ import { codeProblems, questions, stories, storySections, type CodeProblem, type
 import { filterExercises, filters, type LibraryFilter } from '@/lib/exercise-filters';
 import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
 import { categories, difficulties } from '@/lib/problems/types';
-import { recordAttempt, remainingSeconds, understoodIds, type Progress, type Session } from '@/lib/progress';
+import {
+  recordAttempt,
+  remainingSeconds,
+  reviewQueue,
+  understoodIds,
+  type Progress,
+  type Session,
+} from '@/lib/progress';
 import { runTerminalCode } from '@/lib/terminal-code';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import {
@@ -359,7 +366,7 @@ async function timer(workspace: Workspace) {
   const questionId = action === 'resume' ? session?.questionId : undefined;
   const progress = workspace.current();
   const understood = understoodIds(progress);
-  const reviewIds = new Set(progress.review);
+  const reviewIds = new Set(reviewQueue(progress, now));
   const quiz =
     (questionId ? questionsById.get(questionId) : undefined) ??
     questions.find(question => reviewIds.has(question.id)) ??

@@ -6,7 +6,7 @@ import { matchesShortcut, runApp, text, truncate, type AppOptions } from 'tui';
 
 import { questions, type Question } from '@/lib/curriculum';
 import { nextStop, stopCount, stopTopics } from '@/lib/interview-stops';
-import { markForReview, recordAttempt, recordCard, understoodIds, type Progress } from '@/lib/progress';
+import { markForReview, recordAttempt, recordCard, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { drawTerminalHints } from '@/lib/terminal-hints';
 import { createPracticeScreen } from '@/lib/terminal-practice';
 import {
@@ -58,7 +58,7 @@ function promptKey() {
 function chooseQuestion(progress: Progress, seen: Set<string>) {
   if (seen.size === questions.length) seen.clear();
   const candidates = questions.filter(question => !seen.has(question.id));
-  const review = progress.review.find(id => candidates.some(question => question.id === id));
+  const review = reviewQueue(progress, Date.now()).find(id => candidates.some(question => question.id === id));
   const understood = understoodIds(progress);
   return (
     candidates.find(question => question.id === review) ??
