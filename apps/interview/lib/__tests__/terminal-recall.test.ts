@@ -144,13 +144,14 @@ describe('terminal blank-page recall', () => {
   });
 });
 
-it('opens a menu row with a click', () => {
+it('starts on the first menu row and moves one highlight with the keys, the pointer or a click', () => {
   const finish = vi.fn();
   const app = createTestApp({
     ...createTerminalPicker(
       '메뉴',
       [
         { value: 'quiz', label: '오늘의 퀴즈' },
+        { value: 'library', label: '문제 검색과 탐색' },
         { value: 'records', label: '기록' },
       ],
       finish
@@ -158,7 +159,16 @@ it('opens a menu row with a click', () => {
     columns: 60,
     rows: 20,
   });
+  const marked = () => app.screen().filter(row => row.includes('▸'));
+  expect(marked()).toEqual([expect.stringContaining('▸ 오늘의 퀴즈')]);
   const row = app.find('기록')!;
+  app.input(`\x1b[<35;${row.x + 1};${row.y + 1}M`);
+  expect(marked()).toEqual([expect.stringContaining('▸ 기록')]);
+  // The hovered row carries the same style as the row the keys are on.
+  expect(app.cell(row.x, row.y)).toMatchObject({ fg: '#75dfcd', bg: '#1a2a3d', bold: true });
+  app.press('up');
+  expect(marked()).toEqual([expect.stringContaining('▸ 문제 검색과 탐색')]);
+  expect(finish).not.toHaveBeenCalled();
   app.click(row.x, row.y);
   expect(finish).toHaveBeenCalledWith('records');
 });

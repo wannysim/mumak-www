@@ -75,6 +75,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
   let { quiz, topic } = options.nextPractice();
   let mode = options.startWithAnswer ? 'answer' : 'quiz';
   let answerFromQuiz = false;
+  // No choice starts selected: Enter on a fresh question must not grade an answer nobody picked.
   let selected: number | null = null;
   let answer = '';
   let draft = '';
@@ -278,8 +279,8 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     fps: options.session?.()?.deadline ? 1 : undefined,
     surfaces: false,
     theme: terminalTheme,
-    // Clicks and the wheel only. Selecting text then needs Shift, or Option in iTerm2 and Terminal.app.
-    mouse: { motion: false },
+    // Selecting text while the mouse is captured needs Shift, or Option in iTerm2 and Terminal.app.
+    mouse: true,
     view(frame) {
       choiceRows = new Map();
       hintPlaces = [];
@@ -409,13 +410,14 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
           offset += action === 'scroll-up' ? -3 : 3;
           return true;
         }
-        if (action !== 'press' || button !== 'left') return false;
         const option = choiceRows.get(y);
-        if (option !== undefined && !pending) {
-          // A click only selects. Grading stays a separate step, as with the number keys.
+        if (option !== undefined && !pending && (action === 'move' || (action === 'press' && button === 'left'))) {
+          // The pointer only moves the highlight. Grading stays a separate step, as with the number keys.
+          const changed = selected !== option;
           selected = option;
-          return true;
+          return changed;
         }
+        if (action !== 'press' || button !== 'left') return false;
         const hint = hintPlaces.find(place => place.y === y && x >= place.x && x < place.x + place.width);
         const stands = hint && hintKeys[hint.key];
         return stands ? screen.keys!({ ...key, mouse: undefined, alone: true, ...stands }, frame) : false;

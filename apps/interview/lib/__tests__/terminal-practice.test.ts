@@ -34,6 +34,11 @@ describe('terminal practice screen', () => {
   it('selects a choice with a click, grades from the footer, and opens the diagram the same way', async () => {
     const { app, screen, options, quiz } = setup();
     const second = app.find(quiz.choices[1]!)!;
+    // Moving the pointer over a choice highlights it the same way the arrow keys do.
+    app.input(`\x1b[<35;${second.x + 1};${second.y + 1}M`);
+    expect(screen()).toContain(`▸ 2   ${quiz.choices[1]}`);
+    app.press('up');
+    expect(screen()).toContain(`▸ 1   ${quiz.choices[0]}`);
     app.click(second.x, second.y);
     expect(screen()).toContain(`▸ 2   ${quiz.choices[1]}`);
     // Selecting is not grading.

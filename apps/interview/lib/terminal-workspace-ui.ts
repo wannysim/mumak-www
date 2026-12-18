@@ -15,9 +15,14 @@ export function safeTerminalText(value: string) {
 }
 
 export function createTerminalPicker(message: string, items: Item[], finish: Finish, escapeLabel = '뒤로'): AppOptions {
+  // One highlight, moved by the arrow keys or by the pointer, and drawn the same way for both.
+  let highlighted = items[0]?.value ?? '';
+  let offset = 0;
+  let pointerMoved = false;
   return {
     theme: terminalTheme,
-    mouse,
+    // Pointer moves too, so the row under the pointer takes the highlight.
+    mouse: true,
     view(frame) {
       paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
       const columns = Math.max(1, frame.rect.columns - 4);
@@ -31,20 +36,31 @@ export function createTerminalPicker(message: string, items: Item[], finish: Fin
         ],
         2
       );
+      const { x, y } = frame.pointer;
+      const hovered = pointerMoved && y >= 3 && y < footer && x >= 2 && x < 2 + columns && items[offset + y - 3];
+      pointerMoved = false;
+      if (hovered) highlighted = hovered.value;
       Listbox.Root(
         frame,
         {
-          items,
-          defaultHighlighted: items[0]?.value,
+          items: items.map(item => ({ ...item, label: `${item.value === highlighted ? '▸' : ' '} ${item.label}` })),
+          highlighted,
+          onHighlight: value => {
+            highlighted = value;
+          },
           onValueChange: value => finish(value),
           autoFocus: true,
         },
-        root => Listbox.Content(root, { x: 2, y: 3, columns, rows: Math.max(1, footer - 3) })
+        root => {
+          Listbox.Content(root, { x: 2, y: 3, columns, rows: Math.max(1, footer - 3) });
+          offset = root.state.offset;
+        }
       );
     },
     keys(key) {
       if (matchesShortcut(key, 'ctrl+c')) finish(null, true);
       else if (key.name === 'escape') finish(null);
+      else if (key.mouse?.action === 'move') pointerMoved = true;
       else return false;
       return true;
     },
