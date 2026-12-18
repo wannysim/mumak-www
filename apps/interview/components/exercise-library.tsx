@@ -3,9 +3,9 @@ import { useState } from 'react';
 
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
-import { filters, filterExercises, type LibraryFilter } from '@/lib/exercise-filters';
+import { filters, filterExercises } from '@/lib/exercise-filters';
 import { categories, difficulties } from '@/lib/problems/types';
-import { understoodIds, type Progress } from '@/lib/progress';
+import { reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 
 export function ExerciseLibrary({
   progress,
@@ -14,7 +14,7 @@ export function ExerciseLibrary({
   onCode,
 }: {
   progress: Progress;
-  initialFilter: LibraryFilter;
+  initialFilter: string;
   onQuestion: (id: string) => void;
   onCode: (id: string) => void;
 }) {
@@ -22,8 +22,9 @@ export function ExerciseLibrary({
   const [search, setSearch] = useState('');
   const { filter, category, difficulty } = selection;
   const solved = understoodIds(progress);
-  const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, progress.review);
-  function selectFilter(filter: LibraryFilter) {
+  const [opened] = useState(() => Date.now());
+  const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, reviewQueue(progress, opened));
+  function selectFilter(filter: string) {
     setSelection({ filter, category: '전체', difficulty: '전체' });
   }
   function selectCodeFacet(facet: 'category' | 'difficulty', value: string) {
@@ -224,7 +225,7 @@ export function ExerciseLibrary({
           title={filter === '다시 보기' ? '아직 다시 볼 문제가 없어요' : '맞는 문제를 찾지 못했어요'}
           text={
             filter === '다시 보기'
-              ? '틀린 문제와 직접 저장한 문제가 여기에 모여요.'
+              ? '틀린 문제, 직접 저장한 문제, 복습할 날이 된 문제가 여기에 모여요.'
               : '다른 검색어 또는 분류를 선택해 보세요.'
           }
           action="전체 문제 보기"

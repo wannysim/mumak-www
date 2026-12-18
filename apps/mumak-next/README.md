@@ -4,7 +4,7 @@ Next.js App Router + TypeScript로 구성된 샘플 웹 애플리케이션입니
 
 ## 개발 환경
 
-- Node.js 24.22.3+ (24.x)
+- Node.js 24.23.0+ (24.x)
 - pnpm
 
 ## 설치 및 실행
@@ -36,7 +36,7 @@ E2E/CI용 `start` 포트는 `3000`입니다.
 
 ## 테스트
 
-이 앱은 Jest와 Playwright를 사용합니다.
+이 앱은 Vitest(`@mumak/vitest-config`)와 Playwright를 사용합니다.
 
 ```bash
 # 단위 테스트
@@ -64,12 +64,12 @@ pnpm --filter=mumak-next test:e2e
 apps/mumak-next/
 ├── app/                 # App Router
 ├── components/          # 앱 전용 컴포넌트
-├── __tests__/           # Jest 단위 테스트
+├── __tests__/           # Vitest 단위 테스트
 ├── e2e/                 # Playwright E2E 테스트
-├── jest.config.mjs
-├── jest.setup.ts
 ├── next.config.mjs
 ├── playwright.config.ts
+├── vitest.config.ts
+├── vitest.setup.ts
 └── tsconfig.json
 ```
 

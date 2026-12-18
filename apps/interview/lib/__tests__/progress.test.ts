@@ -39,7 +39,7 @@ describe('durable practice records', () => {
     expect(() => parseProgress('bad')).toThrow(SyntaxError);
     expect(() => parseProgress('가'.repeat(700000))).toThrow('백업 파일이 너무 큽니다.');
     for (const patch of [
-      { version: 2 },
+      { version: 3 },
       { notes: { unknown: 'text' } },
       { drafts: { cart: 'a'.repeat(20001) } },
       { review: ['unknown'] },
@@ -123,7 +123,8 @@ describe('durable practice records', () => {
     let p = emptyProgress();
     for (let i = 0; i < 501; i++) p = recordAttempt(p, 'cart', true, i);
     expect(p.attempts).toHaveLength(500);
-    expect(p.attempts[0]?.at).toBe(1);
+    // The first success of a day sets the review schedule, so a same-day repeat is dropped before it.
+    expect(p.attempts.slice(0, 2).map(a => a.at)).toEqual([0, 2]);
   });
   it('uses elapsed wall time, not a count of interval callbacks', () => {
     const session = { minutes: 5, remaining: 200, deadline: 300000, questionId: 'race' };

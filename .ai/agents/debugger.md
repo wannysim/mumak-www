@@ -63,12 +63,12 @@ pnpm turbo run check-types --filter=<app>
 pnpm turbo run lint --filter=<app>
 
 # 특정 테스트만 실행 — 러너가 앱마다 다르다
-pnpm --filter <app> exec jest <파일명>          # admin · blog · mumak-next · mumak-native (Jest)
-pnpm --filter <app> exec vitest run <파일명>    # karaoke · lattice · mumak-react · quant (Vitest)
+pnpm --filter <app> exec vitest run <파일명>    # mumak-native 외 모든 앱 (Vitest)
+pnpm --filter mumak-native exec jest <파일명>   # mumak-native만 Jest (jest-expo)
 
 # watch
-pnpm --filter <app> exec jest --watch <파일명>
 pnpm --filter <app> exec vitest <파일명>
+pnpm --filter mumak-native exec jest --watch <파일명>
 ```
 
 `pnpm test -- <flag>`는 루트 `test`가 `turbo run test`라 플래그가 러너까지 전달되지 않는다. 전체 검증 순서는 `ci-preflight` 스킬을 따른다.

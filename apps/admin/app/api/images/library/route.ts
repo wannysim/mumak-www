@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   try {
     const config = readAdminAuthConfig();
     const origin = request.headers.get('origin');
-    if ((origin && origin !== config.expectedOrigin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+    if ((origin && origin !== config.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
       return json({ error: '허용되지 않은 요청입니다.' }, 403);
     }
     if (!hasValidSession(request.headers, config)) return json({ error: '다시 로그인하세요.' }, 401);

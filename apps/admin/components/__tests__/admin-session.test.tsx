@@ -3,18 +3,18 @@ import userEvent from '@testing-library/user-event';
 
 import { AdminSession } from '../admin-session';
 
-jest.mock('../image-upload-form', () => ({
+vi.mock('../image-upload-form', () => ({
   ImageUploadForm: ({ onSessionExpired }: { onSessionExpired: () => void }) => (
     <button onClick={onSessionExpired}>expire session</button>
   ),
 }));
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   Reflect.deleteProperty(global, 'fetch');
 });
 it('logs in once, clears the token input and logs out', async () => {
   const user = userEvent.setup();
-  const fetchSpy = jest.fn().mockResolvedValue({ ok: true });
+  const fetchSpy = vi.fn().mockResolvedValue({ ok: true });
   Object.defineProperty(global, 'fetch', { configurable: true, value: fetchSpy });
   render(<AdminSession initialAuthenticated={false} />);
   expect(screen.getByRole('button', { name: '로그인' })).toBeDisabled();
@@ -36,7 +36,7 @@ it('logs in once, clears the token input and logs out', async () => {
 it('guards synchronous and keyboard resubmission while pending, then permits retry', async () => {
   const user = userEvent.setup();
   let finish!: (response: { ok: boolean; status: number }) => void;
-  const fetchSpy = jest
+  const fetchSpy = vi
     .fn()
     .mockImplementationOnce(
       () =>
@@ -83,7 +83,7 @@ it('restores login after a network failure', async () => {
   const user = userEvent.setup();
   Object.defineProperty(global, 'fetch', {
     configurable: true,
-    value: jest.fn().mockRejectedValue(new TypeError('Network unavailable')),
+    value: vi.fn().mockRejectedValue(new TypeError('Network unavailable')),
   });
   render(<AdminSession initialAuthenticated={false} />);
   await user.type(screen.getByLabelText('업로드 토큰'), 'test-token');
@@ -103,7 +103,7 @@ it.each([401, 503])('keeps login visible when authentication fails with %s', asy
   const user = userEvent.setup();
   Object.defineProperty(global, 'fetch', {
     configurable: true,
-    value: jest.fn().mockResolvedValue({ ok: false, status }),
+    value: vi.fn().mockResolvedValue({ ok: false, status }),
   });
   render(<AdminSession initialAuthenticated={false} />);
   await user.type(screen.getByLabelText('업로드 토큰'), 'wrong');
@@ -115,7 +115,7 @@ it.each([401, 503])('keeps login visible when authentication fails with %s', asy
 });
 it('keeps the current session visible when logout fails', async () => {
   const user = userEvent.setup();
-  Object.defineProperty(global, 'fetch', { configurable: true, value: jest.fn().mockResolvedValue({ ok: false }) });
+  Object.defineProperty(global, 'fetch', { configurable: true, value: vi.fn().mockResolvedValue({ ok: false }) });
   render(<AdminSession initialAuthenticated />);
   await user.click(screen.getByRole('button', { name: '로그아웃' }));
   expect(await screen.findByText('로그아웃하지 못했습니다. 다시 시도하세요.')).toBeInTheDocument();
@@ -125,7 +125,7 @@ it('keeps the current session visible when logout fails', async () => {
 it('keeps logout focused while pending, guards repeats and focuses login after success', async () => {
   const user = userEvent.setup();
   let finish!: (response: { ok: boolean }) => void;
-  const fetchSpy = jest
+  const fetchSpy = vi
     .fn()
     .mockImplementationOnce(
       () =>

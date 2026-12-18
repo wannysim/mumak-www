@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test:e2e": {
+      "env": ["QR_LOOPBACK_FORCE_JSQR"]
+    }
+  }
+}

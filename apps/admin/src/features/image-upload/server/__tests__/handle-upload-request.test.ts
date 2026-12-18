@@ -1,34 +1,34 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { createHash } from 'node:crypto';
 
 import { ImageUploadError } from '@/src/entities/image/image-upload';
 import { createR2Uploader, R2UploadError } from '@/src/entities/image/r2-upload';
 import { readAdminAuthConfig } from '@/src/shared/lib/admin-auth-config';
-import { createSession, sessionCookieName } from '@/src/shared/lib/admin-session';
+import { createSession } from '@/src/shared/lib/admin-session';
 import { createR2Store } from '@/src/shared/lib/r2-store';
 
 import { handleR2Upload } from '../handle-upload-request';
 
-jest.mock('@/src/entities/image/r2-upload', () => ({
-  ...jest.requireActual('@/src/entities/image/r2-upload'),
-  createR2Uploader: jest.fn(),
+vi.mock('@/src/entities/image/r2-upload', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/src/entities/image/r2-upload')>()),
+  createR2Uploader: vi.fn(),
 }));
-jest.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: jest.fn() }));
+vi.mock('@/src/shared/lib/r2-store', () => ({ createR2Store: vi.fn() }));
 function testCookie() {
   const config = readAdminAuthConfig();
-  return `${sessionCookieName(config)}=${createSession(config)}`;
+  return `${config.cookieName}=${createSession(config)}`;
 }
 const origin = 'https://admin.example.com';
-const issue = jest.fn();
-const publish = jest.fn();
+const issue = vi.fn();
+const publish = vi.fn();
 
 describe('R2 upload request trust boundaries', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.MEDIA_ADMIN_ORIGIN = origin;
     process.env.MEDIA_ADMIN_SESSION_SECRET = 'a'.repeat(64);
     process.env.MEDIA_ADMIN_TOKEN_SHA256 = createHash('sha256').update('secret').digest('hex');
-    jest.mocked(createR2Uploader).mockReturnValue({ issue, publish });
+    vi.mocked(createR2Uploader).mockReturnValue({ issue, publish });
     issue.mockResolvedValue({ ticketId: 'ticket' });
     publish.mockResolvedValue({ duplicate: false });
   });

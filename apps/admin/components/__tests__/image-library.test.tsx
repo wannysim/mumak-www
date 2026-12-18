@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Mock } from 'vitest';
 
 import { ImageLibrary } from '../image-library';
 
@@ -14,13 +15,13 @@ const response = (files: ReturnType<typeof file>[], cursor: string | null = null
   ok: true,
   json: async () => ({ files, cursor }),
 });
-let fetchMock: jest.Mock;
+let fetchMock: Mock;
 beforeEach(() => {
-  fetchMock = jest.fn();
+  fetchMock = vi.fn();
   Object.defineProperty(global, 'fetch', { configurable: true, value: fetchMock });
 });
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   Reflect.deleteProperty(global, 'fetch');
 });
 
@@ -29,11 +30,11 @@ it('merges pages without counting renditions as images and browses the actual fo
   fetchMock
     .mockResolvedValueOnce(response([file('jpg')], 'next+/='))
     .mockResolvedValueOnce(response([file('jpg'), file('webp')]));
-  render(<ImageLibrary onSessionExpired={jest.fn()} />);
+  render(<ImageLibrary onSessionExpired={vi.fn()} />);
   expect(await screen.findByText('1장 · 1개 파일 · 1.0 KiB (불러온 기준)')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '더 불러오기' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: '더 불러오기' })).not.toBeInTheDocument());
-  expect(fetchMock.mock.calls[1][0]).toBe('/api/images/library?cursor=next%2B%2F%3D');
+  expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/images/library?cursor=next%2B%2F%3D');
   await user.click(screen.getByRole('button', { name: `${asset} 폴더 열기` }));
   await user.click(screen.getByRole('button', { name: 'content-v1 폴더 열기' }));
   expect(screen.getByText('1장 · 2개 파일 · 2.0 KiB')).toBeInTheDocument();
@@ -41,7 +42,7 @@ it('merges pages without counting renditions as images and browses the actual fo
   expect(screen.getByRole('textbox', { name: 'image.webp 공개 주소' })).toHaveValue(file('webp').url);
   await user.click(screen.getByRole('button', { name: 'image.webp 주소 복사' }));
   expect(await navigator.clipboard.readText()).toBe(file('webp').url);
-  jest.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
   await user.click(screen.getByRole('button', { name: 'image.jpg 주소 복사' }));
   expect(screen.getByText('복사하지 못했습니다. 아래 주소를 직접 복사하세요.')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: /^blog$/ }));
@@ -57,7 +58,7 @@ it('retries failed pagination without losing already loaded files', async () => 
     .mockResolvedValueOnce(response([file('jpg')], 'next'))
     .mockResolvedValueOnce({ ok: false })
     .mockResolvedValueOnce(response([file('webp')]));
-  render(<ImageLibrary onSessionExpired={jest.fn()} />);
+  render(<ImageLibrary onSessionExpired={vi.fn()} />);
   await user.click(await screen.findByRole('button', { name: '더 불러오기' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('이미지 목록을 불러오지 못했습니다.');
   await user.click(screen.getByRole('button', { name: '다시 시도' }));
@@ -66,8 +67,8 @@ it('retries failed pagination without losing already loaded files', async () => 
 });
 
 it('returns to login for an expired session without consuming the response body', async () => {
-  const expired = jest.fn();
-  const json = jest.fn();
+  const expired = vi.fn();
+  const json = vi.fn();
   fetchMock.mockResolvedValueOnce({ status: 401, json });
   render(<ImageLibrary onSessionExpired={expired} />);
   await waitFor(() => expect(expired).toHaveBeenCalledTimes(1));
@@ -79,15 +80,15 @@ it('aborts an outstanding request when navigating away', async () => {
     (_url, { signal }) =>
       new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
   );
-  const { unmount } = render(<ImageLibrary onSessionExpired={jest.fn()} />);
+  const { unmount } = render(<ImageLibrary onSessionExpired={vi.fn()} />);
   expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
   unmount();
-  expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(fetchMock.mock.calls[0]?.[1].signal.aborted).toBe(true);
 });
 
 it('handles an empty filtered page that has more results', async () => {
   fetchMock.mockResolvedValue(response([], 'next'));
-  render(<ImageLibrary onSessionExpired={jest.fn()} />);
+  render(<ImageLibrary onSessionExpired={vi.fn()} />);
   expect(await screen.findByText('아직 표시할 이미지가 없습니다. 더 불러와 주세요.')).toBeInTheDocument();
 });
 
@@ -100,7 +101,7 @@ it('distinguishes initial loading from refresh, pagination and retry while guard
         finish = resolve;
       })
   );
-  render(<ImageLibrary onSessionExpired={jest.fn()} />);
+  render(<ImageLibrary onSessionExpired={vi.fn()} />);
   const refresh = screen.getByRole('button', { name: '새로고침' });
   expect(refresh).toBeDisabled();
   expect(refresh).toHaveAttribute('aria-busy', 'false');
@@ -125,7 +126,7 @@ it('distinguishes initial loading from refresh, pagination and retry while guard
   expect(retry).toHaveAccessibleName('재시도 중…');
   fireEvent.click(retry);
   expect(fetchMock).toHaveBeenCalledTimes(4);
-  expect(fetchMock.mock.calls[3][0]).toBe('/api/images/library?cursor=next');
+  expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/images/library?cursor=next');
   await act(async () => finish(response([file('webp')])));
   expect(retry).not.toBeInTheDocument();
   expect(refresh).toHaveFocus();

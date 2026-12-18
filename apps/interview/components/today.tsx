@@ -8,20 +8,65 @@ import {
   Footprints,
   Headphones,
   MessageCircle,
+  PencilLine,
   Route,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@mumak/ui/components/button';
 
-import { codeProblems, questions, resources } from '@/lib/curriculum';
-import { localDateKey, resumableCodeProblems, understoodIds, type Progress } from '@/lib/progress';
+import { codeProblems, questions, resources, topics } from '@/lib/curriculum';
+import { nextStop, stopCount, weekOf } from '@/lib/interview-stops';
+import { localDateKey, resumableCodeProblems, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
+import { recallPlan } from '@/lib/recall';
+import { daysUntil } from '@/lib/spacing';
+
+function recallStatus(recall: ReturnType<typeof recallPlan>, now: number) {
+  if (recall.queue.length) {
+    return recall.due ? `다시 떠올릴 그림 ${recall.due}장이 기다려요.` : '보지 않고 원리를 그려 보고, 정본과 대조해요.';
+  }
+  if (recall.nextDueAt === undefined) return '모든 그림을 졸업했어요.';
+  const days = daysUntil(recall.nextDueAt, now);
+  return `오늘 볼 그림은 다 봤어요. 다음은 ${days === 1 ? '내일이에요' : `${days}일 뒤예요`}.`;
+}
+
+function RecallCard({ progress, now, open }: { progress: Progress; now: number; open: () => void }) {
+  const recall = recallPlan(progress, now);
+  return (
+    <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-labelledby="recall-title">
+      <div className="flex items-start gap-4">
+        <span className="rounded-xl bg-accent p-3 text-primary">
+          <PencilLine aria-hidden className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="recall-title" className="font-bold">
+            백지에서 꺼내기
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{recallStatus(recall, now)}</p>
+        </div>
+      </div>
+      <Button
+        onClick={open}
+        variant={recall.queue.length ? 'default' : 'outline'}
+        className="mt-4 h-13 w-full rounded-xl px-6 text-base sm:w-auto"
+      >
+        {recall.queue.length ? `백지 회상 시작 · ${recall.queue.length}장` : '백지 회상 일정 보기'}
+        <ArrowRight aria-hidden />
+      </Button>
+      <p className="mt-3 text-xs text-muted-foreground">
+        1일, 3일, 7일, 21일 간격으로 돌아와요 · 졸업 {recall.retired} / {recall.total}
+      </p>
+    </section>
+  );
+}
 
 export function Today({
   progress,
   minutes,
   setMinutes,
   start,
+  openStop,
+  openRecall,
   openCode,
   openStories,
   openReview,
@@ -30,18 +75,38 @@ export function Today({
   minutes: number;
   setMinutes: (minutes: number) => void;
   start: () => void;
+  openStop: (id: string) => void;
+  openRecall: () => void;
   openCode: (id?: string) => void;
   openStories: () => void;
   openReview: () => void;
 }) {
-  const [todayKey] = useState(() => localDateKey(Date.now()));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    const timeout = window.setTimeout(refresh, Math.max(0, midnight.getTime() - Date.now()));
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [now]);
+  const todayKey = localDateKey(now);
+  const week = weekOf(now);
+  const stops = stopCount(progress, now);
+  const weeklyCard = progress.cards?.findLast(c => weekOf(c.at) === week);
   const solved = understoodIds(progress);
   const resumable = resumableCodeProblems(progress);
   const lastGradedConcept = progress.attempts.findLast(a => questions.some(q => q.id === a.id));
   const lastId = progress.lastExplanation ?? lastGradedConcept?.id;
   const last = questions.find(q => q.id === lastId) ?? codeProblems.find(p => p.id === lastId);
   const done = questions.filter(q => solved.has(q.id)).length;
-  const today = progress.attempts.filter(a => localDateKey(a.at) === todayKey).length;
+  const reviewCount = reviewQueue(progress, now).length;
+  const today = [...progress.attempts, ...(progress.cards ?? []), ...(progress.recalls ?? [])].filter(
+    a => localDateKey(a.at) === todayKey
+  ).length;
   return (
     <div>
       <section className="relative overflow-hidden rounded-[28px] bg-sidebar-accent px-7 py-9 sm:p-10 lg:p-12">
@@ -54,41 +119,30 @@ export function Today({
             이동 중에도,
             <br />한 문제만 더.
           </h1>
-          <p className="mt-5 text-sm leading-7 text-foreground/80 sm:text-base">
-            완벽한 한 시간 대신, 오늘의 짧은 집중.
-            <br />
-            지금 갈 수 있는 만큼만 가봐요.
-          </p>
-          <div className="mt-8">
-            <p className="mb-3 text-sm font-semibold" id="duration-label">
-              오늘은 얼마나 이동하나요?
-            </p>
-            <div
-              className="inline-grid max-w-full grid-cols-3 rounded-xl border border-card/70 bg-card/55 p-1"
-              role="group"
-              aria-labelledby="duration-label"
-            >
-              {[5, 10, 15].map(n => (
-                <button
-                  key={n}
-                  aria-pressed={minutes === n}
-                  onClick={() => setMinutes(n)}
-                  className={`min-h-11 min-w-11 rounded-lg px-3 text-sm font-semibold transition-colors sm:min-w-18 sm:px-5 ${minutes === n ? 'bg-card text-primary shadow-sm' : 'text-foreground/80 hover:bg-card/60'}`}
-                >
-                  {n}분
-                </button>
-              ))}
-            </div>
+          <p className="mt-5 font-semibold">이번 주 {stops} / 3 정거장</p>
+          <div className="mt-2 flex max-w-48 gap-1.5" aria-hidden>
+            {[1, 2, 3].map(n => (
+              <span key={n} className={`h-2 flex-1 rounded-full ${n <= stops ? 'bg-primary' : 'bg-foreground/15'}`} />
+            ))}
           </div>
-          <Button onClick={start} className="mt-5 h-13 w-full rounded-xl px-6 text-base shadow-sm sm:w-auto">
-            {progress.session ? '하던 연습 이어가기' : `${minutes}분 연습 출발`}
-            <ArrowRight className="ml-5" aria-hidden />
+          <p className="mt-4 text-sm">질문 하나에 말로 답해요. 하루 한 칸, 일주일에 세 칸이면 도착이에요.</p>
+          <Button
+            onClick={() => openStop(nextStop(progress, Date.now()).id)}
+            className="mt-5 min-h-13 rounded-xl px-6 text-base"
+          >
+            오늘의 한 정거장 시작
+            <ArrowRight aria-hidden />
           </Button>
-          <p className="mt-3 text-xs text-foreground/80">
-            {progress.session
-              ? '시간을 바꾸려면 연습 화면에서 현재 연습을 마쳐 주세요.'
-              : '코드 읽기부터 가볍게 · 중간에 멈춰도 괜찮아요'}
-          </p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <Button variant="link" onClick={() => openStop('today-at-work')}>
+              오늘 한 일로 연습
+            </Button>
+            {stops === 3 && weeklyCard && (
+              <Button variant="link" onClick={() => openStop(weeklyCard.topic)}>
+                보너스 · 지난 답변 다시 도전
+              </Button>
+            )}
+          </div>
         </div>
         <svg
           viewBox="0 0 280 320"
@@ -118,6 +172,39 @@ export function Today({
             다음 정거장
           </text>
         </svg>
+      </section>
+      <RecallCard progress={progress} now={now} open={openRecall} />
+      <section className="my-5 rounded-2xl border bg-card p-5 sm:p-6" aria-label="시간을 정해 문제 풀기">
+        <div>
+          <p className="mb-3 text-sm font-semibold" id="duration-label">
+            오늘은 얼마나 이동하나요?
+          </p>
+          <div
+            className="inline-grid max-w-full grid-cols-3 rounded-xl border border-card/70 bg-card/55 p-1"
+            role="group"
+            aria-labelledby="duration-label"
+          >
+            {[5, 10, 15].map(n => (
+              <button
+                key={n}
+                aria-pressed={minutes === n}
+                onClick={() => setMinutes(n)}
+                className={`min-h-11 min-w-11 rounded-lg px-3 text-sm font-semibold transition-colors sm:min-w-18 sm:px-5 ${minutes === n ? 'bg-card text-primary shadow-sm' : 'text-foreground/80 hover:bg-card/60'}`}
+              >
+                {n}분
+              </button>
+            ))}
+          </div>
+        </div>
+        <Button onClick={start} className="mt-5 h-13 w-full rounded-xl px-6 text-base shadow-sm sm:w-auto">
+          {progress.session ? '하던 연습 이어가기' : `${minutes}분 연습 출발`}
+          <ArrowRight className="ml-5" aria-hidden />
+        </Button>
+        <p className="mt-3 text-xs text-foreground/80">
+          {progress.session
+            ? '시간을 바꾸려면 연습 화면에서 현재 연습을 마쳐 주세요.'
+            : '코드 읽기부터 가볍게 · 중간에 멈춰도 괜찮아요'}
+        </p>
       </section>
       {last && (
         <details key={last.id} className="my-5 rounded-xl border bg-card p-5">
@@ -197,7 +284,7 @@ export function Today({
             <ChevronRight className="size-3" aria-hidden />
           </p>
           <p className="mt-2 text-2xl font-bold text-primary tabular-nums">
-            {progress.review.length}
+            {reviewCount}
             <span className="ml-1 text-xs font-normal text-muted-foreground">개</span>
           </p>
         </button>
@@ -259,7 +346,7 @@ export function Today({
           <Route aria-hidden className="size-4 text-muted-foreground" />
         </div>
         <div className="grid gap-5 sm:grid-cols-3">
-          {(['JavaScript', 'React', '설계·테스트'] as const).map((topic, i) => {
+          {topics.map((topic, i) => {
             const group = questions.filter(q => q.topic === topic);
             const count = group.filter(q => solved.has(q.id)).length;
             return (

@@ -2,11 +2,38 @@ packages:
   - apps/*
   - packages/*
 pmOnFail: download
+
+# 여러 워크스페이스가 공유하는 의존성 버전의 정본. 각 package.json은 `catalog:`로 참조한다.
+# mumak-native는 Expo SDK가 react·typescript 버전을 정하므로(`expo install`) 여기서 관리하지 않는다.
+# blog는 jsdom 26을 직접 고정한다. jsdom 31은 CSS 없이 span을 inline으로 계산해 `inline-flex` 링크의
+# 접근성 이름을 "All12"로 만든다(실제 Chromium은 "All 12"). 올리면 테스트가 실제 브라우저와 다른 이름을 기대하게 된다.
+catalog:
+  '@playwright/test': 1.63.0
+  '@tailwindcss/vite': '^4.3.5'
+  '@testing-library/jest-dom': '^8.0.0'
+  '@testing-library/react': '^16.3.3'
+  '@testing-library/user-event': '^14.6.13'
+  '@types/node': '^26.6.11'
+  '@types/react': '^19.3.0'
+  '@types/react-dom': '^19.3.0'
+  '@vitejs/plugin-react': '^6.3.0'
+  '@vitest/coverage-v8': '^5.1.2'
+  '@vitest/ui': '^5.1.2'
+  'jsdom': '^31.0.1'
+  'lucide-react': '^1.79.0'
+  'next': '^16.4.6'
+  'next-themes': '^0.4.6'
+  'react': '^19.3.1'
+  'react-dom': '^19.3.1'
+  'typescript': '^7.0.2'
+  'vite': '^8.4.0'
+  'vitest': '^5.1.2'
+  'zod': '^4.6.7'
 overrides:
   # Keep the browser matrix on 1.63 until WebKit's native-select CSP regression is fixed.
   # https://github.com/microsoft/playwright/issues/43497
   '@axe-core/playwright>playwright-core': 1.63.0
-  '@types/react': 19.3.0
+  '@types/react': 19.3.1
   '@types/react-dom': 19.3.0
   'brace-expansion@>=1.0.0 <1.1.21': 1.1.21
   'brace-expansion@>=2.0.0 <2.1.7': 2.1.7
@@ -18,7 +45,6 @@ overrides:
   jest-mock: ^30.4.1
   'next>postcss': 8.5.23
   react-kapsule: 2.6.0
-  react-native-worklets: 0.10.0
 allowBuilds:
   '@parcel/watcher': false
   # sentry-cli 바이너리는 소스맵 업로드용 — 안 쓰므로 다운로드 자체를 막는다.
@@ -30,4 +56,4 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 patchedDependencies:
-  '@dnd-kit/dom@0.5.0': patches/@dnd-kit__dom@0.5.0.patch
+  '@dnd-kit/dom@0.5.3': patches/@dnd-kit__dom@0.5.3.patch

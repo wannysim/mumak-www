@@ -1,25 +1,3 @@
+// 공통 mock(@mumak/vitest-config/setup/jsdom-mocks: IntersectionObserver/ResizeObserver) 뒤에 실행된다.
+// jest-dom은 앱의 vitest 인스턴스에 붙어야 해서 공유 패키지가 아니라 여기서 등록한다.
 import '@testing-library/jest-dom/vitest';
-
-// Mock IntersectionObserver
-global.IntersectionObserver = class IntersectionObserver {
-  root: Element | null = null;
-  rootMargin: string = '0px';
-  scrollMargin: string = '0px';
-  thresholds: ReadonlyArray<number> = [0];
-
-  constructor() {}
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-  takeRecords() {
-    return [];
-  }
-} as typeof IntersectionObserver;
-
-// Mock ResizeObserver
-global.ResizeObserver = class ResizeObserver {
-  constructor() {}
-  disconnect() {}
-  observe() {}
-  unobserve() {}
-};

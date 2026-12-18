@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 import { createHash } from 'node:crypto';
 
 import { readAdminAuthConfig } from '@/src/shared/lib/admin-auth-config';

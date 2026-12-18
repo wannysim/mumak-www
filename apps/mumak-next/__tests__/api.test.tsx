@@ -1,17 +1,19 @@
+import type { MockedFunction } from 'vitest';
+
 import '@testing-library/jest-dom';
 
 // Mock fetch globally
-global.fetch = jest.fn();
+global.fetch = vi.fn();
 
 describe('API Testing with Jest Mocks', () => {
   beforeEach(() => {
     // Clear all mocks before each test
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should mock GET /api/hello', async () => {
     // Mock the fetch response
-    (fetch as jest.MockedFunction<typeof fetch>).mockResolvedValueOnce({
+    (fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => ({
@@ -31,7 +33,7 @@ describe('API Testing with Jest Mocks', () => {
 
   it('should mock POST /api/counter increment', async () => {
     // Mock the fetch response
-    (fetch as jest.MockedFunction<typeof fetch>).mockResolvedValueOnce({
+    (fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => ({
@@ -59,7 +61,7 @@ describe('API Testing with Jest Mocks', () => {
 
   it('should mock POST /api/counter decrement', async () => {
     // Mock the fetch response
-    (fetch as jest.MockedFunction<typeof fetch>).mockResolvedValueOnce({
+    (fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => ({
@@ -87,7 +89,7 @@ describe('API Testing with Jest Mocks', () => {
 
   it('should mock GET /api/user', async () => {
     // Mock the fetch response
-    (fetch as jest.MockedFunction<typeof fetch>).mockResolvedValueOnce({
+    (fetch as MockedFunction<typeof fetch>).mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => ({
@@ -109,7 +111,7 @@ describe('API Testing with Jest Mocks', () => {
 
   it('should handle API errors', async () => {
     // Mock a failed fetch response
-    (fetch as jest.MockedFunction<typeof fetch>).mockRejectedValueOnce(new Error('Network error'));
+    (fetch as MockedFunction<typeof fetch>).mockRejectedValueOnce(new Error('Network error'));
 
     await expect(fetch('/api/error')).rejects.toThrow('Network error');
     expect(fetch).toHaveBeenCalledWith('/api/error');

@@ -1,6 +1,7 @@
-/** @jest-environment node */
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+/** @vitest-environment node */
+import type { Mock } from 'vitest';
 
 import type { ObjectStore, StoredObject } from '@/src/shared/lib/r2-store';
 
@@ -38,7 +39,7 @@ describe('R2 image publication', () => {
   let memory: ReturnType<typeof memoryStore>;
   let timestamp: number;
   let input: Buffer;
-  let verify: jest.Mock;
+  let verify: Mock;
   let uploader: ReturnType<typeof createR2Uploader>;
   const ledgerKey = 'blog/control/upload-budget.json';
   const reclaimDelay = 72 * 60 * 60_000;
@@ -51,7 +52,7 @@ describe('R2 image publication', () => {
   beforeEach(() => {
     memory = memoryStore();
     timestamp = Date.UTC(2026, 8, 9);
-    verify = jest.fn().mockResolvedValue(undefined);
+    verify = vi.fn().mockResolvedValue(undefined);
     uploader = createR2Uploader(memory.store, { now: () => timestamp, verifyPublic: verify });
   });
 
@@ -334,7 +335,7 @@ describe('R2 image publication', () => {
   });
 
   it('bounds retries on persistent conditional-write contention', async () => {
-    memory.store.put = jest.fn().mockResolvedValue(false);
+    memory.store.put = vi.fn().mockResolvedValue(false);
     await expect(uploader.issue(1)).rejects.toMatchObject({ code: 'upload_busy' });
     expect(memory.store.put).toHaveBeenCalledTimes(5);
   });

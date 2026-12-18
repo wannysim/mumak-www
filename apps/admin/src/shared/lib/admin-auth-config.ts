@@ -1,37 +1,21 @@
-type AdminAuthConfig = {
-  expectedOrigin: string;
-  tokenHash: Buffer;
-  sessionSecret: Buffer;
-};
+import { parseSessionConfig, type SessionConfig } from '@mumak/session/session';
+
+type AdminAuthConfig = SessionConfig;
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-function required(env: Environment, name: string) {
-  const value = env[name];
-  if (!value) throw new Error(`Missing ${name}`);
-  return value;
-}
-
+/** 설정이 없거나 안전하지 않으면 `Missing <VAR>` / `Invalid <VAR>`로 throw한다. 호출부는 503으로 닫는다. */
 function readAdminAuthConfig(env: Environment = process.env): AdminAuthConfig {
-  const expectedOrigin = required(env, 'MEDIA_ADMIN_ORIGIN');
-  const originUrl = new URL(expectedOrigin);
-  const isLocalHttp =
-    originUrl.protocol === 'http:' && (originUrl.hostname === 'localhost' || originUrl.hostname.endsWith('.localhost'));
-  if (originUrl.origin !== expectedOrigin || (originUrl.protocol !== 'https:' && !isLocalHttp)) {
-    throw new Error('Invalid MEDIA_ADMIN_ORIGIN');
-  }
-
-  const tokenHashHex = required(env, 'MEDIA_ADMIN_TOKEN_SHA256');
-  if (!/^[0-9a-f]{64}$/.test(tokenHashHex)) throw new Error('Invalid MEDIA_ADMIN_TOKEN_SHA256');
-
-  const sessionSecretHex = required(env, 'MEDIA_ADMIN_SESSION_SECRET');
-  if (!/^[0-9a-f]{64}$/.test(sessionSecretHex)) throw new Error('Invalid MEDIA_ADMIN_SESSION_SECRET');
-
-  return {
-    expectedOrigin,
-    tokenHash: Buffer.from(tokenHashHex, 'hex'),
-    sessionSecret: Buffer.from(sessionSecretHex, 'hex'),
-  };
+  const result = parseSessionConfig(env, {
+    originVar: 'MEDIA_ADMIN_ORIGIN',
+    tokenHashVar: 'MEDIA_ADMIN_TOKEN_SHA256',
+    secretVar: 'MEDIA_ADMIN_SESSION_SECRET',
+    cookieName: 'mumak-admin-session',
+    // 운영 token 길이 규약이 정해진 적이 없어 기존처럼 길이 하한을 두지 않는다.
+    minTokenLength: 1,
+  });
+  if (!result.ok) throw new Error(`${result.reason === 'missing' ? 'Missing' : 'Invalid'} ${result.variable}`);
+  return result.config;
 }
 
 export { readAdminAuthConfig };

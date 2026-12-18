@@ -1,0 +1,69 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      // blog는 output: standalone이라 프리렌더 출력(.next/server)이 .next/standalone 안에
+      // 한 벌 더 복제된다. 캐시에 같은 산출물이 두 벌 올라가 remote 업로드를 413으로 키운다(#384).
+      // E2E는 .next/standalone/apps/blog/server.js만 실행하고(scripts/start-e2e.mjs), top-level
+      // .next/server는 `next start`용이라 이 앱의 CI/배포 어디서도 쓰지 않는다. 따라서 캐시
+      // outputs에서 top-level `.next/server`만 제외해 산출물을 절반 가까이 줄인다(117.8→65.3MB gz).
+      // standalone 복제본은 그대로 캐시되므로 cache-hit 시에도 E2E가 동작한다(로컬 재현 검증함).
+      // outputs는 루트를 대체하므로 `!.next/dev/**`(로컬 dev 캐시)와 next-env.d.ts도 다시 적는다.
+      "outputs": [".next/**", "!.next/cache/**", "!.next/server/**", "!.next/dev/**", "next-env.d.ts"],
+      "env": ["$TURBO_EXTENDS$", "ANALYZE"],
+      "passThroughEnv": ["$TURBO_EXTENDS$", "SPOTIFY_*"]
+    },
+    "test": {
+      "passThroughEnv": ["SPOTIFY_*"]
+    },
+    "test:coverage": {
+      "passThroughEnv": ["SPOTIFY_*"]
+    },
+    // 단위 테스트는 빌드 산출물이 필요 없어 build를 기다리지 않는다(CI에서 build와 병렬).
+    // 빌드 산출물(.next/prerender-manifest.json)을 검증하는 테스트만 test:static으로 떼어 build 뒤에 돈다.
+    "test:ci": {
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["SPOTIFY_*"]
+    },
+    "test:static": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "vitest.config.*"],
+      "outputs": [],
+      "env": ["GITHUB_ACTIONS"]
+    },
+    "test:e2e": {
+      "passThroughEnv": ["$TURBO_EXTENDS$", "SPOTIFY_*"]
+    },
+    // Storybook 실습 스토리의 Playwright 검증(포커스·대비·axe). CI(CI=1)에서는 정적 빌드를 서빙한다.
+    "test:storybook": {
+      // 스토리는 @mumak/ui 소스를 직접 쓴다. ^build(공유 패키지엔 build 스크립트가 없어 no-op)를 걸어
+      // 공유 패키지 소스가 해시에 들어가게 한다. 그래야 공유 컴포넌트만 바뀐 경우 캐시된 통과를 재사용하지 않는다.
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": [],
+      "env": ["CI"],
+      // Playwright 컨테이너 이미지의 브라우저 경로(PLAYWRIGHT_BROWSERS_PATH)를 strict env 모드에서 넘긴다.
+      "passThroughEnv": ["PLAYWRIGHT_*"]
+    },
+    // Storybook 스토리를 Playwright Chromium에서 직접 실행한다.
+    "test:storybook:vitest": {
+      "dependsOn": ["^build"],
+      "outputs": [],
+      "env": ["GITHUB_ACTIONS"],
+      "passThroughEnv": ["PLAYWRIGHT_*"]
+    },
+    "validate:content": {
+      "inputs": ["content/**/*.mdx", "scripts/validate-content.mjs", "scripts/content-image-contract.js"],
+      "outputs": []
+    },
+    "validate:garden": {
+      "inputs": ["content/**/garden/**/*.mdx", "scripts/validate-garden.ts", "src/shared/lib/wikilink/**/*.ts"],
+      "outputs": []
+    },
+    "validate:design": {
+      "inputs": ["src/**/*.ts", "src/**/*.tsx", "scripts/validate-design-system.mjs"],
+      "outputs": []
+    }
+  }
+}
