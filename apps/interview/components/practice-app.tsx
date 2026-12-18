@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { BlankRecall } from '@/components/blank-recall';
 import { CodePractice } from '@/components/code-practice';
 import { ExerciseLibrary } from '@/components/exercise-library';
 import { InterviewStop } from '@/components/interview-stop';
@@ -23,11 +24,11 @@ import { Today } from '@/components/today';
 import { Brand } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
 import type { LibraryFilter } from '@/lib/exercise-filters';
-import { understoodIds } from '@/lib/progress';
+import { reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { hasUnsavedProgress, saveProgress, useProgress } from '@/lib/progress-store';
 
 type View =
-  | { tab: 'today'; finished?: boolean; stop?: string }
+  | { tab: 'today'; finished?: boolean; stop?: string; recall?: boolean }
   | { tab: 'stories' | 'records' }
   | { tab: 'library'; filter?: LibraryFilter; exercise?: { kind: 'question' | 'code'; id: string } };
 
@@ -38,6 +39,14 @@ const tabs = [
   { id: 'records', title: '기록', icon: ChartNoAxesColumnIncreasing },
 ] as const;
 
+/** Bookmarked, missed or due-for-review questions first, then anything not yet understood. */
+function nextQuestionId(progress: Progress) {
+  const solved = understoodIds(progress);
+  const review = reviewQueue(progress, Date.now());
+  return (
+    questions.find(q => review.includes(q.id))?.id ?? questions.find(q => !solved.has(q.id))?.id ?? questions[0]!.id
+  );
+}
 export function PracticeApp() {
   const snapshot = useProgress();
   const { progress, ready, error, blocked, status } = snapshot;
@@ -58,12 +67,7 @@ export function PracticeApp() {
     saveProgress(p => (p.session ? { ...p, session: { ...p.session, questionId: id } } : p));
   }
   function start() {
-    const solved = understoodIds(progress);
-    const id =
-      progress.session?.questionId ??
-      questions.find(q => progress.review.includes(q.id))?.id ??
-      questions.find(q => !solved.has(q.id))?.id ??
-      questions[0]!.id;
+    const id = progress.session?.questionId ?? nextQuestionId(progress);
     if (!progress.session)
       saveProgress(p => ({
         ...p,
@@ -210,8 +214,11 @@ export function PracticeApp() {
                 progress={progress}
                 back={() => setView({ tab: 'today' })}
               />
+            ) : view.tab === 'today' && view.recall ? (
+              <BlankRecall progress={progress} back={() => setView({ tab: 'today' })} />
             ) : view.tab === 'today' ? (
               <Today
+                openRecall={() => setView({ tab: 'today', recall: true })}
                 openStop={stop => setView({ tab: 'today', stop })}
                 progress={progress}
                 minutes={minutes}

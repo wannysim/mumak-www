@@ -4,7 +4,14 @@ import { codeProblems, questions, stories, storySections, type CodeProblem, type
 import { filterExercises, filters, type LibraryFilter } from '@/lib/exercise-filters';
 import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
 import { categories, difficulties } from '@/lib/problems/types';
-import { recordAttempt, remainingSeconds, understoodIds, type Progress, type Session } from '@/lib/progress';
+import {
+  recordAttempt,
+  remainingSeconds,
+  reviewQueue,
+  understoodIds,
+  type Progress,
+  type Session,
+} from '@/lib/progress';
 import { runTerminalCode } from '@/lib/terminal-code';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import {
@@ -180,7 +187,10 @@ async function library(workspace: Workspace, initialFilter: LibraryFilter) {
     const { review, drafts } = progress;
     const reviewIds = new Set(review);
     const understood = understoodIds(progress);
-    const { visibleQuestions, visibleCode } = filterExercises({ filter, search, category, difficulty }, review);
+    const { visibleQuestions, visibleCode } = filterExercises(
+      { filter, search, category, difficulty },
+      reviewQueue(progress, Date.now())
+    );
     const choice = await choose(`문제 목록 / ${filter}${search ? ` / ${search}` : ''}`, [
       { value: 'search', label: '검색어 입력' },
       { value: 'filter', label: '분류 바꾸기' },
@@ -359,7 +369,7 @@ async function timer(workspace: Workspace) {
   const questionId = action === 'resume' ? session?.questionId : undefined;
   const progress = workspace.current();
   const understood = understoodIds(progress);
-  const reviewIds = new Set(progress.review);
+  const reviewIds = new Set(reviewQueue(progress, now));
   const quiz =
     (questionId ? questionsById.get(questionId) : undefined) ??
     questions.find(question => reviewIds.has(question.id)) ??
