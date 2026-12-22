@@ -6,6 +6,7 @@ import { Button } from '@mumak/ui/components/button';
 import { ExplanationNotes } from '@/components/explanation-notes';
 import { PrincipleGuide } from '@/components/principle-guide';
 import { ReviewToggle } from '@/components/review-toggle';
+import { TraceLab } from '@/components/trace-lab';
 import { UnsureButton } from '@/components/unsure-button';
 import { runCode, type RunResult } from '@/lib/code-runner';
 import type { CodeProblem } from '@/lib/curriculum';
@@ -134,6 +135,7 @@ export function CodePractice({
         JavaScript 함수만 실행해요. 네트워크 접근 없이, 최대 2초 동안 테스트합니다. 테스트 통과와 별개로
         복잡도·설명·요구사항 확장까지 점검하세요.
       </p>
+      <TraceLab key={problem.id} problem={problem} draft={code} />
       <section aria-live="polite" className="mt-7">
         <h2 className="mb-3 text-sm font-bold">실행 결과</h2>
         {!result ? (

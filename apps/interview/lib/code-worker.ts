@@ -1,5 +1,7 @@
+import { traceWorker } from '@/lib/trace-worker';
 // Shared browser worker source; only authored reference solutions are evaluated in Node tests.
 export const workerSource = `
+${traceWorker}
 function equal(left, right) {
   if (Object.is(left, right)) return true;
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(left) !== Array.isArray(right)) return false;
@@ -60,9 +62,16 @@ async function runStructuredTest(solve, args, mode) {
 
 self.onmessage = async ({ data }) => {
   const results = [];
+  const trace = data.hook ? traceRecorder() : null;
   try {
+    if(trace && !data.tests.length) {
+      const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+      const run = new AsyncFunction(data.hook, '"use strict";\\n' + data.code + '\\n;');
+      await run(trace.record);
+      await trace.settle();
+    }
     for (const test of data.tests) {
-      const solve = new Function('"use strict";\\n' + data.code + '\\n;return solve;')();
+      const solve = trace ? new Function(data.hook, '"use strict";\\n' + data.code + '\\n;return solve;')(trace.record) : new Function('"use strict";\\n' + data.code + '\\n;return solve;')();
       const args = structuredClone(test.args);
       const before = JSON.stringify(args);
       let active = 0, maxActive = 0;
@@ -79,12 +88,15 @@ self.onmessage = async ({ data }) => {
         output = await solve(tasks, args[1]);
       } else if (test.mode) { output = await runStructuredTest(solve, args, test.mode); }
       else { output = await solve(...args); }
+      if(trace) {await trace.settle();trace.record(0,'실행 결과',[],output);break;}
       const matches = equal(output, test.expected);
       const unchanged = JSON.stringify(args) === before;
       const limited = !test.queue || (maxActive <= args[1] && active === 0 && calls.every(n => n === 1) && completed.every(n => n === 1));
       results.push({ label: test.label, passed: matches && unchanged && limited,
         detail: !unchanged ? '입력 데이터가 변경됐어요.' : !limited ? '각 작업을 정확히 한 번 완료하고 동시 실행 수 제한을 지켜 주세요.' : matches ? '예상 결과와 일치해요.' : '예상: ' + JSON.stringify(test.expected) + ' / 결과: ' + String(JSON.stringify(output)).slice(0, 300) });
     }
-    self.postMessage({ results });
-  } catch(error) { self.postMessage({ results, error: String(error.message || error).slice(0, 500) }); }
+    self.postMessage(trace ? { results, steps:trace.finish() } : { results });
+  } catch(error) { const message=String(error?.message ?? error).slice(0,500);
+  if(trace)trace.record(0,'실행 오류',[],message);
+  self.postMessage({results,error:message,steps:trace?.finish()}); }
 };`;

@@ -2,18 +2,22 @@ import { matchesShortcut, paint, text, wrap, type AppOptions, type Frame } from 
 
 import { principles } from '@/lib/principles';
 import { drawTerminalHints, type TerminalHint } from '@/lib/terminal-hints';
+import { createTerminalLab } from '@/lib/terminal-lab';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 export function createPrincipleGuide(exerciseId: string, close: (interrupted: boolean) => void) {
   let lesson = principles.get(exerciseId)!;
+  let lab: ReturnType<typeof createTerminalLab> | undefined;
   let revealed = false;
   let offset = 0;
   let limit = 0;
 
   function view(frame: Frame) {
+    if (lab) return lab.view(frame);
     paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
     const hints: TerminalHint[] = [
       ['Enter', revealed ? '이유 접기' : '이유 확인'],
+      ['L', '직접 실험'],
       ['↑/↓', '스크롤'],
     ];
     if (lesson.previous) hints.push(['←', '이전 원리']);
@@ -38,8 +42,14 @@ export function createPrincipleGuide(exerciseId: string, close: (interrupted: bo
     offset = Math.min(offset, limit);
     rows.slice(offset, offset + page).forEach(({ part, style }, index) => text(frame, 2, index + 1, part, style));
   }
-  const keys: NonNullable<AppOptions['keys']> = key => {
-    if (matchesShortcut(key, 'ctrl+c')) close(true);
+  const keys: NonNullable<AppOptions['keys']> = (key, frame) => {
+    if (lab) return lab.keys(key, frame);
+    if (matchesShortcut(key, 'l'))
+      lab = createTerminalLab(lesson.id, interrupted => {
+        lab = undefined;
+        if (interrupted) close(true);
+      });
+    else if (matchesShortcut(key, 'ctrl+c')) close(true);
     else if (key.name === 'escape') close(false);
     else if (key.name === 'enter') {
       revealed = !revealed;
@@ -58,5 +68,5 @@ export function createPrincipleGuide(exerciseId: string, close: (interrupted: bo
     } else return false;
     return true;
   };
-  return { view, keys, theme: terminalTheme };
+  return { view, keys, theme: terminalTheme, mouse: true };
 }

@@ -16,6 +16,7 @@ import type { Question } from '@/lib/curriculum';
 import { answerLimit, type AnswerCard } from '@/lib/interview-stops';
 import { remainingSeconds, type Session } from '@/lib/progress';
 import { drawTerminalHints, type HintPlace, type TerminalHint } from '@/lib/terminal-hints';
+import { createTerminalLab } from '@/lib/terminal-lab';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
 import { terminalPalette as palette, terminalTheme } from '@/lib/terminal-theme';
@@ -33,6 +34,7 @@ const hintKeys: Record<string, Partial<Key>> = {
   Enter: { name: 'enter' },
   Esc: { name: 'escape' },
   Tab: { name: 'tab' },
+  L: { name: 'char', text: 'l', base: 'l' },
   P: { name: 'char', text: 'p', base: 'p' },
   R: { name: 'char', text: 'r', base: 'r' },
   '?': { name: 'char', text: '?', base: '?' },
@@ -265,7 +267,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     const hints: TerminalHint[] = options.openMenu ? [['Ctrl+G', '메뉴']] : [];
     if (result) {
       if (error && !expired) hints.push(['R', '재시도']);
-      if (mode === 'quiz') hints.push(['P', '원리 그림']);
+      if (mode === 'quiz') hints.push(['L', '직접 실험'], ['P', '원리 그림']);
       if (saved) hints.push(['Enter', '다음 문제']);
     } else {
       hints.push(['↑/↓', '이동'], [`1–${quiz.choices.length}`, '선택'], ['Enter', '채점'], ['?', '복습']);
@@ -444,8 +446,8 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
       if (pending) return true;
       if (result) {
-        if (mode === 'quiz' && matchesShortcut(key, 'p')) {
-          guide = createPrincipleGuide(quiz.id, interrupted => {
+        if (mode === 'quiz' && (matchesShortcut(key, 'p') || matchesShortcut(key, 'l'))) {
+          guide = (matchesShortcut(key, 'l') ? createTerminalLab : createPrincipleGuide)(quiz.id, interrupted => {
             guide = undefined;
             if (interrupted) close(true);
           });
