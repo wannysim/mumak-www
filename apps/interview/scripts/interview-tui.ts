@@ -4,11 +4,11 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { matchesShortcut, runApp, text, truncate, type AppOptions } from 'tui';
 
-import { codeProblems, questions, type Question } from '@/lib/curriculum';
+import { questions, type Question } from '@/lib/curriculum';
 import { nextStop, stopCount, stopTopics } from '@/lib/interview-stops';
 import { markForReview, recordAttempt, recordCard, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { drawTerminalHints } from '@/lib/terminal-hints';
-import { createTerminalLab } from '@/lib/terminal-lab';
+import { createLabBrowser } from '@/lib/terminal-lab-browser';
 import { createPracticeScreen } from '@/lib/terminal-practice';
 import {
   createTerminalClient,
@@ -17,7 +17,6 @@ import {
   terminalOrigin,
 } from '@/lib/terminal-progress';
 import { runTerminalWorkspace, sameSession, type PracticeDestination } from '@/lib/terminal-workspace';
-import { createTerminalPicker } from '@/lib/terminal-workspace-ui';
 
 function ask<T>(create: (finish: (result: T) => void) => AppOptions) {
   return new Promise<T>(resolve => {
@@ -105,13 +104,7 @@ export async function main(args: string[]) {
   }
   if (args.length === 1 && args[0] === '--lab') {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('터미널에서 실행해 주세요.');
-    const items = [...questions, ...codeProblems].map(({ id, title }) => ({ value: id, label: title }));
-    while (true) {
-      const id = await ask<string | null>(finish =>
-        createTerminalPicker('직접 실험 · 기록 저장 없음', items, finish, '종료')
-      );
-      if (!id || (await ask<boolean>(finish => createTerminalLab(id, finish)))) return;
-    }
+    return ask<void>(finish => createLabBrowser(finish));
   }
   if (args.length > 1 || (args.length === 1 && !['--menu', '--answer', '--logout'].includes(args[0]!)))
     throw new Error(help);

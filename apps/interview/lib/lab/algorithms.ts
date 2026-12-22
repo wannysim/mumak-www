@@ -79,7 +79,9 @@ export const algorithms: Record<string, Lab> = {
         emit(
           before + ' · mid ' + mid,
           '값 ' + v + ' → left ' + left + ' · right ' + right,
-          v < target ? '중앙까지 모두 작아 건너뛰어요.' : '같은 값이 더 왼쪽에 있을 수 있어 경계를 좁혀요.'
+          v < target ? '중앙까지 모두 작아 건너뛰어요.' : '같은 값이 더 왼쪽에 있을 수 있어 경계를 좁혀요.',
+          undefined,
+          { kind: 'range', values, left, right: right - 1 }
         );
       }
       return left;

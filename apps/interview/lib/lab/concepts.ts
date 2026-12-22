@@ -1,11 +1,18 @@
 import { check, integer, pair, type Lab } from './scenario';
 import { snapshot } from './snapshot';
 
+export function eventLabel(token: string) {
+  return (
+    (token.length === 1 ? '동기 출력' : token.startsWith('p') ? 'Promise.then' : 'setTimeout') + '  ' + token.at(-1)
+  );
+}
+
 export const concepts: Record<string, Lab> = {
   'state-snapshot': snapshot,
   'event-loop': {
     label: '동기 A · Promise pC · 타이머 tB (한 글자씩 공백 구분)',
     samples: ['A tB pC D', 'A tB tC D', 'A pB pC tD E'],
+    sampleLabels: ['타이머와 Promise', '타이머 두 개', 'Promise 두 개와 타이머'],
     prompt: '콘솔에 어떤 순서로 출력될까요?',
     run(input, emit) {
       const micro: string[] = [],
@@ -14,13 +21,24 @@ export const concepts: Record<string, Lab> = {
       function show(stack: string) {
         return '스택 ' + stack + ' · 마이크로 [' + micro + '] · 태스크 [' + tasks + '] · 콘솔 ' + output.join(' ');
       }
+      function record(action: string, stack: string, why: string) {
+        emit(action, show(stack), why, undefined, {
+          kind: 'lanes',
+          lanes: [
+            ['콜 스택', stack === '[]' ? [] : [stack]],
+            ['마이크로태스크', [...micro]],
+            ['타이머', [...tasks]],
+            ['콘솔', [...output]],
+          ],
+        });
+      }
       for (const token of input.split(' ')) {
         check(/^[pt]?[A-Z]$/.test(token));
         if (token.length === 1) output.push(token);
         else (token[0] === 'p' ? micro : tasks).push(token[1]!);
-        emit(
-          token,
-          show('script'),
+        record(
+          eventLabel(token),
+          'script',
           token.length === 1
             ? '동기 코드는 바로 출력해요.'
             : token[0] === 'p'
@@ -28,14 +46,14 @@ export const concepts: Record<string, Lab> = {
               : '지연 0인 타이머도 현재 스크립트가 끝나야 실행할 수 있어요.'
         );
       }
-      emit('스크립트 종료', show('[]'), '스택이 비면 마이크로태스크를 먼저 비워요.');
+      record('스크립트 종료', '[]', '스택이 비면 마이크로태스크를 먼저 비워요.');
       while (micro.length || tasks.length) {
         const promise = !!micro.length;
         const next = (promise ? micro : tasks).shift()!;
         output.push(next);
-        emit(
+        record(
           '콜백 ' + next,
-          show(next),
+          next,
           promise ? '마이크로태스크를 등록 순서로 처리해요.' : '대기 중인 마이크로태스크가 없어 다음 타이머를 처리해요.'
         );
       }

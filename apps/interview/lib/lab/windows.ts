@@ -26,7 +26,9 @@ function numeric(fixed: boolean): Lab {
               sum +
               ' · 최적 ' +
               (best ?? '—'),
-            why
+            why,
+            undefined,
+            { kind: 'range', values, left, right }
           );
         }
         sum += v;
@@ -86,7 +88,9 @@ function letters(mode: 'unique' | 'distinct' | 'cover'): Lab {
               ' (' +
               best.length +
               ')',
-            why
+            why,
+            undefined,
+            { kind: 'range', values: [...text], left, right }
           );
         }
         counts.set(c, (counts.get(c) ?? 0) + 1);

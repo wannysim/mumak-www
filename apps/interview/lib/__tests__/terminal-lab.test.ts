@@ -1,0 +1,163 @@
+import { createTestApp } from 'tui';
+import { it, expect, vi } from 'vitest';
+
+import { createTerminalLab } from '../terminal-lab';
+import { createLabBrowser } from '../terminal-lab-browser';
+
+function open(id: string, columns = 96, rows = 24) {
+  return createTestApp({ ...createTerminalLab(id, vi.fn()), columns, rows });
+}
+
+it('filters the lab browser and restores the query and selection after opening a lab', () => {
+  const close = vi.fn();
+  const app = createTestApp({ ...createLabBrowser(close), columns: 96, rows: 24 });
+  app.type('react');
+  expect(app.find('4 / 46')).not.toBeNull();
+  expect(app.find('한 번 클릭한 뒤')).not.toBeNull();
+  app.press('down');
+  expect(app.find('마지막으로 보이는 검색 결과는?')).not.toBeNull();
+  app.press('enter');
+  expect(app.find('실험 시작')).not.toBeNull();
+  app.press('escape');
+  expect(app.find('▸ 검색 결과가')).not.toBeNull();
+  expect(app.find('react')).not.toBeNull();
+  app.type('zzz');
+  expect(app.find('검색 결과가 없어요')).not.toBeNull();
+  app.press('enter');
+  expect(app.find('0 / 46')).not.toBeNull();
+  app.press('escape');
+  app.type('state-snapshot');
+  const item = app.find('세 번 눌렀는데')!;
+  app.click(item.x, item.y);
+  expect(app.find('핸들러 코드')).not.toBeNull();
+  expect(close).not.toHaveBeenCalled();
+});
+
+it('keeps the active call and its queue entry aligned as the terminal changes size', () => {
+  const app = open('state-snapshot', 80, 24);
+  for (let i = 0; i < 9; i++) app.press('enter');
+  for (const [columns, rows] of [
+    [80, 24],
+    [96, 18],
+    [120, 30],
+  ] as const) {
+    app.resize(columns, rows);
+    const row = app.find('▸ 3  교체  3 → 3')!.y;
+    expect(app.screen()[row]).toMatch(/▸.*setCount\(count \+ 3\).*│/);
+    expect(app.find('핸들러 0 · 화면 0 · 큐 계산 3')).not.toBeNull();
+  }
+  app.press('left');
+  expect(app.find('교체  3 → 3')).toBeNull();
+  expect(app.find('▸ 2  누적  prev + 1 → 2')).not.toBeNull();
+});
+
+it('edits one React value at a time, keeps invalid edits local and runs a selected preset', () => {
+  const app = open('state-snapshot');
+  app.press('tab');
+  app.press('down');
+  app.press('enter');
+  app.press('backspace');
+  app.press('enter');
+  expect(app.find('정수 하나')).not.toBeNull();
+  app.press('5');
+  app.press('enter');
+  expect(app.find('useState(5)')).not.toBeNull();
+  app.press('tab');
+  app.press('down');
+  app.press('down');
+  app.press('enter');
+  app.press('backspace');
+  app.press('3');
+  app.press('enter');
+  app.press('p');
+  expect(app.find('setCount(prev => prev + 3);')).not.toBeNull();
+  expect(app.find('useState(5)')).not.toBeNull();
+  app.press('b');
+  app.press('escape');
+  expect(app.find('useState(5)')).not.toBeNull();
+  app.press('b');
+  const option = app.find('5 → prev + 1 두 번')!;
+  app.click(option.x, option.y);
+  for (let i = 0; i < 10; i++) app.press('enter');
+  expect(app.find('화면 0 → 7')).not.toBeNull();
+});
+
+it('updates the lanes and range markers in both directions', () => {
+  const app = open('event-loop');
+  for (let i = 0; i < 3; i++) app.press('enter');
+  expect(app.find('▸ 마이크로태스크 C')).not.toBeNull();
+  for (let i = 0; i < 3; i++) app.press('enter');
+  expect(app.find('A → D → C')).not.toBeNull();
+  app.press('left');
+  expect(app.find('A → D → C')).toBeNull();
+  expect(app.find('마이크로태스크 C')).not.toBeNull();
+  const window = open('window-fixed');
+  window.press('enter');
+  window.press('enter');
+  expect(window.find('[ 4] [-2]')).not.toBeNull();
+  window.press('enter');
+  expect(window.find('[ 4]')).toBeNull();
+  expect(window.find('[-2]')).not.toBeNull();
+});
+
+it('jumps to a previous closure action without losing later steps', () => {
+  const app = open('closures');
+  for (let i = 0; i < 3; i++) app.press('enter');
+  expect(app.find('read → value = 2')).not.toBeNull();
+  const step = app.find('2  read')!;
+  app.click(step.x, step.y);
+  expect(app.find('2/4')).not.toBeNull();
+  expect(app.find('read → value = 2')).toBeNull();
+  app.press('enter');
+  expect(app.find('read → value = 2')).not.toBeNull();
+});
+
+it('keeps the review in view when opening the answer and cancelling a note at 32×16', () => {
+  const app = open('state-snapshot', 32, 16);
+  for (let i = 0; i < 12; i++) app.press('enter');
+  app.press('pagedown');
+  app.press('pagedown');
+  const button = app.find('답변 예시 확인')!;
+  app.click(button.x, button.y);
+  expect(app.find('5 → 6 → 7')).not.toBeNull();
+  app.press('m');
+  app.press('escape');
+  expect(app.find('5 → 6 → 7')).not.toBeNull();
+  app.press('a');
+  expect(app.find('답변 예시 확인')).not.toBeNull();
+  expect(app.find('5 → 6 → 7')).toBeNull();
+});
+
+it('aligns calls after wrapped calculations and avoids starting a render outside the input range', () => {
+  const app = open('state-snapshot', 76, 24);
+  app.press('i');
+  app.press('ctrl+a');
+  app.press('ctrl+k');
+  app.type('5000 20 p20 p20 p20 p20');
+  app.press('enter');
+  for (let i = 0; i < 9; i++) app.press('enter');
+  expect(app.screen()[app.find('▸  5')!.y]).toContain('▸ 3  누적');
+  app.press('i');
+  app.press('ctrl+a');
+  app.press('ctrl+k');
+  app.type('999999 1 p1');
+  app.press('enter');
+  for (let i = 0; i < 6; i++) app.press('enter');
+  app.press('n');
+  expect(app.find('화면 999999 → 1000000')).not.toBeNull();
+  expect(app.find('count 입력 범위')).not.toBeNull();
+});
+
+it('compares example inputs directly before running and highlights the active range only', () => {
+  const app = open('window-fixed');
+  const other = app.find('2  4,-2,3,1 3')!;
+  app.click(other.x, other.y);
+  expect(app.find('▸ 2  4,-2,3,1 3')).not.toBeNull();
+  app.press('1');
+  expect(app.find('▸ 1  4,-2,3,1 2')).not.toBeNull();
+  app.press('enter');
+  const cell = app.find('[ 4]')!;
+  expect(app.cell(cell.x, cell.y).bg).not.toBe(app.cell(cell.x + 6, cell.y).bg);
+  app.press('enter');
+  expect(app.cell(cell.x, cell.y).bg).toBe(app.cell(cell.x + 6, cell.y).bg);
+});

@@ -128,8 +128,17 @@ it('edits the same handler from a narrow terminal and scrolls help', () => {
   app.press('enter');
   app.press('enter');
   expect(screen()).toContain('setCount(5)');
+  expect(screen()).toContain('예약 1');
   app.press('down');
-  expect(screen()).not.toContain('교체와 누적');
+  expect(screen()).not.toContain('예약 1');
+  expect(screen()).toContain('교체와 누적');
+  app.press('?');
+  expect(screen()).toContain('단계 이동');
+  app.press('pagedown');
+  expect(screen()).toContain('답변 예시');
+  app.press('escape');
+  expect(screen()).toContain('예약 1');
+  expect(close).not.toHaveBeenCalled();
   app.press('r');
   expect(screen()).toContain('0/12');
   app.press('escape');

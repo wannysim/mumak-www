@@ -1,10 +1,10 @@
 import { principles } from '@/lib/principles';
 
 import { algorithms } from './algorithms';
-import { concepts } from './concepts';
+import { concepts, eventLabel } from './concepts';
 import { practice } from './practice';
 import { check, type Lab, type Step } from './scenario';
-import { handler } from './snapshot';
+import { countLimit, handler } from './snapshot';
 import { structures } from './structures';
 import { windows } from './windows';
 
@@ -35,7 +35,9 @@ export function start(id: string, raw = labs.get(id)!.samples[0]!): Session {
   const base = { id, input, position: 0, prediction: '' };
   try {
     check(input.length > 0 && input.length <= 80, '조건은 1~80자로 입력하세요.');
-    const answer = labs.get(id)!.run(input, (action, state, why, line) => steps.push({ action, state, why, line }));
+    const answer = labs
+      .get(id)!
+      .run(input, (action, state, why, line, diagram) => steps.push({ action, state, why, line, diagram }));
     check(steps.length, '동작을 하나 이상 입력하세요.');
     return { ...base, steps, answer: String(answer) };
   } catch (error) {
@@ -74,7 +76,7 @@ export function present(session: Session) {
     }
     if (code.length) change('d', '마지막 호출 삭제', [count, amount, ...calls.slice(0, -1)].join(' '));
     change('x', '호출 모두 지우기', count + ' ' + amount);
-    if (done)
+    if (done && Math.abs(Number(answer)) <= countLimit)
       controls.unshift({
         key: 'n',
         label: '새 렌더에서 다시 클릭',
@@ -107,6 +109,12 @@ export function present(session: Session) {
     nextLesson: lesson.next ? principles.get(lesson.next) : undefined,
     label: lab.label,
     prompt: lab.prompt,
+    question: react ? lab.prompt.slice(0, lab.prompt.indexOf('?') + 1) : lab.prompt,
+    events: id === 'event-loop' && !error ? input.split(' ').map(eventLabel) : undefined,
+    examples: lab.samples.map((value, i) => ({
+      value,
+      label: lab.sampleLabels?.[i] ?? value,
+    })),
     step,
     done,
     feedback,

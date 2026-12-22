@@ -1,8 +1,15 @@
-export type Step = { action: string; state: string; why: string; line?: number };
-export type Emit = (action: string, state: string, why: string, line?: number) => void;
+// Capture the operands when the simulation runs. Renderers never need to infer them from Korean text.
+type Diagram =
+  | { kind: 'queue'; entries: string[]; active?: number }
+  | { kind: 'range'; values: readonly (string | number)[]; left: number; right: number }
+  | { kind: 'lanes'; lanes: [label: string, values: string[]][] };
+
+export type Step = { action: string; state: string; why: string; line?: number; diagram?: Diagram };
+type Emit = (action: string, state: string, why: string, line?: number, diagram?: Diagram) => void;
 export type Lab = {
   label: string;
   samples: string[];
+  sampleLabels?: string[];
   prompt: string;
   run: (input: string, emit: Emit) => string | number;
 };
