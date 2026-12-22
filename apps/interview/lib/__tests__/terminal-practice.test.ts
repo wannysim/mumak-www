@@ -200,3 +200,20 @@ describe('terminal practice screen', () => {
     );
   });
 });
+
+it('opens both the guide and lab from quiz feedback with a Korean layout', async () => {
+  const { app, options } = setup();
+  app.press('1');
+  app.press('enter');
+  await vi.waitFor(() => expect(app.find('P 원리 그림')).not.toBeNull());
+  app.input('ㅔ');
+  expect(app.find('L 직접 실험')).not.toBeNull();
+  expect(app.find('Enter 이유 확인')).not.toBeNull();
+  app.input('ㅣ');
+  expect(app.find('Enter 실험 시작')).not.toBeNull();
+  app.press('escape');
+  app.press('escape');
+  app.input('ㅣ');
+  expect(app.find('Enter 실험 시작')).not.toBeNull();
+  expect(options.saveQuiz).toHaveBeenCalledOnce();
+});

@@ -3,6 +3,7 @@ import { Input, paint, text, wrap, matchesShortcut, type AppOptions, type Frame 
 import { move, present, start, type Replay } from '@/lib/lab/model';
 import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
 import { drawLab } from '@/lib/terminal-lab-view';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalTheme } from '@/lib/terminal-theme';
 import { createTerminalDocument, createTerminalPicker, safeTerminalText } from '@/lib/terminal-workspace-ui';
 
@@ -73,11 +74,12 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
           .forEach((line, i) => text(frame, 2, y + 2 + i, line, frame.theme.destructive));
       },
       keys(key) {
+        const shortcut = shortcutKey(key);
         const hit = actions.read(key);
         if (key.mouse?.action === 'move') return true;
-        if (matchesShortcut(key, 'ctrl+c')) close(true);
+        if (matchesShortcut(shortcut, 'ctrl+c')) close(true);
         else if (key.name === 'escape' || hit === 'Esc') editor = undefined;
-        else if (matchesShortcut(key, 'ctrl+s') || hit === 'Enter') save();
+        else if (matchesShortcut(shortcut, 'ctrl+s') || hit === 'Enter') save();
         else return false;
         return true;
       },
@@ -220,12 +222,13 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
   }
   const keys: NonNullable<AppOptions['keys']> = (key, frame) => {
     if (editor) return editor.keys!(key, frame);
+    const shortcut = shortcutKey(key);
     const pointer = key.mouse;
     const click = targets.read(key)?.toLowerCase();
     if (pointer?.action === 'move') return true;
     const name =
       (click === 'pgup' ? 'pageup' : click === 'pgdn' ? 'pagedown' : click) ??
-      (key.name === 'char' ? key.text.toLowerCase() : key.name);
+      (key.name === 'char' ? shortcut.text.toLowerCase() : key.name);
     const up = name === '↑' || name === 'up';
     const down = name === '↓' || name === 'down';
     if (!help && !replay && (up || down)) {
@@ -237,7 +240,8 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
         return act(String(index + 1));
       }
     }
-    if (matchesShortcut(key, 'ctrl+c')) close(true);
+    if (matchesShortcut(shortcut, 'ctrl+c')) close(true);
+    else if (key.name === 'char' && (key.ctrl || key.alt)) return false;
     else if (name === 'escape' || name === 'esc') {
       if (help) {
         help = false;

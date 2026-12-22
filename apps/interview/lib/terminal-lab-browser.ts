@@ -6,6 +6,7 @@ import { principles } from '@/lib/principles';
 import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
 import { eventLines } from '@/lib/terminal-lab-view';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette as colors, terminalTheme } from '@/lib/terminal-theme';
 
 const exercises = [...questions, ...codeProblems].map(item => {
@@ -149,7 +150,7 @@ export function createLabBrowser(close: () => void): AppOptions {
       const mouse = key.mouse;
       const hit = pointer.read(key);
       const click = mouse?.action === 'press' && mouse.button === 'left';
-      if (matchesShortcut(key, 'ctrl+c')) close();
+      if (matchesShortcut(shortcutKey(key), 'ctrl+c')) close();
       else if (key.name === 'escape' || hit === 'Esc') {
         if (query) search('');
         else close();

@@ -3,6 +3,7 @@ import { matchesShortcut, paint, text, wrap, type AppOptions, type Frame } from 
 import { principles } from '@/lib/principles';
 import { drawTerminalHints, createTerminalPointer, type TerminalHint } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 export function createPrincipleGuide(exerciseId: string, close: (interrupted: boolean) => void) {
@@ -45,17 +46,18 @@ export function createPrincipleGuide(exerciseId: string, close: (interrupted: bo
   }
   const keys: NonNullable<AppOptions['keys']> = (key, frame) => {
     if (lab) return lab.keys(key, frame);
+    const shortcut = shortcutKey(key);
     const hit = pointer.read(key);
     if (key.mouse?.action === 'move') return true;
     const name = hit
       ? { Esc: 'escape', Enter: 'enter', '←': 'left', '→': 'right', '↑': 'up', '↓': 'down' }[hit]
       : key.name;
-    if (hit === 'L' || matchesShortcut(key, 'l'))
+    if (hit === 'L' || matchesShortcut(shortcut, 'l'))
       lab = createTerminalLab(lesson.id, interrupted => {
         lab = undefined;
         if (interrupted) close(true);
       });
-    else if (matchesShortcut(key, 'ctrl+c')) close(true);
+    else if (matchesShortcut(shortcut, 'ctrl+c')) close(true);
     else if (name === 'escape') close(false);
     else if (name === 'enter') {
       revealed = !revealed;

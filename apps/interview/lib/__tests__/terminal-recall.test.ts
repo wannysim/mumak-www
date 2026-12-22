@@ -187,3 +187,14 @@ it('does not toggle or save a recall on pointer movement', () => {
   expect(app.cell(submit.x, submit.y).inverse).toBe(true);
   expect(save).not.toHaveBeenCalled();
 });
+
+it('accepts Korean equivalents of H, N and R during recall', () => {
+  const { app, screen, save } = setup();
+  app.input('ㅗ');
+  expect(screen()).toContain(first!.steps[0]!.label);
+  app.input('ㅜ');
+  expect(screen()).toContain('1 ✗ 놓침');
+  app.input('ㄱ');
+  expect(screen()).toContain(first!.answer.slice(0, 8));
+  expect(save).not.toHaveBeenCalled();
+});

@@ -16,6 +16,7 @@ import {
   TerminalSessionExpired,
   terminalOrigin,
 } from '@/lib/terminal-progress';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { runTerminalWorkspace, sameSession, type PracticeDestination } from '@/lib/terminal-workspace';
 
 function ask<T>(create: (finish: (result: T) => void) => AppOptions) {
@@ -46,7 +47,7 @@ function promptKey() {
       );
     },
     keys(key) {
-      if (matchesShortcut(key, 'ctrl+c') || key.name === 'escape') finish(null);
+      if (matchesShortcut(shortcutKey(key), 'ctrl+c') || key.name === 'escape') finish(null);
       else if (key.name === 'enter' && key.alone && value.trim()) finish(value.trim());
       else if (key.name === 'backspace') value = value.slice(0, -1);
       else if (key.name === 'paste' || (key.name === 'char' && !key.ctrl && !key.alt))

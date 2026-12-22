@@ -19,6 +19,7 @@ import { drawTerminalHints, createTerminalPointer, type TerminalHint } from '@/l
 import { createTerminalLab } from '@/lib/terminal-lab';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette as palette, terminalTheme } from '@/lib/terminal-theme';
 
 const ink = { fg: palette.text, bg: palette.background } satisfies StyleInput;
@@ -427,11 +428,12 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         const stands = hint && hintKeys[hint];
         return stands ? screen.keys!({ ...key, mouse: undefined, alone: true, ...stands }, frame) : false;
       }
-      if (matchesShortcut(key, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
+      const shortcut = shortcutKey(key);
+      if (matchesShortcut(shortcut, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
         options.openMenu(receipt);
         return true;
       }
-      if (matchesShortcut(key, 'ctrl+c')) {
+      if (matchesShortcut(shortcut, 'ctrl+c')) {
         close(true);
         return true;
       }
@@ -449,8 +451,8 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
       if (pending) return true;
       if (result) {
-        if (mode === 'quiz' && (matchesShortcut(key, 'p') || matchesShortcut(key, 'l'))) {
-          guide = (matchesShortcut(key, 'l') ? createTerminalLab : createPrincipleGuide)(quiz.id, interrupted => {
+        if (mode === 'quiz' && (matchesShortcut(shortcut, 'p') || matchesShortcut(shortcut, 'l'))) {
+          guide = (matchesShortcut(shortcut, 'l') ? createTerminalLab : createPrincipleGuide)(quiz.id, interrupted => {
             guide = undefined;
             if (interrupted) close(true);
           });
@@ -458,7 +460,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
           error &&
           !expired &&
           key.name === 'char' &&
-          key.text.toLowerCase() === 'r' &&
+          shortcut.text.toLowerCase() === 'r' &&
           key.alone &&
           !key.ctrl &&
           !key.alt

@@ -14,6 +14,7 @@ import { principles } from '@/lib/principles';
 import type { Progress } from '@/lib/progress';
 import { currentLesson, gradeRecall, nextVisit, retryMissed, startRecall, whenLabel } from '@/lib/recall';
 import { drawTerminalHints, createTerminalPointer, hoverStyle, type TerminalHint } from '@/lib/terminal-hints';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 type RecallOptions = {
@@ -233,8 +234,9 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
   }
 
   const keys: NonNullable<AppOptions['keys']> = key => {
+    const shortcut = shortcutKey(key);
     const hit = pointer.read(key);
-    if (matchesShortcut(key, 'ctrl+c')) {
+    if (matchesShortcut(shortcut, 'ctrl+c')) {
       options.close(true);
       return true;
     }
@@ -257,7 +259,7 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
     if (key.name === 'enter') return key.alone && act('enter');
     if (key.name === 'up' || key.name === 'down') return act(key.name);
     if (key.name !== 'char' || key.ctrl || key.alt) return false;
-    const letter = key.text.toLowerCase();
+    const letter = shortcut.text.toLowerCase();
     return act({ h: 'cue', n: 'unknown', r: currentLesson(session) ? 'reason' : 'retry' }[letter] ?? letter);
   };
 

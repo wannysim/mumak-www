@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { Input, Listbox, matchesShortcut, paint, text, Textarea, truncate, wrap, type AppOptions } from 'tui';
 
 import { createTerminalPointer, drawTerminalHints } from '@/lib/terminal-hints';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 type Item = { value: string; label: string };
@@ -58,8 +59,9 @@ export function createTerminalPicker(message: string, items: Item[], finish: Fin
       );
     },
     keys(key) {
+      const shortcut = shortcutKey(key);
       const hit = pointer.read(key);
-      if (matchesShortcut(key, 'ctrl+c')) finish(null, true);
+      if (matchesShortcut(shortcut, 'ctrl+c')) finish(null, true);
       else if (key.name === 'escape' || hit === 'Esc') finish(null);
       else if (hit === 'Enter' && highlighted) finish(highlighted);
       else if (hit === '↑' || hit === '↓') {
@@ -136,13 +138,14 @@ export function createTerminalDocument(
       }
     },
     keys(key, frame) {
+      const shortcut = shortcutKey(key);
       const hit = pointer.read(key);
       if (key.mouse?.action === 'move') return true;
       const name = hit ? { Esc: 'escape', PgUp: 'pageup', PgDn: 'pagedown', '↑': 'up', '↓': 'down' }[hit] : key.name;
-      if (matchesShortcut(key, 'ctrl+c')) finish(null, true);
+      if (matchesShortcut(shortcut, 'ctrl+c')) finish(null, true);
       else if (name === 'escape' || (!field && name === 'enter')) finish(null);
       else if (frame.rect.rows < 14 || frame.rect.columns < 28) return false;
-      else if (field && (hit === 'Ctrl+S' || matchesShortcut(key, 'ctrl+s'))) finish(draft);
+      else if (field && (hit === 'Ctrl+S' || matchesShortcut(shortcut, 'ctrl+s'))) finish(draft);
       else if (name === 'pageup' || name === 'pagedown') {
         offset = Math.max(0, Math.min(limit, offset + (name === 'pageup' ? -page : page)));
       } else if (!field && (name === 'up' || name === 'down')) {
@@ -190,9 +193,10 @@ export function createTerminalSearch(previous: string, finish: Finish): AppOptio
       );
     },
     keys(key) {
+      const shortcut = shortcutKey(key);
       const hit = pointer.read(key);
       if (key.mouse?.action === 'move') return true;
-      if (matchesShortcut(key, 'ctrl+c')) finish(null, true);
+      if (matchesShortcut(shortcut, 'ctrl+c')) finish(null, true);
       else if (key.name === 'escape' || hit === 'Esc') finish(null);
       else if (hit === 'Enter') finish(draft.trim());
       else return false;
