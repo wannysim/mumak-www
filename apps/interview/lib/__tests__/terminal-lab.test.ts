@@ -244,3 +244,65 @@ it('rebuilds targets after scrolling or resizing and keeps menu hover separate f
   app.click(enter.x, enter.y);
   expect(app.find('초기 상태를 정해요.')).not.toBeNull();
 });
+
+it.each([32, 96])('changes examples with the arrow keys and runs the selected code at %i columns', columns => {
+  const app = open('event-loop', columns, columns === 32 ? 16 : 24);
+  expect(app.find('▸ 1  타이머와 Promise')).not.toBeNull();
+  expect(app.find("console.log('A'); // 동기 출력")).not.toBeNull();
+  app.press('down');
+  expect(app.find('▸ 2  타이머 두 개')).not.toBeNull();
+  expect(app.find('0/7')).not.toBeNull();
+  app.press('down');
+  expect(app.find('▸ 3  Promise 두 개와 타이머')).not.toBeNull();
+  expect(app.find('0/9')).not.toBeNull();
+  const up = app.find('↑/↓ 예제')!;
+  app.click(up.x, up.y);
+  expect(app.find('▸ 2  타이머 두 개')).not.toBeNull();
+  if (columns === 32) {
+    const pageDown = app.find('PgDn 스크롤')!;
+    app.click(pageDown.x, pageDown.y);
+    expect(app.find('예제 비교')).toBeNull();
+    app.press('pageup');
+    expect(app.find('▸ 2  타이머 두 개')).not.toBeNull();
+  } else {
+    expect(app.find("setTimeout(() => console.log('C'), 0);")).not.toBeNull();
+    expect(app.find('Promise.resolve()')).toBeNull();
+  }
+  app.press('enter');
+  app.press('up');
+  expect(app.find('1/7')).not.toBeNull();
+  for (let i = 0; i < 6; i++) app.press('enter');
+  expect(app.find('A → D → B → C')).not.toBeNull();
+});
+
+it('highlights the original Promise and timer calls again as their callbacks run', () => {
+  const app = open('event-loop');
+  for (let i = 0; i < 6; i++) app.press('enter');
+  expect(app.find("console.log('C'); // Promise 콜백 실행")).not.toBeNull();
+  expect(app.find('▸ 3  Promise.resolve()')).not.toBeNull();
+  app.press('enter');
+  expect(app.find("console.log('B'); // 타이머 콜백 실행")).not.toBeNull();
+  expect(app.find('▸ 2  setTimeout')).not.toBeNull();
+  app.press('left');
+  expect(app.find('▸ 3  Promise.resolve()')).not.toBeNull();
+});
+
+it('follows a clicked example and keeps the keyboard selection when scrolling help', () => {
+  const app = open('window-fixed');
+  const second = app.find('2  4,-2,3,1 3')!;
+  app.click(second.x, second.y);
+  app.press('up');
+  expect(app.find('▸ 1  4,-2,3,1 2')).not.toBeNull();
+  app.press('?');
+  app.press('down');
+  app.press('escape');
+  expect(app.find('▸ 1  4,-2,3,1 2')).not.toBeNull();
+});
+
+it('keeps the event preview on complete statements when space is limited', () => {
+  const app = createTestApp({ ...createLabBrowser(vi.fn()), columns: 76, rows: 17 });
+  expect(app.find('Enter로 전체 코드 보기')).not.toBeNull();
+  expect(app.find('Promise.resolve()')).toBeNull();
+  app.press('enter');
+  expect(app.find('Promise.resolve()')).not.toBeNull();
+});

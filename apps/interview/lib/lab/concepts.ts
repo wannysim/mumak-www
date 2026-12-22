@@ -1,10 +1,15 @@
 import { check, integer, pair, type Lab } from './scenario';
 import { snapshot } from './snapshot';
 
-export function eventLabel(token: string) {
-  return (
-    (token.length === 1 ? '동기 출력' : token.startsWith('p') ? 'Promise.then' : 'setTimeout') + '  ' + token.at(-1)
-  );
+function logCall(value: string) {
+  return `console.log('${value}')`;
+}
+
+export function eventStatement(token: string) {
+  const log = logCall(token.at(-1)!);
+  if (token.startsWith('t')) return `setTimeout(() => ${log}, 0); // 타이머 등록`;
+  if (token.startsWith('p')) return `Promise.resolve().then(() => ${log}); // 마이크로태스크 등록`;
+  return `${log}; // 동기 출력`;
 }
 
 export const concepts: Record<string, Lab> = {
@@ -15,46 +20,51 @@ export const concepts: Record<string, Lab> = {
     sampleLabels: ['타이머와 Promise', '타이머 두 개', 'Promise 두 개와 타이머'],
     prompt: '콘솔에 어떤 순서로 출력될까요?',
     run(input, emit) {
-      const micro: string[] = [],
-        tasks: string[] = [],
+      const micro: { value: string; line: number }[] = [],
+        tasks: typeof micro = [],
         output: string[] = [];
-      function show(stack: string) {
-        return '스택 ' + stack + ' · 마이크로 [' + micro + '] · 태스크 [' + tasks + '] · 콘솔 ' + output.join(' ');
-      }
-      function record(action: string, stack: string, why: string) {
-        emit(action, show(stack), why, undefined, {
+      function record(action: string, stack: string, why: string, line?: number) {
+        const pending = micro.map(item => item.value);
+        const timers = tasks.map(item => item.value);
+        const state =
+          '스택 ' + stack + ' · 마이크로 [' + pending + '] · 태스크 [' + timers + '] · 콘솔 ' + output.join(' ');
+        emit(action, state, why, line, {
           kind: 'lanes',
           lanes: [
             ['콜 스택', stack === '[]' ? [] : [stack]],
-            ['마이크로태스크', [...micro]],
-            ['타이머', [...tasks]],
+            ['마이크로태스크', pending],
+            ['타이머', timers],
             ['콘솔', [...output]],
           ],
         });
       }
-      for (const token of input.split(' ')) {
+      for (const [index, token] of input.split(' ').entries()) {
         check(/^[pt]?[A-Z]$/.test(token));
         if (token.length === 1) output.push(token);
-        else (token[0] === 'p' ? micro : tasks).push(token[1]!);
+        else (token[0] === 'p' ? micro : tasks).push({ value: token[1]!, line: index + 1 });
         record(
-          eventLabel(token),
+          eventStatement(token),
           'script',
           token.length === 1
             ? '동기 코드는 바로 출력해요.'
             : token[0] === 'p'
               ? '이행된 Promise의 콜백은 마이크로태스크로 등록돼요.'
-              : '지연 0인 타이머도 현재 스크립트가 끝나야 실행할 수 있어요.'
+              : '지연 0인 타이머도 현재 스크립트가 끝나야 실행할 수 있어요.',
+          index + 1
         );
       }
       record('스크립트 종료', '[]', '스택이 비면 마이크로태스크를 먼저 비워요.');
       while (micro.length || tasks.length) {
         const promise = !!micro.length;
-        const next = (promise ? micro : tasks).shift()!;
-        output.push(next);
+        const { value, line } = (promise ? micro : tasks).shift()!;
+        output.push(value);
         record(
-          '콜백 ' + next,
-          next,
-          promise ? '마이크로태스크를 등록 순서로 처리해요.' : '대기 중인 마이크로태스크가 없어 다음 타이머를 처리해요.'
+          logCall(value) + (promise ? '; // Promise 콜백 실행' : '; // 타이머 콜백 실행'),
+          value,
+          promise
+            ? '마이크로태스크를 등록 순서로 처리해요.'
+            : '대기 중인 마이크로태스크가 없어 다음 타이머를 처리해요.',
+          line
         );
       }
       return output.join(' ');

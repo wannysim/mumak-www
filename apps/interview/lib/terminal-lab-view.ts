@@ -24,6 +24,20 @@ function column(width: number) {
   return { rows, add, width };
 }
 
+// Keep the comment marker with its explanation and indent long callbacks under the call.
+export function eventLines(statement: string, width: number, prefix = '') {
+  const comment = statement.indexOf(' // ');
+  if (comment < 0 || widthOf(prefix + statement) <= width) return [prefix + statement];
+  const code = statement.slice(0, comment);
+  const indent = ' '.repeat(widthOf(prefix));
+  const arrow = code.indexOf('=> ') + 2;
+  const lines =
+    arrow > 1 && widthOf(prefix + code) > width
+      ? [prefix + code.slice(0, arrow), indent + '  ' + code.slice(arrow + 1)]
+      : [prefix + code];
+  return [...lines, indent + statement.slice(comment + 1)];
+}
+
 export function drawLab(
   frame: Frame,
   pointer: TerminalPointer,
@@ -39,6 +53,7 @@ export function drawLab(
   const compact = columns < 60 || rows < 20;
   const wide = columns >= 76;
   const model = present(session);
+  const comparing = !help && !replay && model.canCompare;
   const { position, steps } = replay ?? session;
   const step = steps[position - 1],
     previous = steps[position - 2];
@@ -50,16 +65,15 @@ export function drawLab(
         ['↑/↓', '스크롤'],
         ['Esc', '돌아가기'],
       ]
-    : [
-        ['Enter', session.error && !replay ? '조건 수정' : done ? '다시' : replay ? '다음' : model.next],
-        ['←', '이전'],
-      ];
+    : [['Enter', session.error && !replay ? '조건 수정' : done ? '다시' : replay ? '다음' : model.next]];
   if (!help) {
+    if (step) hints.push(['←', '이전']);
     if (!replay) {
       if (!compact) hints.push(!step ? ['G', '예측'] : done ? ['M', '답변'] : ['V', '다른 조건']);
       hints.push(['Tab', '조작']);
     }
-    hints.push(['↑/↓', compact ? '이동' : '스크롤']);
+    hints.push(['↑/↓', comparing ? '예제' : compact ? '이동' : '스크롤']);
+    if (comparing) hints.push(['PgUp/PgDn', '스크롤']);
     hints.push(['?', '도움말'], ['Esc', '뒤로']);
   }
   const footer = drawTerminalHints(frame, hints, 1, pointer);
@@ -89,7 +103,8 @@ export function drawLab(
       body.rows.push(left.rows[i] ?? { value: '', tone: 'muted' });
     }
   }
-  const left = column(wide ? Math.max(model.react ? 45 : 0, Math.floor((width - 3) / 2)) : width);
+  const preferred = model.react ? 45 : model.events ? Math.min(53, width - 31) : 0;
+  const left = column(wide ? Math.max(preferred, Math.floor((width - 3) / 2)) : width);
   const right = column(wide ? width - left.width - 3 : width);
   function code(col: typeof body) {
     col.add(compact ? '클릭 한 번에 실행할 호출' : '핸들러 코드', 'muted');
@@ -116,10 +131,13 @@ export function drawLab(
     return start;
   }
   function events(col: typeof body, active?: number) {
-    col.add('등록 순서', 'muted');
+    col.add('실행 코드', 'muted');
     model.events?.forEach((event, i) => {
-      const on = i === active;
-      col.add((on ? '▸ ' : '  ') + (i + 1) + '  ' + event, on ? 'review' : 'text', undefined, on);
+      const on = i + 1 === active;
+      const prefix = col.width < 36 ? '' : (on ? '▸ ' : '  ') + (i + 1) + '  ';
+      for (const line of eventLines(event, col.width, prefix)) {
+        col.add(line, line.trimStart().startsWith('//') ? 'muted' : on ? 'review' : 'text', undefined, on);
+      }
     });
   }
   function controls(col: typeof body) {
@@ -131,7 +149,8 @@ export function drawLab(
   if (help) {
     add('단계 이동', 'route');
     add('Enter / →   다음 단계     ←   이전 단계');
-    add('↑ ↓   한 줄 스크롤     PgUp / PgDn   한 화면 이동');
+    if (!replay && model.canCompare) add('시작 화면에서 ↑ ↓로 예제를 바꾸고 Enter로 실행해요.');
+    add('실행 중 ↑ ↓   한 줄 스크롤     PgUp / PgDn   한 화면 이동');
     if (!replay) {
       add('');
       add('조작 메뉴', 'route');
@@ -153,6 +172,15 @@ export function drawLab(
     add(model.question, 'review');
     add(session.prediction ? '내 예측   ' + session.prediction + '   ·   G 수정' : 'G  결과 예측 (선택)', 'route', 'g');
     if (!compact) add('');
+    if (comparing) {
+      add('예제 비교  ·  ↑/↓ 또는 번호', 'muted');
+      model.examples.forEach(({ value, label }, i) => {
+        const on = session.input === value;
+        const key = String(i + 1);
+        add((on ? '▸ ' : '  ') + key + '  ' + label, on ? 'route' : 'text', key, on);
+      });
+      if (!compact) add('');
+    }
     if (model.react) {
       const countButton = { key: 'count', label: '[count ' + model.react.count + ']' };
       const deltaButton = { key: 'delta', label: '[증가량 +' + model.react.amount + ']' };
@@ -171,22 +199,14 @@ export function drawLab(
     }
     controls(right);
     pair(left, right);
-    if (!model.react && !session.error) {
-      if (!compact) add('');
-      add('예제 비교  ·  번호로 선택', 'muted');
-      model.examples.forEach(({ value, label }, i) => {
-        const on = session.input === value;
-        const key = String(i + 1);
-        add((on ? '▸ ' : '  ') + key + '  ' + label, on ? 'route' : 'text', key, on);
-      });
-    }
     if (model.react) {
       if (!compact) add('');
       add(model.prompt.slice(model.question.length).trim(), 'muted');
     }
   } else {
-    add(step.action, 'review', undefined, true);
     const visual = step.diagram;
+    const action = visual?.kind === 'lanes' ? eventLines(step.action, width).join('\n') : step.action;
+    add(action, 'review', undefined, true);
     if (visual?.kind === 'queue') {
       add(step.state.split('\n')[0]!, 'route');
       if (!compact) add('');
@@ -218,7 +238,7 @@ export function drawLab(
       const prior = previous?.diagram;
       const lanes = wide ? right : body;
       if (wide) {
-        events(left, position - 1);
+        events(left, step.line);
         lanes.add('실행 상태', 'muted');
       }
       visual.lanes.forEach(([label, values], i) => {

@@ -201,3 +201,16 @@ it('restores the original lab when returning from a related concept', () => {
   app.press('o');
   expect(app.screen().join('\n')).toContain('핸들러 실행');
 });
+
+it('maps repeated event labels to distinct source lines, including deferred callbacks', () => {
+  const session = start('event-loop', 'tA pA A pA');
+  expect(present(session).code?.split('\n')).toEqual([
+    "setTimeout(() => console.log('A'), 0); // 타이머 등록",
+    "Promise.resolve().then(() => console.log('A')); // 마이크로태스크 등록",
+    "console.log('A'); // 동기 출력",
+    "Promise.resolve().then(() => console.log('A')); // 마이크로태스크 등록",
+  ]);
+  expect(session.steps.map(step => step.line)).toEqual([1, 2, 3, 4, undefined, 2, 4, 1]);
+  expect(session.steps[1]?.state).toContain('마이크로 [A] · 태스크 [A]');
+  expect(session.answer).toBe('A A A A');
+});

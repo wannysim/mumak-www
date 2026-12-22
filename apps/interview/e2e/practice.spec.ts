@@ -283,10 +283,11 @@ test('uncertain prediction can be reread without grading a second attempt', asyn
   await page.getByRole('button', { name: '5분 연습 출발' }).click();
   await page.getByRole('button', { name: '잘 모르겠어' }).click();
   await expect(page.getByRole('status')).toContainText('다시 보기에 담았어요');
-  const snippet = page.locator('pre').filter({ hasText: "console.log('A')" });
+  const reread = page.getByText('코드 다시 보기', { exact: true });
+  const snippet = page.locator('details').filter({ has: reread }).locator('pre');
+  await expect(snippet).toContainText("console.log('A')");
   await expect(snippet).toBeHidden();
   await expect(page.getByRole('status')).toBeFocused();
-  const reread = page.getByText('코드 다시 보기', { exact: true });
   await reread.press('Enter');
   await expect(snippet).toBeVisible();
   await reread.press('Space');
@@ -424,4 +425,26 @@ test('replays drafts and isolated scripts, discards stale frames and cancels on 
   await expect(page.locator('iframe')).toHaveCount(1);
   await page.getByRole('button', { name: '문제 목록', exact: true }).click();
   await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('shows annotated event-loop code and returns to the callback line at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await page.getByRole('button', { name: '아니야', exact: true }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const promise = lab.getByText("Promise.resolve().then(() => console.log('C')); // 마이크로태스크 등록", {
+    exact: true,
+  });
+  await expect(lab.getByText("console.log('A'); // 동기 출력", { exact: true })).toBeVisible();
+  await expect(promise).toBeVisible();
+  const inactive = await promise.evaluate(line => getComputedStyle(line).backgroundColor);
+  for (let i = 0; i < 6; i++) await lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  await expect(lab.getByText("console.log('C'); // Promise 콜백 실행", { exact: true })).toBeVisible();
+  await expect(promise).not.toHaveCSS('background-color', inactive);
+  await lab.getByRole('button', { name: '다음 단계' }).click();
+  await expect(promise).toHaveCSS('background-color', inactive);
+  await expect(lab.getByText('결과 A D C B', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

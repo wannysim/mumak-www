@@ -123,7 +123,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
       const model = present(session);
       const selected = model.examples[Number(name) - 1];
       if (!selected || model.react) return false;
-      session = start(session.id, selected.value);
+      if (selected.value !== session.input) session = start(session.id, selected.value);
       offset = 0;
       return true;
     }
@@ -223,7 +223,20 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
     const pointer = key.mouse;
     const click = targets.read(key)?.toLowerCase();
     if (pointer?.action === 'move') return true;
-    const name = click ?? (key.name === 'char' ? key.text.toLowerCase() : key.name);
+    const name =
+      (click === 'pgup' ? 'pageup' : click === 'pgdn' ? 'pagedown' : click) ??
+      (key.name === 'char' ? key.text.toLowerCase() : key.name);
+    const up = name === '↑' || name === 'up';
+    const down = name === '↓' || name === 'down';
+    if (!help && !replay && (up || down)) {
+      const model = present(session);
+      if (model.canCompare) {
+        const current = model.examples.findIndex(example => example.value === session.input);
+        const last = model.examples.length - 1;
+        const index = current < 0 ? (up ? last : 0) : Math.max(0, Math.min(last, current + (up ? -1 : 1)));
+        return act(String(index + 1));
+      }
+    }
     if (matchesShortcut(key, 'ctrl+c')) close(true);
     else if (name === 'escape' || name === 'esc') {
       if (help) {
@@ -234,23 +247,15 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
       help = !help;
       offset = 0;
     } else if (
-      name === '↑' ||
-      name === '↓' ||
-      name === 'up' ||
-      name === 'down' ||
+      up ||
+      down ||
       name === 'pageup' ||
       name === 'pagedown' ||
       pointer?.action === 'scroll-up' ||
       pointer?.action === 'scroll-down'
     ) {
       const delta =
-        name === 'pageup'
-          ? -page
-          : name === 'pagedown'
-            ? page
-            : name === '↑' || name === 'up' || pointer?.action === 'scroll-up'
-              ? -1
-              : 1;
+        name === 'pageup' ? -page : name === 'pagedown' ? page : up || pointer?.action === 'scroll-up' ? -1 : 1;
       offset = Math.max(0, Math.min(limit, offset + delta));
     } else if (!help || click) {
       help = false;

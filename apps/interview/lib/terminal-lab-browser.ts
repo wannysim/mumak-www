@@ -5,6 +5,7 @@ import { present, start } from '@/lib/lab/model';
 import { principles } from '@/lib/principles';
 import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
+import { eventLines } from '@/lib/terminal-lab-view';
 import { terminalPalette as colors, terminalTheme } from '@/lib/terminal-theme';
 
 const exercises = [...questions, ...codeProblems].map(item => {
@@ -129,7 +130,15 @@ export function createLabBrowser(close: () => void): AppOptions {
       if (model.react) {
         for (const call of model.react.code) line(call);
       } else if (model.events) {
-        for (const event of model.events) line(event);
+        const events = model.events.map(event => eventLines(event, w));
+        for (const [index, parts] of events.entries()) {
+          const more = index < events.length - 1;
+          if (y + parts.length + (more ? 1 : 0) > footer) {
+            line('… Enter로 전체 코드 보기', colors.route);
+            break;
+          }
+          for (const part of parts) line(part, part.startsWith('//') ? colors.muted : colors.text);
+        }
       } else {
         line(model.label, colors.muted);
         for (const example of model.examples.slice(0, 3)) line('› ' + example.label);

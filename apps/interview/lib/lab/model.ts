@@ -1,7 +1,7 @@
 import { principles } from '@/lib/principles';
 
 import { algorithms } from './algorithms';
-import { concepts, eventLabel } from './concepts';
+import { concepts, eventStatement } from './concepts';
 import { practice } from './practice';
 import { check, type Lab, type Step } from './scenario';
 import { countLimit, handler } from './snapshot';
@@ -83,7 +83,8 @@ export function present(session: Session) {
         apply: () => ({ ...start(id, input.replace(/^-?\d+/, answer)), initial: session.initial ?? count }),
       });
   }
-  if (id === 'event-loop' && !error && input.length < 77) {
+  const events = id === 'event-loop' && !error ? input.split(' ').map(eventStatement) : undefined;
+  if (events && input.length < 77) {
     const next = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(c => !input.includes(c));
     if (next) {
       change('s', '동기 ' + next + ' 추가', input + ' ' + next);
@@ -110,7 +111,8 @@ export function present(session: Session) {
     label: lab.label,
     prompt: lab.prompt,
     question: react ? lab.prompt.slice(0, lab.prompt.indexOf('?') + 1) : lab.prompt,
-    events: id === 'event-loop' && !error ? input.split(' ').map(eventLabel) : undefined,
+    events,
+    canCompare: !position && !react && !error,
     examples: lab.samples.map((value, i) => ({
       value,
       label: lab.sampleLabels?.[i] ?? value,
@@ -135,6 +137,6 @@ export function present(session: Session) {
           '  console.log(count);',
           '};',
         ].join('\n')
-      : undefined,
+      : events?.join('\n'),
   };
 }
