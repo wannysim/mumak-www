@@ -3,6 +3,7 @@ import { runApp, type AppOptions } from 'tui';
 import { codeProblems, questions, stories, storySections, type CodeProblem, type Question } from '@/lib/curriculum';
 import { filterExercises, filters } from '@/lib/exercise-filters';
 import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
+import { labSummary, labEntries } from '@/lib/lab/history';
 import { categories, difficulties } from '@/lib/problems/types';
 import {
   recordAttempt,
@@ -16,6 +17,7 @@ import {
 import { recallPlan } from '@/lib/recall';
 import { runTerminalCode } from '@/lib/terminal-code';
 import { createTerminalLab } from '@/lib/terminal-lab';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { createRecallScreen } from '@/lib/terminal-recall';
 import {
@@ -29,6 +31,7 @@ import { freeCode, timeline, traceHelp } from '@/lib/trace';
 export type PracticeDestination = 'menu' | 'back' | 'exit';
 type PracticeStart = { quiz?: Question; topicId?: string; answer?: boolean };
 type Workspace = {
+  history?: LabHistory;
   current: () => Progress;
   refresh: () => Promise<void>;
   save: (change: (progress: Progress) => Progress, saved: (progress: Progress) => boolean) => Promise<void>;
@@ -159,7 +162,9 @@ async function traceExercise(problem: CodeProblem, draft: string) {
     if (!outcome) continue;
     const replay = timeline(code, outcome);
     if (replay.steps.length)
-      await runScreen(finish => createTerminalLab(problem.id, interrupted => finish(null, interrupted), replay));
+      await runScreen(finish =>
+        createTerminalLab(problem.id, interrupted => finish(null, interrupted), undefined, replay)
+      );
     else await screen('실행 기록', outcome.error ?? '기록할 실행 단계가 없어요.');
   }
 }
@@ -209,9 +214,13 @@ async function codeExercise(workspace: Workspace, problem: CodeProblem) {
     } else if (action === 'trace') {
       await traceExercise(problem, progress.drafts[problem.id] ?? problem.starter);
     } else if (action === 'lab') {
-      await runScreen(finish => createTerminalLab(problem.id, interrupted => finish(null, interrupted)));
+      await runScreen(finish =>
+        createTerminalLab(problem.id, interrupted => finish(null, interrupted), workspace.history)
+      );
     } else if (action === 'principle') {
-      await runScreen(finish => createPrincipleGuide(problem.id, interrupted => finish(null, interrupted)));
+      await runScreen(finish =>
+        createPrincipleGuide(problem.id, interrupted => finish(null, interrupted), workspace.history)
+      );
     } else if (action === 'review') {
       await setReviewBookmark(workspace, problem.id, !reviewing);
     } else {
@@ -350,7 +359,9 @@ async function storyNotes(workspace: Workspace) {
   }
 }
 
-async function records(progress: Progress) {
+async function records(progress: Progress, history?: LabHistory) {
+  const labs = history?.labs ?? progress.labs;
+  const entries = labEntries(labs);
   const cards = (progress.cards ?? []).toReversed();
   const attempts = progress.attempts.toReversed();
   const titleOf = (id: string) =>
@@ -358,6 +369,9 @@ async function records(progress: Progress) {
   while (true) {
     const action = await choose(`기록 / 이번 주 ${stopCount(progress, Date.now())}/3`, [
       { value: 'attempts', label: `최근 풀이 (${attempts.length}개)` },
+      ...(entries.length
+        ? [{ value: 'labs', label: '직접 실험 / ' + labSummary(labs, questions.length + codeProblems.length).text }]
+        : []),
       { value: 'weeks', label: `완주한 주 (${completedWeeks(progress).length}개)` },
       ...cards.map((card, index) => ({ value: String(index), label: `답변 카드 / ${titleOf(card.topic)}` })),
     ]);
@@ -371,6 +385,13 @@ async function records(progress: Progress) {
               `${new Date(attempt.at).toLocaleDateString('ko-KR')}   ${attempt.correct ? '이해함' : '한 번 더'}   ${titleOf(attempt.id)}`
           )
           .join('\n') || '아직 풀이 기록이 없어요.'
+      );
+    } else if (action === 'labs') {
+      await screen(
+        '직접 실험 기록',
+        entries
+          .map(({ id, detail, text }) => [questionsById.get(id)?.title ?? titleOf(id), detail, text].join('\n'))
+          .join('\n\n')
       );
     } else if (action === 'weeks') {
       await screen('완주한 주', completedWeeks(progress).join('\n') || '아직 완주한 주가 없어요.');
@@ -513,7 +534,7 @@ async function workspaceLoop(workspace: Workspace) {
           return;
       } else if (action === 'recall') await blankRecall(workspace);
       else if (action === 'stories') await storyNotes(workspace);
-      else if (action === 'records') await records(workspace.current());
+      else if (action === 'records') await records(workspace.current(), workspace.history);
       else if ((await timer(workspace)) === 'exit') return;
     } catch (error) {
       if (error instanceof WorkspaceInterrupted) return;

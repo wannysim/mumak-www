@@ -9,6 +9,7 @@ import { nextStop, stopCount, stopTopics } from '@/lib/interview-stops';
 import { markForReview, recordAttempt, recordCard, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { drawTerminalHints } from '@/lib/terminal-hints';
 import { createLabBrowser } from '@/lib/terminal-lab-browser';
+import { createLabHistory } from '@/lib/terminal-lab-history';
 import { createPracticeScreen } from '@/lib/terminal-practice';
 import {
   createTerminalClient,
@@ -103,16 +104,14 @@ export async function main(args: string[]) {
     console.log(help);
     return;
   }
-  if (args.length === 1 && args[0] === '--lab') {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('터미널에서 실행해 주세요.');
-    return ask<void>(finish => createLabBrowser(finish));
-  }
-  if (args.length > 1 || (args.length === 1 && !['--menu', '--answer', '--logout'].includes(args[0]!)))
+  if (args.length > 1 || (args.length === 1 && !['--menu', '--answer', '--logout', '--lab'].includes(args[0]!)))
     throw new Error(help);
   const origin = terminalOrigin(process.env.INTERVIEW_TUI_ORIGIN);
   const { file } = sessionPath(origin);
+  const labsFile = file + '.labs.sqlite';
   if (args[0] === '--logout') {
     await rm(file, { force: true });
+    createLabHistory(labsFile).logout();
     console.log('이 터미널의 로그인 정보를 지웠어요.');
     return;
   }
@@ -120,6 +119,18 @@ export async function main(args: string[]) {
   const cookie = await readCookie(file, origin);
   const lifetime = new AbortController();
   const client = createTerminalClient(origin, cookie, lifetime.signal);
+  if (args[0] === '--lab') {
+    const history = createLabHistory(labsFile, cookie ? client : undefined);
+    const app = runApp(createLabBrowser(() => app.stop(), history));
+    try {
+      history.start(() => app.redraw());
+      await app.done();
+    } finally {
+      await history.close();
+      lifetime.abort();
+    }
+    return;
+  }
   let base = cookie ? await client.read() : null;
   if (!base) {
     await rm(file, { force: true });
@@ -131,6 +142,8 @@ export async function main(args: string[]) {
     if (!base) throw new Error('로그인한 세션을 확인할 수 없어요.');
   }
 
+  const history = createLabHistory(labsFile, client);
+  history.start();
   let current = base;
   const seen = new Set<string>();
   async function save(change: (progress: Progress) => Progress, saved: (progress: Progress) => boolean) {
@@ -164,6 +177,7 @@ export async function main(args: string[]) {
     let destination: PracticeDestination = 'exit';
     const app = runApp(
       createPracticeScreen({
+        history,
         nextPractice: () => {
           const quiz = requestedQuiz ?? chooseQuestion(current.progress, seen);
           const topic = requestedTopic ?? nextStop(current.progress, Date.now());
@@ -228,6 +242,7 @@ export async function main(args: string[]) {
   try {
     if (args[0] === '--menu' || (await practice({ answer: args[0] === '--answer' })) === 'menu') {
       await runTerminalWorkspace({
+        history,
         current: () => current.progress,
         async refresh() {
           const latest = await client.read();
@@ -241,6 +256,7 @@ export async function main(args: string[]) {
       });
     }
   } finally {
+    await history.close();
     lifetime.abort();
   }
 }

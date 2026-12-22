@@ -1,14 +1,27 @@
 import { Input, paint, text, wrap, matchesShortcut, type AppOptions, type Frame } from 'tui';
 
-import { move, present, start, type Replay } from '@/lib/lab/model';
+import { move, present, start, resumeLab, type Replay } from '@/lib/lab/model';
 import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { drawLab } from '@/lib/terminal-lab-view';
 import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalTheme } from '@/lib/terminal-theme';
 import { createTerminalDocument, createTerminalPicker, safeTerminalText } from '@/lib/terminal-workspace-ui';
 
-export function createTerminalLab(id: string, close: (interrupted: boolean) => void, trace?: Replay) {
-  let session = start(id);
+export function createTerminalLab(
+  id: string,
+  close: (interrupted: boolean) => void,
+  history?: LabHistory,
+  trace?: Replay
+) {
+  const restore = (key: string) => resumeLab(key, history?.labs[key]);
+  let session = restore(id);
+  let loaded = history?.labs[id];
+  function commit(next: typeof session, toggle = false) {
+    history?.write(session, next, toggle);
+    session = next;
+    loaded = history?.labs[session.id];
+  }
   let original: typeof session | undefined;
   let replay = trace;
   let editor: AppOptions | undefined,
@@ -20,7 +33,12 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
   let focus: 'm' | 'a' | undefined;
   function view(frame: Frame) {
     if (editor) return editor.view!(frame);
-    ({ page, offset, limit } = drawLab(frame, targets, session, replay, !!original, offset, help, focus));
+    const record = history?.labs[session.id];
+    if (!replay && loaded?.at !== record?.at) {
+      session = restore(session.id);
+      loaded = record;
+    }
+    ({ page, offset, limit } = drawLab(frame, targets, session, replay, !!original, offset, help, focus, history));
     focus = undefined;
   }
   function edit(title: string, hint: string, value: string, submit: (draft: string) => typeof session) {
@@ -33,7 +51,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
         error = next.error;
         return;
       }
-      session = next;
+      commit(next);
       offset = 0;
       editor = undefined;
     }
@@ -94,6 +112,9 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
             { value: 'm', label: model.explanationLabel },
             { value: 'a', label: model.revealLabel },
           ]),
+      ...(history?.labs[session.id]?.last
+        ? [{ value: 'u', label: history.labs[session.id]?.mark?.on ? '학습 표시 해제' : '이해했어요' }]
+        : []),
       ...(model.react
         ? [
             { value: 'count', label: '현재 count 수정 · ' + model.react.count },
@@ -117,7 +138,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
     if (/^step[0-9]+$/.test(name)) {
       const index = Number(name.slice(4));
       if (replay) replay = move(replay, index - replay.position);
-      else session = move(session, index - session.position);
+      else commit(move(session, index - session.position));
       offset = 0;
       return true;
     }
@@ -125,7 +146,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
       const model = present(session);
       const selected = model.examples[Number(name) - 1];
       if (!selected || model.react) return false;
-      if (selected.value !== session.input) session = start(session.id, selected.value);
+      if (selected.value !== session.input) commit(start(session.id, selected.value));
       offset = 0;
       return true;
     }
@@ -135,7 +156,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
         editor = undefined;
         if (interrupt) close(true);
         else if (value) {
-          session = start(session.id, value);
+          commit(start(session.id, value));
           offset = 0;
         }
       });
@@ -170,18 +191,22 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
             ? -current.position
             : 1;
       if (replay) replay = move(replay, Math.max(1 - replay.position, delta));
-      else if (name === 'enter' && present(session).done) session = present(session).restart();
-      else session = move(session, delta);
+      else if (name === 'enter' && present(session).done) commit(present(session).restart());
+      else if (delta > 0 ? current.position < current.steps.length : current.position > 0) commit(move(session, delta));
+    } else if (!replay && name === 'u' && history?.labs[session.id]?.last) {
+      commit(session, true);
+      return true;
     } else if (!replay && (name === '[' || name === ']' || name === 'o')) {
       const model = present(session);
       const target = name === '[' ? model.previous : model.nextLesson;
       if (name === 'o' || target?.id === id) {
-        if (original) session = original;
+        if (original) session = history ? restore(id) : original;
         original = undefined;
       } else if (target) {
         original ??= session;
-        session = start(target.id);
+        session = restore(target.id);
       }
+      loaded = history?.labs[session.id];
     } else if (!replay && present(session).done && (name === 'm' || name === 'a')) {
       const model = present(session);
       if (name === 'a') {
@@ -196,7 +221,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
             editor = undefined;
             if (interrupted) close(true);
             else if (value !== null) {
-              session = { ...session, explanation: value };
+              commit({ ...session, explanation: value });
               focus = 'm';
             }
           }
@@ -215,7 +240,7 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
     } else if (!replay) {
       const control = present(session).controls.find(c => c.key === name);
       if (!control) return false;
-      session = control.apply();
+      commit(control.apply());
     } else return false;
     offset = 0;
     return true;

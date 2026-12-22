@@ -3,10 +3,11 @@ import { matchesShortcut, paint, text, wrap, type AppOptions, type Frame } from 
 import { principles } from '@/lib/principles';
 import { drawTerminalHints, createTerminalPointer, type TerminalHint } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
-export function createPrincipleGuide(exerciseId: string, close: (interrupted: boolean) => void) {
+export function createPrincipleGuide(exerciseId: string, close: (interrupted: boolean) => void, history?: LabHistory) {
   let lesson = principles.get(exerciseId)!;
   let lab: ReturnType<typeof createTerminalLab> | undefined;
   const pointer = createTerminalPointer();
@@ -53,10 +54,14 @@ export function createPrincipleGuide(exerciseId: string, close: (interrupted: bo
       ? { Esc: 'escape', Enter: 'enter', '←': 'left', '→': 'right', '↑': 'up', '↓': 'down' }[hit]
       : key.name;
     if (hit === 'L' || matchesShortcut(shortcut, 'l'))
-      lab = createTerminalLab(lesson.id, interrupted => {
-        lab = undefined;
-        if (interrupted) close(true);
-      });
+      lab = createTerminalLab(
+        lesson.id,
+        interrupted => {
+          lab = undefined;
+          if (interrupted) close(true);
+        },
+        history
+      );
     else if (matchesShortcut(shortcut, 'ctrl+c')) close(true);
     else if (name === 'escape') close(false);
     else if (name === 'enter') {

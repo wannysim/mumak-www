@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { codeProblems } from '../lib/curriculum';
+import { recordLab } from '../lib/lab/history';
 import { start } from '../lib/lab/model';
 import { cloudFixture } from './cloud-fixture';
 
 const key = 'e2e-only-key-never-for-production-12345678';
-async function login(page: Page) {
-  await cloudFixture().attach(page);
+async function login(page: Page, cloud = cloudFixture()) {
+  await cloud.attach(page);
   await page.goto('/');
   await page.getByLabel('접속 키', { exact: true }).fill(key);
   await page.getByRole('button', { name: '연습실 들어가기' }).click();
@@ -446,5 +447,65 @@ test('shows annotated event-loop code and returns to the callback line at 320px'
   await lab.getByRole('button', { name: '다음 단계' }).click();
   await expect(promise).toHaveCSS('background-color', inactive);
   await expect(lab.getByText('결과 A D C B', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('resumes offline labs and keeps the learned flag across repeated reviews without grading', async ({ page }) => {
+  const cloud = cloudFixture();
+  const prior = start('event-loop');
+  cloud.document.progress.version = 2;
+  cloud.document.progress.labs = { 'event-loop': recordLab(undefined, prior, prior, crypto.randomUUID()) };
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page, cloud);
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /장바구니 합계 계산/ }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const state = start('cart');
+  const advance = () => lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  cloud.offline = true;
+  await lab.getByLabel('결과 예측').fill(state.answer);
+  await expect(lab.getByLabel('결과 예측')).toHaveValue('170');
+  await advance();
+  await page.getByRole('button', { name: '문제 목록', exact: true }).click();
+  await page.getByRole('button', { name: /실험 이어하기/ }).click();
+  await expect(lab.getByText(state.steps[0]!.state, { exact: true })).toBeVisible();
+  for (let i = 1; i < state.steps.length; i++) await advance();
+  await expect(lab.getByText(/예측 일치/)).toBeVisible();
+  await lab.getByLabel('면접 답변 연습').fill('각 품목부터 계산');
+  const mark = lab.getByRole('button', { name: '이해했어요' });
+  await mark.click();
+  await expect(page.getByRole('progressbar', { name: '학습 완료' })).toHaveAttribute('value', '1');
+  expect(cloud.document.progress.labs?.cart).toBeUndefined();
+  // Another device has saved an unrelated note during the offline review.
+  cloud.document.revision = crypto.randomUUID();
+  delete cloud.document.progress.labs;
+  cloud.document.progress.notes['ownership:0'] = '다른 기기 메모';
+  cloud.offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => cloud.document.progress.labs?.cart?.mark?.on).toBe(true);
+  expect(cloud.document.progress.notes['ownership:0']).toBe('다른 기기 메모');
+  expect(cloud.document.progress.labs).not.toHaveProperty('event-loop');
+  await page.reload();
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /실험 복습하기/ }).click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await expect(lab.getByLabel('면접 답변 연습')).toHaveValue('각 품목부터 계산');
+  await lab.getByRole('button', { name: '다시 실험' }).click();
+  await expect(lab.getByLabel('결과 예측')).toHaveValue('');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  for (let i = 0; i < state.steps.length; i++) await advance();
+  await expect(lab.getByText(/학습 완료 · 2회/)).toBeVisible();
+  await lab.getByText('지난 답변 보기').click();
+  await expect(lab.getByText('각 품목부터 계산')).toBeVisible();
+  await mark.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await expect(lab.getByText(/실험 완료 · 2회/)).toBeVisible();
+  await expect(page.getByLabel('동기화 상태')).toHaveText('서버 저장 완료');
+  expect(cloud.document.progress.attempts).toEqual([]);
+  await tab(page, '기록');
+  await expect(page.getByRole('heading', { name: '직접 실험 기록' })).toBeVisible();
+  await page.getByText(/장바구니 합계 계산/).click();
+  await expect(page.getByText(/내 답변 · 각 품목부터 계산/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

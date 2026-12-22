@@ -1,7 +1,9 @@
 import { paint, text, truncate, widthOf, wrap, type Frame } from 'tui';
 
+import { labDetail } from '@/lib/lab/history';
 import { present, type Replay, type Session } from '@/lib/lab/model';
 import { drawTerminalHints, hoverStyle, type TerminalPointer, type TerminalHint } from '@/lib/terminal-hints';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { terminalPalette as colors } from '@/lib/terminal-theme';
 import { safeTerminalText } from '@/lib/terminal-workspace-ui';
 
@@ -46,10 +48,13 @@ export function drawLab(
   original: boolean,
   offset: number,
   help: boolean,
-  focus?: 'a' | 'm'
+  focus?: 'a' | 'm',
+  history?: LabHistory
 ) {
   const { columns, rows } = frame.rect;
   const width = Math.max(1, columns - 2);
+  const record = history?.labs[session.id];
+  const marked = !!record?.mark?.on;
   const compact = columns < 60 || rows < 20;
   const wide = columns >= 76;
   const model = present(session);
@@ -70,6 +75,7 @@ export function drawLab(
     if (step) hints.push(['←', '이전']);
     if (!replay) {
       if (!compact) hints.push(!step ? ['G', '예측'] : done ? ['M', '답변'] : ['V', '다른 조건']);
+      if (record?.last && done) hints.push(['U', marked ? '표시 해제' : '이해했어요']);
       hints.push(['Tab', '조작']);
     }
     hints.push(['↑/↓', comparing ? '예제' : compact ? '이동' : '스크롤']);
@@ -80,7 +86,9 @@ export function drawLab(
   const count = position + '/' + steps.length;
   const title = help ? '실험 도움말' : replay ? 'JavaScript · 실행 기록' : model.title;
   const stage = step ? (done ? '결과' : '관찰') : '예측';
-  const header = compact || help ? title : stage + '   /   ' + title;
+  const header =
+    (compact || help ? title : stage + '   /   ' + title) +
+    (history && !replay && !compact ? '  ·  ' + labDetail(record) : '');
   text(frame, 1, 0, truncate(header, Math.max(1, width - count.length - 1)), frame.theme.heading);
   text(frame, Math.max(1, columns - 1 - count.length), 0, count, frame.theme.primary);
   const filled = steps.length ? Math.round((width * position) / steps.length) : 0;
@@ -153,6 +161,10 @@ export function drawLab(
     add('실행 중 ↑ ↓   한 줄 스크롤     PgUp / PgDn   한 화면 이동');
     if (!replay) {
       add('');
+      if (history) {
+        add(labDetail(record) + ' · ' + history.status, 'review');
+        add('U   이해했어요 표시 / 해제 · 표시 후에도 계속 복습할 수 있어요.');
+      }
       add('조작 메뉴', 'route');
       add('Tab으로 열고 ↑ ↓로 선택한 뒤 Enter로 실행해요.');
       add('G   결과 예측 (선택)     I   입력 수정     Ctrl+S   적용');
@@ -288,11 +300,13 @@ export function drawLab(
     if (done && !replay) {
       add('');
       add(model.feedback!, 'route', undefined, true);
+      if (history) add(marked ? 'U  학습 완료 · 표시 해제' : 'U  이해했어요', 'route', 'u');
       add(model.rule!);
       add('');
       add(model.reflect!, 'review');
       add('M  ' + model.explanationLabel, 'route', 'm');
       if (session.explanation) add(session.explanation);
+      else if (record?.memo?.text) add('지난 답변 · ' + record.memo.text, 'muted');
       add('A  ' + model.revealLabel, 'route', 'a');
       if (model.example) add(model.example);
       if (model.react) {

@@ -6,6 +6,7 @@ import { Button } from '@mumak/ui/components/button';
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
 import { completedWeeks, stopTopics } from '@/lib/interview-stops';
+import { labEntries, labSummary } from '@/lib/lab/history';
 import {
   emptyProgress,
   localDateKey,
@@ -20,6 +21,8 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
   const [message, setMessage] = useState('');
   const file = useRef<HTMLInputElement>(null);
   const [now] = useState(() => Date.now());
+  const labs = labEntries(progress.labs);
+  const exercises = [...questions, ...codeProblems];
   const weeks = completedWeeks(progress);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = new Date(now);
@@ -99,6 +102,23 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
         </div>
         <p className="mt-5 text-xs text-muted-foreground">답 확인·코드 실행과 면접 답변 카드를 합한 횟수예요.</p>
       </div>
+      {!!labs.length && (
+        <section className="mb-9">
+          <h2 className="mb-2 text-lg font-bold">직접 실험 기록</h2>
+          <p className="mb-2 text-xs text-muted-foreground">
+            {labSummary(progress.labs, exercises.length).text} · 문제 탭에서 언제든 복습할 수 있어요.
+          </p>
+          {labs.map(({ id, detail, text }) => (
+            <details key={id} className="border-b py-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                {exercises.find(item => item.id === id)?.title}
+                <span className="block pt-1 text-xs font-normal text-muted-foreground">{detail}</span>
+              </summary>
+              <p className="mt-2 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+            </details>
+          ))}
+        </section>
+      )}
       {!!progress.cards?.length && (
         <section className="mb-9">
           <h2 className="mb-3 text-lg font-bold">내 면접 답변 카드</h2>
@@ -200,7 +220,7 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
             onClick={() => {
               if (
                 window.confirm(
-                  '서버와 모든 기기의 풀이 기록, 코드 초안, 경력 메모를 삭제할까요? 복구하려면 미리 백업이 필요합니다.'
+                  '서버와 모든 기기의 풀이·실험 기록, 코드 초안, 경력 메모를 삭제할까요? 복구하려면 미리 백업이 필요합니다.'
                 )
               ) {
                 const saved = saveProgress(() => emptyProgress(), true);

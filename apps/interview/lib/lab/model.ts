@@ -2,6 +2,7 @@ import { principles } from '@/lib/principles';
 
 import { algorithms } from './algorithms';
 import { concepts, eventStatement } from './concepts';
+import type { LabRecord } from './history';
 import { practice } from './practice';
 import { check, type Lab, type Step } from './scenario';
 import { countLimit, handler } from './snapshot';
@@ -48,6 +49,13 @@ export function start(id: string, raw = labs.get(id)!.samples[0]!): Session {
       error: error instanceof Error ? error.message : '입력값을 확인해 주세요.',
     };
   }
+}
+
+export function resumeLab(id: string, record?: LabRecord): Session {
+  if (!record) return start(id);
+  const { input, position, prediction, explanation, initial } = record;
+  const session = start(id, input);
+  return { ...session, input, position: Math.min(position, session.steps.length), prediction, explanation, initial };
 }
 
 export function present(session: Session) {
@@ -121,10 +129,10 @@ export function present(session: Session) {
     done,
     feedback,
     reflect,
-    explanationLabel: '면접 답변 연습 · 임시 메모',
+    explanationLabel: '면접 답변 연습',
     example: done && session.revealed ? lesson.answer : undefined,
     revealLabel: session.revealed ? '예시 접기' : '답변 예시 확인',
-    restart: () => ({ ...session, position: 0, prediction: '', explanation: '', revealed: false }),
+    restart: () => ({ ...start(id, input), explanation: '', revealed: false, initial: session.initial }),
     rule: done ? lesson.rule : undefined,
     next: steps[position]?.action.startsWith('다음 렌더링') ? '다음 렌더링' : position ? '다음 단계' : '실험 시작',
     controls,

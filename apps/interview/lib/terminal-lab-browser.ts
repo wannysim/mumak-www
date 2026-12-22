@@ -1,10 +1,12 @@
 import { Input, matchesShortcut, paint, text, truncate, widthOf, wrap, type AppOptions } from 'tui';
 
 import { questions, codeProblems } from '@/lib/curriculum';
+import { labDetail, labStatus, labSummary } from '@/lib/lab/history';
 import { present, start } from '@/lib/lab/model';
 import { principles } from '@/lib/principles';
 import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { eventLines } from '@/lib/terminal-lab-view';
 import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette as colors, terminalTheme } from '@/lib/terminal-theme';
@@ -20,7 +22,7 @@ const exercises = [...questions, ...codeProblems].map(item => {
   };
 });
 
-export function createLabBrowser(close: () => void): AppOptions {
+export function createLabBrowser(close: () => void, history?: LabHistory): AppOptions {
   let active: ReturnType<typeof createTerminalLab> | undefined;
   let query = '',
     selected = 0,
@@ -39,10 +41,14 @@ export function createLabBrowser(close: () => void): AppOptions {
   function open() {
     const item = visible[selected];
     if (item)
-      active = createTerminalLab(item.id, interrupted => {
-        active = undefined;
-        if (interrupted) close();
-      });
+      active = createTerminalLab(
+        item.id,
+        interrupted => {
+          active = undefined;
+          if (interrupted) close();
+        },
+        history
+      );
   }
   return {
     theme: terminalTheme,
@@ -63,6 +69,11 @@ export function createLabBrowser(close: () => void): AppOptions {
         frame.theme.heading
       );
       text(frame, columns - 1 - widthOf(count), 0, count, frame.theme.primary);
+      if (history) {
+        const summary = labSummary(history.labs, exercises.length);
+        text(frame, 1, 1, truncate(summary.text + (wide ? '   ·   ' + history.status : ''), width), frame.theme.muted);
+        if (!wide) text(frame, 1, 3, truncate(history.status, width), frame.theme.muted);
+      }
       paint(frame, { x: 1, y: 2, columns: listWidth, rows: 1 }, terminalTheme.surface);
       text(frame, 2, 2, '›', frame.theme.primary);
       Input.Root(
@@ -95,12 +106,12 @@ export function createLabBrowser(close: () => void): AppOptions {
         text(frame, 1, top, truncate('검색 결과가 없어요.', width), frame.theme.muted);
         return;
       }
-      visible.slice(offset, offset + page).forEach(({ title, topic }, i) => {
+      visible.slice(offset, offset + page).forEach(({ title, topic, id }, i) => {
         const on = i + offset === selected;
         const y = top + i;
         const bg = on ? colors.panel : colors.background;
         if (on) paint(frame, { x: 1, y, columns: listWidth, rows: 1 }, terminalTheme.surface);
-        const tag = listWidth >= 46 ? truncate(topic, 16) : '';
+        const tag = history ? labStatus(history.labs[id]) : listWidth >= 46 ? truncate(topic, 16) : '';
         text(frame, 1, y, on ? '▸' : ' ', { fg: colors.route, bg, bold: true });
         text(frame, 3, y, truncate(title, listWidth - widthOf(tag) - 4), {
           fg: on ? colors.route : colors.text,
@@ -125,6 +136,7 @@ export function createLabBrowser(close: () => void): AppOptions {
       line(item.topic + '   /   ' + model.title, colors.route, true);
       y++;
       line(item.title, colors.text, true);
+      if (history) line(labDetail(history.labs[item.id]), colors.review);
       line(model.question, colors.text);
       y++;
       line(model.examples.length + '가지 예제   ·   직접 입력 가능', colors.review);

@@ -33,9 +33,11 @@ export function parseTerminalCookie(origin: string, value: string) {
 export class TerminalSessionExpired extends Error {}
 
 export function createTerminalClient(origin: string, cookie = '', signal?: AbortSignal) {
+  let labsSupported = false;
   async function request(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     headers.set('Origin', origin);
+    headers.set('X-Interview-Labs', '1');
     if (cookie) headers.set('Cookie', cookie);
     const timeout = AbortSignal.timeout(25_000);
     try {
@@ -55,7 +57,7 @@ export function createTerminalClient(origin: string, cookie = '', signal?: Abort
   }
 
   function compatibleProgress(progress: Progress): Progress {
-    if (supportsCards() || progress.version === 1) return progress;
+    if (supportsCards() || labsSupported || progress.version === 1) return progress;
     if (progress.cards?.length) throw new Error('답변 카드를 저장하려면 웹 서버의 업데이트가 필요해요.');
     // Older servers can compute the current week from attempts, but cannot store rollups.
     const { completedWeeks: _weeks, cards: _cards, ...legacy } = progress;
@@ -64,6 +66,7 @@ export function createTerminalClient(origin: string, cookie = '', signal?: Abort
 
   return {
     supportsCards,
+    supportsLabs: () => labsSupported,
     async login(secret: string) {
       const response = await request('/api/session', {
         method: 'POST',
@@ -82,6 +85,7 @@ export function createTerminalClient(origin: string, cookie = '', signal?: Abort
       const response = await request('/api/progress');
       if (response.status === 401) return null;
       if (!response.ok) throw new Error('서버에서 학습 기록을 읽을 수 없어요.');
+      labsSupported = response.headers.get('X-Interview-Labs') === '1';
       return parseCloudProgress(await response.json());
     },
     async save(base: CloudProgress, update: (progress: Progress) => Progress, saved: (progress: Progress) => boolean) {

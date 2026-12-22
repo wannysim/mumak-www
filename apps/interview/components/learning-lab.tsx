@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { Button } from '@mumak/ui/components/button';
 
-import { move, present, start } from '@/lib/lab/model';
+import { labDetail } from '@/lib/lab/history';
+import { move, present, resumeLab, start } from '@/lib/lab/model';
 import type { Step } from '@/lib/lab/scenario';
+import { saveLab, useProgress } from '@/lib/progress-store';
 
 export function StepView({ step, previous }: { step: Step; previous?: Step }) {
   return (
@@ -22,13 +24,20 @@ export function StepView({ step, previous }: { step: Step; previous?: Step }) {
 }
 
 export function LearningLab({ id }: { id: string }) {
-  const [session, set] = useState(() => start(id));
+  const record = useProgress().progress.labs?.[id];
+  const [revealed, setRevealed] = useState(false);
+  const session = useMemo(() => ({ ...resumeLab(id, record), revealed }), [id, record, revealed]);
+  function set(next: ReturnType<typeof start>) {
+    if (next.input.length > 80) return;
+    if (revealed && !next.revealed) setRevealed(false);
+    saveLab(session, next);
+  }
   const view = present(session);
   const { react } = view;
   const focus = useRef<HTMLDivElement>(null);
   const { input, position, steps, prediction, error } = session;
   const field = 'min-w-0 w-full rounded-lg border bg-background px-3 py-2 text-base';
-  function go(next: typeof session) {
+  function go(next: ReturnType<typeof start>) {
     set(next);
     if (next.position > 0 && next.position < next.steps.length) return;
     focus.current?.focus({ preventScroll: true });
@@ -44,6 +53,19 @@ export function LearningLab({ id }: { id: string }) {
         <span className="text-primary">
           {position} / {steps.length} 단계
         </span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>{labDetail(record)}</span>
+        {(record?.last || record?.mark?.on) && (
+          <button
+            type="button"
+            className="min-h-10 rounded-full border px-3 font-semibold aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            aria-pressed={!!record.mark?.on}
+            onClick={() => saveLab(session, session, true)}
+          >
+            이해했어요
+          </button>
+        )}
       </div>
       {!position && (
         <>
@@ -131,11 +153,17 @@ export function LearningLab({ id }: { id: string }) {
               onChange={e => set({ ...session, explanation: e.target.value })}
             />
           </label>
+          {record?.memo?.text && !session.explanation && (
+            <details>
+              <summary className="cursor-pointer py-2">지난 답변 보기</summary>
+              <p className="whitespace-pre-wrap">{record.memo.text}</p>
+            </details>
+          )}
           <button
             type="button"
             aria-expanded={!!view.example}
             className="min-h-10 text-left font-semibold text-primary"
-            onClick={() => set({ ...session, revealed: !session.revealed })}
+            onClick={() => setRevealed(!revealed)}
           >
             {view.revealLabel}
           </button>

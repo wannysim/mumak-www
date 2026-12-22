@@ -17,6 +17,7 @@ import { answerLimit, type AnswerCard } from '@/lib/interview-stops';
 import { remainingSeconds, type Session } from '@/lib/progress';
 import { drawTerminalHints, createTerminalPointer, type TerminalHint } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
 import { shortcutKey } from '@/lib/terminal-shortcuts';
@@ -63,6 +64,7 @@ function displayText(value: string) {
 }
 
 type PracticeOptions = {
+  history?: LabHistory;
   nextPractice: () => { quiz: Question; topic: AnswerTopic };
   initialCount: number;
   startWithAnswer: boolean;
@@ -452,10 +454,14 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       if (pending) return true;
       if (result) {
         if (mode === 'quiz' && (matchesShortcut(shortcut, 'p') || matchesShortcut(shortcut, 'l'))) {
-          guide = (matchesShortcut(shortcut, 'l') ? createTerminalLab : createPrincipleGuide)(quiz.id, interrupted => {
-            guide = undefined;
-            if (interrupted) close(true);
-          });
+          guide = (matchesShortcut(shortcut, 'l') ? createTerminalLab : createPrincipleGuide)(
+            quiz.id,
+            interrupted => {
+              guide = undefined;
+              if (interrupted) close(true);
+            },
+            options.history
+          );
         } else if (
           error &&
           !expired &&
