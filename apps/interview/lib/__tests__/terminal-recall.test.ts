@@ -172,3 +172,18 @@ it('starts on the first menu row and moves one highlight with the keys, the poin
   app.click(row.x, row.y);
   expect(finish).toHaveBeenCalledWith('records');
 });
+
+it('does not toggle or save a recall on pointer movement', () => {
+  const { app, save } = setup();
+  app.press('enter');
+  const row = app.find('1 ✓ 떠올림')!;
+  app.input(`\x1b[<35;${row.x + 1};${row.y + 1}M`);
+  expect(app.cell(row.x, row.y).inverse).toBe(true);
+  expect(app.find('1 ✗ 놓침')).toBeNull();
+  app.click(row.x, row.y);
+  expect(app.find('1 ✗ 놓침')).not.toBeNull();
+  const submit = app.find('기록하고 다음')!;
+  app.input(`\x1b[<35;${submit.x + 1};${submit.y + 1}M`);
+  expect(app.cell(submit.x, submit.y).inverse).toBe(true);
+  expect(save).not.toHaveBeenCalled();
+});

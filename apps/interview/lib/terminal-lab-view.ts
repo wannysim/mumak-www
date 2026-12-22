@@ -1,12 +1,19 @@
 import { paint, text, truncate, widthOf, wrap, type Frame } from 'tui';
 
 import { present, type Replay, type Session } from '@/lib/lab/model';
-import { drawTerminalHints, type HintPlace, type TerminalHint } from '@/lib/terminal-hints';
+import { drawTerminalHints, hoverStyle, type TerminalPointer, type TerminalHint } from '@/lib/terminal-hints';
 import { terminalPalette as colors } from '@/lib/terminal-theme';
 import { safeTerminalText } from '@/lib/terminal-workspace-ui';
 
 type Tone = keyof typeof colors;
-type Row = { value: string; tone: Tone; key?: string; highlight?: boolean; range?: { x: number; value: string } };
+type Row = {
+  value: string;
+  tone: Tone;
+  key?: string;
+  highlight?: boolean;
+  range?: { x: number; value: string };
+  buttons?: { key: string; label: string }[];
+};
 
 function column(width: number) {
   const rows: Row[] = [];
@@ -19,6 +26,7 @@ function column(width: number) {
 
 export function drawLab(
   frame: Frame,
+  pointer: TerminalPointer,
   session: Session,
   replay: Replay | undefined,
   original: boolean,
@@ -35,7 +43,6 @@ export function drawLab(
   const step = steps[position - 1],
     previous = steps[position - 2];
   const done = position > 0 && position === steps.length;
-  const places: HintPlace[] = [];
   paint(frame, frame.rect, { bg: colors.background, fg: colors.text });
   const hints: TerminalHint[] = help
     ? [
@@ -55,7 +62,7 @@ export function drawLab(
     hints.push(['↑/↓', compact ? '이동' : '스크롤']);
     hints.push(['?', '도움말'], ['Esc', '뒤로']);
   }
-  const footer = drawTerminalHints(frame, hints, 1, places);
+  const footer = drawTerminalHints(frame, hints, 1, pointer);
   const count = position + '/' + steps.length;
   const title = help ? '실험 도움말' : replay ? 'JavaScript · 실행 기록' : model.title;
   const stage = step ? (done ? '결과' : '관찰') : '예측';
@@ -147,7 +154,13 @@ export function drawLab(
     add(session.prediction ? '내 예측   ' + session.prediction + '   ·   G 수정' : 'G  결과 예측 (선택)', 'route', 'g');
     if (!compact) add('');
     if (model.react) {
-      left.add('count ' + model.react.count + '   ·   다음 증가량 +' + model.react.amount, 'route');
+      const countButton = { key: 'count', label: '[count ' + model.react.count + ']' };
+      const deltaButton = { key: 'delta', label: '[증가량 +' + model.react.amount + ']' };
+      if (widthOf(countButton.label + '  ' + deltaButton.label) <= left.width) {
+        left.rows.push({ value: '', tone: 'route', buttons: [countButton, deltaButton] });
+      } else {
+        for (const button of [countButton, deltaButton]) left.add(button.label, 'route', button.key);
+      }
       code(left);
     } else if (model.events) {
       events(left);
@@ -301,11 +314,23 @@ export function drawLab(
   if (focus) offset = Math.max(0, body.rows.findIndex(row => row.key === focus) - 1);
   offset = Math.min(limit, offset);
   function draw(row: Row, x: number, y: number, size: number) {
+    if (row.buttons) {
+      for (const { key, label } of row.buttons) {
+        const on = pointer.register(key, x, y, widthOf(label));
+        text(frame, x, y, label, on ? hoverStyle : frame.theme.primary);
+        x += widthOf(label) + 2;
+      }
+      return;
+    }
+    if (row.key && pointer.register(row.key, x, y, size)) {
+      paint(frame, { x, y, columns: size, rows: 1 }, hoverStyle);
+      text(frame, x, y, row.value, hoverStyle);
+      return;
+    }
     const bg = row.highlight ? colors.panel : colors.background;
     if (row.highlight) paint(frame, { x, y, columns: size, rows: 1 }, { bg });
     text(frame, x, y, row.value, { bg, fg: colors[row.tone], bold: row.tone === 'route' || row.tone === 'review' });
     if (row.range?.value) text(frame, x + row.range.x, y, row.range.value, frame.theme.highlight);
-    if (row.key) places.push({ x, y, width: Math.min(size, widthOf(row.value)), key: row.key });
   }
   body.rows.slice(offset, offset + page).forEach((row, i) => {
     const other = pairs.get(i + offset);
@@ -322,5 +347,5 @@ export function drawLab(
     for (let i = 0; i < page; i++)
       text(frame, columns - 1, i + 2, i >= first && i < first + thumb ? '┃' : '│', frame.theme.muted);
   }
-  return { places, offset, limit, page };
+  return { offset, limit, page };
 }

@@ -46,12 +46,22 @@ describe('terminal practice screen', () => {
     const first = app.find(quiz.choices[0]!)!;
     app.click(first.x, first.y);
     const grade = app.find('Enter 채점')!;
+    app.input(`\x1b[<35;${grade.x + 1};${grade.y + 1}M`);
+    expect(app.cell(grade.x, grade.y).inverse).toBe(true);
+    expect(options.saveQuiz).not.toHaveBeenCalled();
     app.click(grade.x, grade.y);
     await vi.waitFor(() => expect(screen()).toContain('P 원리 그림'));
     expect(options.saveQuiz).toHaveBeenCalledWith(quiz, 0, expect.any(Number));
     const diagram = app.find('P 원리 그림')!;
     app.click(diagram.x, diagram.y);
     expect(screen()).toContain('작업 큐의 우선순위');
+    const lab = app.find('L 직접 실험')!;
+    app.input(`\x1b[<35;${lab.x + 1};${lab.y + 1}M`);
+    expect(app.cell(lab.x, lab.y).inverse).toBe(true);
+    expect(app.find('실험 시작')).toBeNull();
+    app.click(lab.x, lab.y);
+    expect(app.find('실험 시작')).not.toBeNull();
+    expect(options.saveQuiz).toHaveBeenCalledOnce();
   });
 
   it('returns from a diagram to the saved result without another attempt', async () => {

@@ -161,3 +161,86 @@ it('compares example inputs directly before running and highlights the active ra
   app.press('enter');
   expect(app.cell(cell.x, cell.y).bg).toBe(app.cell(cell.x + 6, cell.y).bg);
 });
+
+function hover(app: ReturnType<typeof open>, label: string) {
+  const point = app.find(label)!;
+  app.input(`\x1b[<35;${point.x + 1};${point.y + 1}M`);
+  return point;
+}
+
+it('previews hovered rows, keeps keyboard selection and ignores the preview pane', () => {
+  const app = createTestApp({ ...createLabBrowser(vi.fn()), columns: 96, rows: 24 });
+  const row = hover(app, '세 번 눌렀는데');
+  expect(app.find('한 번 클릭한 뒤')).not.toBeNull();
+  expect(app.find('▸ 세 번 눌렀는데')?.y).toBe(row.y);
+  expect(app.find('실험 시작')).toBeNull();
+  app.press('down');
+  app.frame.redraw();
+  expect(app.find('▸ 검색 결과가')).not.toBeNull();
+  hover(app, '마지막으로 보이는 검색 결과는?');
+  expect(app.find('▸ 검색 결과가')).not.toBeNull();
+  const enter = hover(app, '실험 열기');
+  expect(app.cell(enter.x, enter.y).inverse).toBe(true);
+  app.click(enter.x, enter.y);
+  expect(app.find('응답의 소유권')).not.toBeNull();
+  app.press('escape');
+  expect(app.find('▸ 검색 결과가')).not.toBeNull();
+  expect(app.cell(enter.x, enter.y).inverse).toBe(false);
+});
+
+it('highlights only the hovered action, without editing or advancing until the click', () => {
+  const app = open('state-snapshot');
+  const button = hover(app, 'F  setCount(5)');
+  expect(app.cell(button.x, button.y).inverse).toBe(true);
+  expect(app.find('0/12')).not.toBeNull();
+  const start = hover(app, 'Enter 실험 시작');
+  expect(app.cell(button.x, button.y).inverse).toBe(false);
+  expect(app.cell(start.x, start.y).inverse).toBe(true);
+  expect(app.find('0/12')).not.toBeNull();
+  app.click(button.x, button.y);
+  expect(app.find('0/14')).not.toBeNull();
+  app.press('enter');
+  expect(app.find('1/14')).not.toBeNull();
+  const prev = hover(app, '← 이전');
+  expect(app.find('1/14')).not.toBeNull();
+  app.click(prev.x, prev.y);
+  expect(app.find('0/14')).not.toBeNull();
+});
+
+it.each([32, 96])('edits the two React fields independently by mouse at %i columns', columns => {
+  const app = open('state-snapshot', columns, 16);
+  const count = hover(app, '[count 0]');
+  expect(app.cell(count.x, count.y).inverse).toBe(true);
+  app.click(count.x, count.y);
+  app.press('backspace');
+  app.press('7');
+  const apply = hover(app, '적용');
+  expect(app.find('현재 count')).not.toBeNull();
+  app.click(apply.x, apply.y);
+  expect(app.find('[count 7]')).not.toBeNull();
+  const delta = hover(app, '[증가량 +1]');
+  app.click(delta.x, delta.y);
+  app.press('backspace');
+  app.press('3');
+  const cancel = hover(app, '취소');
+  app.click(cancel.x, cancel.y);
+  expect(app.find('[증가량 +1]')).not.toBeNull();
+  expect(app.find('[count 7]')).not.toBeNull();
+});
+
+it('rebuilds targets after scrolling or resizing and keeps menu hover separate from actions', () => {
+  const app = open('state-snapshot', 32, 16);
+  const down = hover(app, '↓ 이동');
+  expect(app.find('한 번 클릭한 뒤')).not.toBeNull();
+  app.click(down.x, down.y);
+  expect(app.find('한 번 클릭한 뒤')).toBeNull();
+  app.resize(96, 24);
+  const menu = hover(app, 'Tab 조작');
+  app.click(menu.x, menu.y);
+  hover(app, '증가량 수정');
+  expect(app.find('▸ 증가량 수정')).not.toBeNull();
+  app.press('up');
+  const enter = hover(app, 'Enter 열기');
+  app.click(enter.x, enter.y);
+  expect(app.find('초기 상태를 정해요.')).not.toBeNull();
+});

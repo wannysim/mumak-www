@@ -1,7 +1,7 @@
 import { Input, paint, text, wrap, matchesShortcut, type AppOptions, type Frame } from 'tui';
 
 import { move, present, start, type Replay } from '@/lib/lab/model';
-import { drawTerminalHints, type HintPlace } from '@/lib/terminal-hints';
+import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
 import { drawLab } from '@/lib/terminal-lab-view';
 import { terminalTheme } from '@/lib/terminal-theme';
 import { createTerminalDocument, createTerminalPicker, safeTerminalText } from '@/lib/terminal-workspace-ui';
@@ -14,18 +14,18 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
     offset = 0,
     limit = 0,
     help = false;
-  let places: HintPlace[] = [];
+  const targets = createTerminalPointer();
   let page = 1;
   let focus: 'm' | 'a' | undefined;
   function view(frame: Frame) {
     if (editor) return editor.view!(frame);
-    ({ page, places, offset, limit } = drawLab(frame, session, replay, !!original, offset, help, focus));
+    ({ page, offset, limit } = drawLab(frame, targets, session, replay, !!original, offset, help, focus));
     focus = undefined;
   }
   function edit(title: string, hint: string, value: string, submit: (draft: string) => typeof session) {
     let draft = value;
     let error = '';
-    let actions: HintPlace[] = [];
+    const actions = createTerminalPointer();
     function save() {
       const next = submit(draft);
       if (next.error) {
@@ -41,7 +41,6 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
         const width = Math.max(1, frame.rect.columns - 4);
         paint(frame, frame.rect, terminalTheme.surface);
         text(frame, 2, 1, title, frame.theme.primary);
-        actions = [];
         const footer = drawTerminalHints(
           frame,
           [
@@ -74,14 +73,11 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
           .forEach((line, i) => text(frame, 2, y + 2 + i, line, frame.theme.destructive));
       },
       keys(key) {
-        const mouse = key.mouse;
-        const hit =
-          mouse?.action === 'press' &&
-          mouse.button === 'left' &&
-          actions.find(p => mouse.y === p.y && mouse.x >= p.x && mouse.x < p.x + p.width);
+        const hit = actions.read(key);
+        if (key.mouse?.action === 'move') return true;
         if (matchesShortcut(key, 'ctrl+c')) close(true);
-        else if (key.name === 'escape' || (hit && hit.key === 'Esc')) editor = undefined;
-        else if (matchesShortcut(key, 'ctrl+s') || (hit && hit.key === 'Enter')) save();
+        else if (key.name === 'escape' || hit === 'Esc') editor = undefined;
+        else if (matchesShortcut(key, 'ctrl+s') || hit === 'Enter') save();
         else return false;
         return true;
       },
@@ -225,10 +221,8 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
   const keys: NonNullable<AppOptions['keys']> = (key, frame) => {
     if (editor) return editor.keys!(key, frame);
     const pointer = key.mouse;
-    const click =
-      pointer?.action === 'press' && pointer.button === 'left'
-        ? places.find(p => pointer.y === p.y && pointer.x >= p.x && pointer.x < p.x + p.width)?.key.toLowerCase()
-        : undefined;
+    const click = targets.read(key)?.toLowerCase();
+    if (pointer?.action === 'move') return true;
     const name = click ?? (key.name === 'char' ? key.text.toLowerCase() : key.name);
     if (matchesShortcut(key, 'ctrl+c')) close(true);
     else if (name === 'escape' || name === 'esc') {
@@ -240,6 +234,8 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
       help = !help;
       offset = 0;
     } else if (
+      name === '↑' ||
+      name === '↓' ||
       name === 'up' ||
       name === 'down' ||
       name === 'pageup' ||
@@ -252,11 +248,14 @@ export function createTerminalLab(id: string, close: (interrupted: boolean) => v
           ? -page
           : name === 'pagedown'
             ? page
-            : name === 'up' || pointer?.action === 'scroll-up'
+            : name === '↑' || name === 'up' || pointer?.action === 'scroll-up'
               ? -1
               : 1;
       offset = Math.max(0, Math.min(limit, offset + delta));
-    } else if (!help) return act(name);
+    } else if (!help || click) {
+      help = false;
+      return act(name);
+    }
     return true;
   };
   return { view, keys, theme: terminalTheme, mouse: true };

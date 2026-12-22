@@ -3,7 +3,7 @@ import { Input, matchesShortcut, paint, text, truncate, widthOf, wrap, type AppO
 import { questions, codeProblems } from '@/lib/curriculum';
 import { present, start } from '@/lib/lab/model';
 import { principles } from '@/lib/principles';
-import { drawTerminalHints, type HintPlace } from '@/lib/terminal-hints';
+import { drawTerminalHints, createTerminalPointer } from '@/lib/terminal-hints';
 import { createTerminalLab } from '@/lib/terminal-lab';
 import { terminalPalette as colors, terminalTheme } from '@/lib/terminal-theme';
 
@@ -25,7 +25,7 @@ export function createLabBrowser(close: () => void): AppOptions {
     offset = 0,
     page = 1;
   let visible = exercises;
-  let places: HintPlace[] = [];
+  const pointer = createTerminalPointer();
   let listWidth = 0;
   const top = 4;
   function search(value: string) {
@@ -76,7 +76,6 @@ export function createLabBrowser(close: () => void): AppOptions {
         },
         root => Input.Field(root, { x: 4, y: 2, columns: Math.max(1, listWidth - 4), rows: 1 })
       );
-      places = [];
       const footer = drawTerminalHints(
         frame,
         [
@@ -85,7 +84,7 @@ export function createLabBrowser(close: () => void): AppOptions {
           ['Esc', query ? '검색 지우기' : '종료'],
         ],
         1,
-        places
+        pointer
       );
       page = Math.max(1, footer - top);
       offset = Math.max(0, Math.min(offset, visible.length - page, selected));
@@ -139,28 +138,24 @@ export function createLabBrowser(close: () => void): AppOptions {
     keys(key, frame) {
       if (active) return active.keys(key, frame);
       const mouse = key.mouse;
+      const hit = pointer.read(key);
       const click = mouse?.action === 'press' && mouse.button === 'left';
-      const hit = click && places.find(p => mouse.y === p.y && mouse.x >= p.x && mouse.x < p.x + p.width);
       if (matchesShortcut(key, 'ctrl+c')) close();
-      else if (key.name === 'escape' || (hit && hit.key === 'Esc')) {
+      else if (key.name === 'escape' || hit === 'Esc') {
         if (query) search('');
         else close();
-      } else if (key.name === 'enter' || (hit && hit.key === 'Enter')) open();
-      else if (
-        click &&
-        mouse.x >= 1 &&
-        mouse.x <= listWidth &&
-        mouse.y >= top &&
-        mouse.y < top + page &&
-        visible[offset + mouse.y - top]
-      ) {
-        selected = offset + mouse.y - top;
-        open();
+      } else if (key.name === 'enter' || hit === 'Enter') open();
+      else if (!hit && mouse && (click || mouse.action === 'move')) {
+        const index = offset + mouse.y - top;
+        if (mouse.x >= 1 && mouse.x <= listWidth && mouse.y >= top && mouse.y < top + page && visible[index]) {
+          selected = index;
+          if (click) open();
+        } else if (click) return false;
       } else {
         const delta =
-          key.name === 'up' || mouse?.action === 'scroll-up'
+          key.name === 'up' || hit === '↑' || mouse?.action === 'scroll-up'
             ? -1
-            : key.name === 'down' || mouse?.action === 'scroll-down'
+            : key.name === 'down' || hit === '↓' || mouse?.action === 'scroll-down'
               ? 1
               : key.name === 'pageup'
                 ? -page

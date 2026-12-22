@@ -1,4 +1,4 @@
-import { matchesShortcut, runApp, type AppOptions } from 'tui';
+import { runApp, type AppOptions } from 'tui';
 
 import { codeProblems, questions, stories, storySections, type CodeProblem, type Question } from '@/lib/curriculum';
 import { filterExercises, filters } from '@/lib/exercise-filters';
@@ -136,19 +136,17 @@ async function traceExercise(problem: CodeProblem, draft: string) {
         '실행 기록 생성 중',
         traceHelp + (test ? '\n입력 ' + JSON.stringify(test.args) : ''),
         undefined,
-        () => {}
-      );
-      const app = runApp({
-        ...busy,
-        keys(key, frame) {
-          const interrupt = matchesShortcut(key, 'ctrl+c');
-          if (!interrupt && key.name !== 'escape') return busy.keys!(key, frame);
+        (_, interrupt) => {
           abort.abort();
           app.stop();
           if (interrupt) reject(new WorkspaceInterrupted());
           else resolve(null);
-          return true;
-        },
+        }
+      );
+      const app = runApp({
+        ...busy,
+        // Enter dismisses read-only documents, but must not cancel a running trace.
+        keys: (key, frame) => key.name === 'enter' || busy.keys!(key, frame),
       });
       void runTerminalCode(code, test ? [test] : [], true, abort.signal)
         .catch((error: unknown) => ({ results: [], error: error instanceof Error ? error.message : '실행 실패' }))
