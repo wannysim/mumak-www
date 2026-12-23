@@ -146,7 +146,7 @@ gh run list --workflow promote.yml --commit "$release_sha" \
 gh run view <promote-run-id> --json headSha,conclusion,jobs,url
 ```
 
-`headSha`가 `release_sha`와 같고 현재 workflow의 이미지 push step과 `Report successful promote (commit status)`가 성공한 run만 production artifact promotion 성공 근거로 삼아라. run 전체가 `success`여도 두 step이 skipped면 새 promotion으로 간주하지 마라. step 이름은 workflow가 바뀌면 함께 바뀌므로 이 문서가 아니라 `promote.yml`을 정본으로 읽어라. 2026-09-10 기준 GHCR 대상은 blog뿐이고 step 이름은 `Push blog image to GHCR`다.
+`headSha`가 `release_sha`와 같고 현재 workflow의 이미지 push step과 `Report successful promote (commit status)`가 성공한 run만 production artifact promotion 성공 근거로 삼아라. run 전체가 `success`여도 두 step이 skipped면 새 promotion으로 간주하지 마라. step 이름은 workflow가 바뀌면 함께 바뀌므로 이 문서가 아니라 `promote.yml`을 정본으로 읽어라. 대상은 blog뿐이고, Vercel 복귀 전환기에는 `Push blog image to GHCR`와 `Deploy prebuilt to Vercel production`이 모두 성공해야 한다.
 
 같은 SHA에 promote run이 여러 개 생긴다. CI, E2E, 그 외 workflow가 각각 끝날 때마다 `workflow_run`이 깨어나고 concurrency group이 앞선 run을 취소하기 때문이다. `cancelled`나 `skipped` run은 실패가 아니다. **모든 run이 `completed`가 된 뒤** 그중 `success`인 run 하나를 근거로 삼아라. 취소된 run을 완료로 세고 일찍 판정하지 마라.
 

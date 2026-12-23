@@ -220,7 +220,7 @@ npx shadcn@latest add [component-name]
 pnpm turbo run build --filter=blog
 ```
 
-`apps/blog` 프로덕션은 `promote.yml`이 Docker 이미지를 GHCR에 올리고 홈서버가 반영합니다(프리뷰는 Vercel Git 연동). 그 밖의 웹 앱은 Vercel, `apps/mumak-native`의 네이티브 바이너리 빌드는 EAS Build 영역입니다.
+`apps/blog` 프로덕션은 `promote.yml`이 배포합니다. Vercel 복귀 전환기라 GHCR(홈서버)과 Vercel production에 함께 올립니다(`dev.wannysim.com`은 Vercel Git 연동). 그 밖의 웹 앱은 Vercel, `apps/mumak-native`의 네이티브 바이너리 빌드는 EAS Build 영역입니다.
 
 ## UI 컴포넌트 사용법
 
