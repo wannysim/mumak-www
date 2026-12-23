@@ -17,7 +17,7 @@ const nextConfig = {
   // 인터랙션(spotify, 테마/언어 버튼 등)이 통째로 깨진다.
   allowedDevOrigins: ['blog.mumak.localhost', '*.blog.mumak.localhost'],
   // Vercel은 Next.js 16.3 build adapter가 배포 산출물을 생성한다. standalone은
-  // Docker/로컬/CI E2E 서버에만 필요하며 adapter와 함께 쓰면 trace 생성이 충돌한다.
+  // 로컬/CI E2E 서버에만 필요하며 adapter와 함께 쓰면 trace 생성이 충돌한다.
   ...(!isVercelBuild && { output: 'standalone' }),
   outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
   outputFileTracingIncludes: {
