@@ -1,5 +1,10 @@
 # 블로그 홈서버 이관 계획 (Vercel 탈출 · **Phase 2 완료**)
 
+> **Vercel 복귀 진행 중(2026-12-23 결정).** `promote.yml`이 GHCR과 Vercel production에 함께 배포한다.
+> DNS 전환 전까지 `wannysim.com`은 홈서버가 서빙한다. 순서: Vercel production 배포 확인 → Vercel에
+> `wannysim.com`·`www` 도메인 추가 → Cloudflare 레코드를 Vercel CNAME(DNS only)으로 변경 → 안정화 후
+> GHCR 단계·Dockerfile·홈서버 스택 제거. 롤백은 Cloudflare 레코드를 홈서버로 되돌린다.
+
 > 이관 기록(2026-09-17 develop 편입): 이 문서는 `docs/blog-homeserver-plan` 브랜치에 있던 루트
 > `plan.md`를 옮긴 것이다. Phase 1–2(컷오버)와 운영 런북은 지금도 유효하다. blog는 여전히
 > 홈서버에서 서빙되고 `promote.yml` → GHCR → Watchtower 경로가 그대로 돌아간다.
