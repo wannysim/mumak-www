@@ -19,6 +19,7 @@ on:
       - "**/.oxlintrc.json"
       - ".oxfmtrc.jsonc"
       - ".nvmrc"
+      - ".vercelignore"
       - ".github/workflows/**"
       - ".github/actions/**"
       - ".github/app-config/**"
