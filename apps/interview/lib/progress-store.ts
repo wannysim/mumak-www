@@ -2,6 +2,8 @@
 import { useSyncExternalStore } from 'react';
 
 import { parseCloudProgress, parseProgressWrite, type CloudProgress, type ProgressWrite } from '@/lib/cloud-progress';
+import { mergeLabs, recordLab } from '@/lib/lab/history';
+import type { Session } from '@/lib/lab/model';
 import { emptyProgress, parseProgress, STORAGE_KEY, type Progress } from '@/lib/progress';
 
 export type ProgressSnapshot = {
@@ -29,6 +31,8 @@ const TAB_KEY = 'next-stop:tab:v1';
 let snapshot = initial;
 let revision: string | null = null;
 let dirty = false;
+let labChanges: string[] | undefined;
+let device = '';
 let pending: ProgressWrite | null = null;
 let outboxKey = '';
 let loading = false;
@@ -48,7 +52,7 @@ function persist() {
     if (dirty) {
       localStorage.setItem(
         outboxKey,
-        JSON.stringify({ revision, progress: snapshot.progress, pending, updatedAt: Date.now() })
+        JSON.stringify({ revision, progress: snapshot.progress, pending, labChanges, updatedAt: Date.now() })
       );
     } else {
       localStorage.setItem(CACHE_KEY, JSON.stringify({ revision, progress: snapshot.progress }));
@@ -82,7 +86,7 @@ async function request(method: 'GET' | 'PUT', body?: ProgressWrite) {
   const response = await fetch('/api/progress', {
     method,
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Interview-Labs': '1' },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(12000),
   });
@@ -90,6 +94,15 @@ async function request(method: 'GET' | 'PUT', body?: ProgressWrite) {
   return { conflict: response.status === 409, document: parseCloudProgress(await response.json()) };
 }
 function conflict(document: CloudProgress) {
+  if (dirty && labChanges?.length && !snapshot.blocked) {
+    const edits = Object.fromEntries(labChanges.map(id => [id, snapshot.progress.labs![id]!]));
+    const labs = mergeLabs(document.progress.labs, edits);
+    revision = document.revision;
+    pending = null;
+    publish({ ready: true, progress: { ...document.progress, version: 2, labs }, status: 'saving' });
+    persist();
+    return;
+  }
   publish({
     ready: true,
     blocked: true,
@@ -223,6 +236,7 @@ async function load() {
     }
     sessionStorage.setItem(TAB_KEY, tab);
     outboxKey = OUTBOX_PREFIX + tab;
+    device = /^[a-f0-9-]{36}$/.test(tab) ? tab : crypto.randomUUID();
     const raw = localStorage.getItem(outboxKey);
     if (raw) {
       const value: unknown = JSON.parse(raw);
@@ -231,6 +245,14 @@ async function load() {
       if (value && typeof value === 'object' && 'pending' in value && value.pending)
         pending = parseProgressWrite(value.pending);
       dirty = true;
+      if (
+        value &&
+        typeof value === 'object' &&
+        'labChanges' in value &&
+        Array.isArray(value.labChanges) &&
+        value.labChanges.every(id => typeof id === 'string' && Object.hasOwn(document.progress.labs ?? {}, id))
+      )
+        labChanges = value.labChanges;
       localReady = true;
       snapshot = { ...snapshot, progress: document.progress, ready: true };
     } else {
@@ -290,7 +312,18 @@ function subscribe(listener: () => void) {
     }
   };
 }
-export function saveProgress(update: (value: Progress) => Progress, force = false) {
+export function saveLab(before: Session, next: Session, toggle = false) {
+  return saveProgress(
+    p => ({
+      ...p,
+      version: 2,
+      labs: { ...p.labs, [next.id]: recordLab(p.labs?.[next.id], before, next, device, toggle) },
+    }),
+    false,
+    next.id
+  );
+}
+export function saveProgress(update: (value: Progress) => Progress, force = false, labId?: string) {
   if (!outboxKey) return false;
   if (((!initialized && !localReady) || snapshot.blocked) && !force) return false;
   // Even an import/reset cannot silently bypass a remote conflict.
@@ -306,6 +339,7 @@ export function saveProgress(update: (value: Progress) => Progress, force = fals
     return false;
   }
   if (same(progress, snapshot.progress) && !snapshot.blocked) return true;
+  labChanges = labId && (!dirty || labChanges) ? [...new Set([...(dirty ? labChanges! : []), labId])] : undefined;
   dirty = true;
   publish({ progress, ready: true, blocked: false, unreadableLocal: false, status: 'saving' });
   persist();

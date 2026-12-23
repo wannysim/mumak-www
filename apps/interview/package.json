@@ -29,6 +29,8 @@
   "dependencies": {
     "@mumak/session": "workspace:*",
     "@mumak/ui": "workspace:*",
+    "acorn": "8.19.0",
+    "acorn-walk": "8.3.5",
     "lucide-react": "catalog:",
     "next": "catalog:",
     "next-themes": "catalog:",

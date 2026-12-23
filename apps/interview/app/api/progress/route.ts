@@ -6,7 +6,7 @@ import { readCloudProgress, writeCloudProgress } from '@/lib/progress-repository
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 function json(value: unknown, status = 200) {
-  return Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store' } });
+  return Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store', 'X-Interview-Labs': '1' } });
 }
 export async function GET(request: Request) {
   const status = await authorizeRequest(request);
@@ -42,6 +42,15 @@ export async function PUT(request: Request) {
     return json({ error: 'invalid' }, 400);
   }
   try {
+    // Older clients omit labs even when editing an unrelated note.
+    if (write.baseRevision && !request.headers.has('X-Interview-Labs') && !write.progress.labs) {
+      const current = await readCloudProgress();
+      if (current.revision === write.baseRevision && current.progress.labs) {
+        write.progress = { ...write.progress, version: 2, labs: current.progress.labs };
+        if (Buffer.byteLength(JSON.stringify(write.progress)) > MAX_BACKUP_BYTES)
+          return json({ error: 'too_large' }, 413);
+      }
+    }
     const result = await writeCloudProgress(write);
     return json(result.document, result.accepted ? 200 : 409);
   } catch {

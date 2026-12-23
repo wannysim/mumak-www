@@ -15,9 +15,12 @@ import {
 import type { Question } from '@/lib/curriculum';
 import { answerLimit, type AnswerCard } from '@/lib/interview-stops';
 import { remainingSeconds, type Session } from '@/lib/progress';
-import { drawTerminalHints, type HintPlace, type TerminalHint } from '@/lib/terminal-hints';
+import { drawTerminalHints, createTerminalPointer, type TerminalHint } from '@/lib/terminal-hints';
+import { createTerminalLab } from '@/lib/terminal-lab';
+import type { LabHistory } from '@/lib/terminal-lab-history';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
 import { TerminalSessionExpired } from '@/lib/terminal-progress';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette as palette, terminalTheme } from '@/lib/terminal-theme';
 
 const ink = { fg: palette.text, bg: palette.background } satisfies StyleInput;
@@ -31,8 +34,13 @@ type Line = { text: string; style: StyleInput; option?: number };
 /** The key a click on a footer hint stands for. */
 const hintKeys: Record<string, Partial<Key>> = {
   Enter: { name: 'enter' },
+  '↑': { name: 'up' },
+  '↓': { name: 'down' },
+  PgUp: { name: 'pageup' },
+  PgDn: { name: 'pagedown' },
   Esc: { name: 'escape' },
   Tab: { name: 'tab' },
+  L: { name: 'char', text: 'l', base: 'l' },
   P: { name: 'char', text: 'p', base: 'p' },
   R: { name: 'char', text: 'r', base: 'r' },
   '?': { name: 'char', text: '?', base: '?' },
@@ -56,6 +64,7 @@ function displayText(value: string) {
 }
 
 type PracticeOptions = {
+  history?: LabHistory;
   nextPractice: () => { quiz: Question; topic: AnswerTopic };
   initialCount: number;
   startWithAnswer: boolean;
@@ -95,7 +104,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
   let expired = false;
   let receipt: string | undefined;
   let choiceRows = new Map<number, number>();
-  let hintPlaces: HintPlace[] = [];
+  const pointer = createTerminalPointer();
 
   function save(entry: Result) {
     pending = true;
@@ -265,7 +274,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     const hints: TerminalHint[] = options.openMenu ? [['Ctrl+G', '메뉴']] : [];
     if (result) {
       if (error && !expired) hints.push(['R', '재시도']);
-      if (mode === 'quiz') hints.push(['P', '원리 그림']);
+      if (mode === 'quiz') hints.push(['L', '직접 실험'], ['P', '원리 그림']);
       if (saved) hints.push(['Enter', '다음 문제']);
     } else {
       hints.push(['↑/↓', '이동'], [`1–${quiz.choices.length}`, '선택'], ['Enter', '채점'], ['?', '복습']);
@@ -283,7 +292,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     mouse: true,
     view(frame) {
       choiceRows = new Map();
-      hintPlaces = [];
+      pointer.reset();
       if (guide) return guide.view(frame);
       const { rows, columns } = frame.rect;
       paint(frame, frame.rect, ink);
@@ -337,7 +346,7 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
 
       const editing = mode === 'answer' && !result;
-      const footer = drawTerminalHints(frame, shortcuts(editing), pad, editing ? undefined : hintPlaces);
+      const footer = drawTerminalHints(frame, shortcuts(editing), pad, editing || pending ? undefined : pointer);
       const contentY = rows >= 18 ? 6 : 5;
       const editorRows = editing ? Math.max(1, Math.min(3, footer - contentY - 3)) : 0;
       const editorTitle = footer - editorRows - 1;
@@ -404,8 +413,9 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
     },
     keys(key, frame) {
       if (guide) return guide.keys(key, frame);
+      const hint = pointer.read(key);
       if (key.mouse) {
-        const { action, button, x, y } = key.mouse;
+        const { action, button, y } = key.mouse;
         if (action === 'scroll-up' || action === 'scroll-down') {
           offset += action === 'scroll-up' ? -3 : 3;
           return true;
@@ -413,20 +423,19 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
         const option = choiceRows.get(y);
         if (option !== undefined && !pending && (action === 'move' || (action === 'press' && button === 'left'))) {
           // The pointer only moves the highlight. Grading stays a separate step, as with the number keys.
-          const changed = selected !== option;
           selected = option;
-          return changed;
+          return true;
         }
-        if (action !== 'press' || button !== 'left') return false;
-        const hint = hintPlaces.find(place => place.y === y && x >= place.x && x < place.x + place.width);
-        const stands = hint && hintKeys[hint.key];
+        if (action === 'move') return true;
+        const stands = hint && hintKeys[hint];
         return stands ? screen.keys!({ ...key, mouse: undefined, alone: true, ...stands }, frame) : false;
       }
-      if (matchesShortcut(key, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
+      const shortcut = shortcutKey(key);
+      if (matchesShortcut(shortcut, 'ctrl+g') && !pending && (mode === 'quiz' || result) && options.openMenu) {
         options.openMenu(receipt);
         return true;
       }
-      if (matchesShortcut(key, 'ctrl+c')) {
+      if (matchesShortcut(shortcut, 'ctrl+c')) {
         close(true);
         return true;
       }
@@ -444,16 +453,20 @@ export function createPracticeScreen(options: PracticeOptions): AppOptions {
       }
       if (pending) return true;
       if (result) {
-        if (mode === 'quiz' && matchesShortcut(key, 'p')) {
-          guide = createPrincipleGuide(quiz.id, interrupted => {
-            guide = undefined;
-            if (interrupted) close(true);
-          });
+        if (mode === 'quiz' && (matchesShortcut(shortcut, 'p') || matchesShortcut(shortcut, 'l'))) {
+          guide = (matchesShortcut(shortcut, 'l') ? createTerminalLab : createPrincipleGuide)(
+            quiz.id,
+            interrupted => {
+              guide = undefined;
+              if (interrupted) close(true);
+            },
+            options.history
+          );
         } else if (
           error &&
           !expired &&
           key.name === 'char' &&
-          key.text.toLowerCase() === 'r' &&
+          shortcut.text.toLowerCase() === 'r' &&
           key.alone &&
           !key.ctrl &&
           !key.alt

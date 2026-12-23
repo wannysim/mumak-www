@@ -13,7 +13,8 @@ import {
 import { principles } from '@/lib/principles';
 import type { Progress } from '@/lib/progress';
 import { currentLesson, gradeRecall, nextVisit, retryMissed, startRecall, whenLabel } from '@/lib/recall';
-import { drawTerminalHints, type HintPlace, type TerminalHint } from '@/lib/terminal-hints';
+import { drawTerminalHints, createTerminalPointer, hoverStyle, type TerminalHint } from '@/lib/terminal-hints';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 type RecallOptions = {
@@ -42,7 +43,7 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
   let error = '';
   let offset = 0;
   let limit = 0;
-  let regions: (HintPlace & { press: string })[] = [];
+  const pointer = createTerminalPointer();
 
   function reveal(known: boolean) {
     missed = new Set(known ? [] : [0, 1, 2, 3]);
@@ -197,19 +198,7 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
     paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
     const width = Math.max(1, frame.rect.columns - 4);
     const screen = body(width);
-    regions = [];
-    const places: HintPlace[] = [];
-    const footer = drawTerminalHints(frame, screen.hints, 2, places);
-    for (const place of places) {
-      const press = {
-        Esc: 'close',
-        Enter: 'enter',
-        H: 'cue',
-        N: 'unknown',
-        R: currentLesson(session) ? 'reason' : 'retry',
-      }[place.key];
-      if (press) regions.push({ ...place, press });
-    }
+    const footer = drawTerminalHints(frame, screen.hints, 2, pointer);
     const total = session.queue.length;
     const count = total ? `${Math.min(session.index + 1, total)} / ${total}` : '';
     text(frame, 2, 1, truncate(screen.head, Math.max(1, width - widthOf(count) - 1)), frame.theme.muted);
@@ -238,14 +227,16 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
     limit = Math.max(0, rows.length - page);
     offset = Math.min(offset, limit);
     rows.slice(offset, offset + page).forEach((row, index) => {
-      text(frame, 2, index + 5, row.value, row.style);
-      if (row.press) regions.push({ key: row.press, x: 2, y: index + 5, width, press: row.press });
+      const on = row.press && pointer.register(row.press, 2, index + 5, width);
+      text(frame, 2, index + 5, row.value, on ? hoverStyle : row.style);
     });
     if (status) text(frame, 2, footer - 1, truncate(screen.status, width), error ? missedStyle : frame.theme.muted);
   }
 
   const keys: NonNullable<AppOptions['keys']> = key => {
-    if (matchesShortcut(key, 'ctrl+c')) {
+    const shortcut = shortcutKey(key);
+    const hit = pointer.read(key);
+    if (matchesShortcut(shortcut, 'ctrl+c')) {
       options.close(true);
       return true;
     }
@@ -253,19 +244,24 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
       const { mouse } = key;
       if (!mouse) return false;
       if (mouse.action === 'scroll-up' || mouse.action === 'scroll-down') return act(mouse.action.slice(7));
-      if (mouse.action !== 'press' || mouse.button !== 'left') return false;
-      const hit = regions.find(
-        region => region.y === mouse.y && mouse.x >= region.x && mouse.x < region.x + region.width
-      );
-      return hit ? act(hit.press) : false;
+      if (mouse.action === 'move') return true;
+      if (!hit) return false;
+      const action = {
+        Esc: 'close',
+        Enter: 'enter',
+        H: 'cue',
+        N: 'unknown',
+        R: currentLesson(session) ? 'reason' : 'retry',
+      }[hit];
+      return act(action ?? hit);
     }
     if (key.name === 'escape') return act('close');
     if (key.name === 'enter') return key.alone && act('enter');
     if (key.name === 'up' || key.name === 'down') return act(key.name);
     if (key.name !== 'char' || key.ctrl || key.alt) return false;
-    const letter = key.text.toLowerCase();
+    const letter = shortcut.text.toLowerCase();
     return act({ h: 'cue', n: 'unknown', r: currentLesson(session) ? 'reason' : 'retry' }[letter] ?? letter);
   };
 
-  return { view, keys, theme: terminalTheme, mouse: { motion: false } };
+  return { view, keys, theme: terminalTheme, mouse: true };
 }

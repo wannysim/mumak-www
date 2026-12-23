@@ -1,8 +1,9 @@
 import { workerSource } from '@/lib/code-worker';
 import type { CodeTest } from '@/lib/curriculum';
+import type { Step } from '@/lib/lab/scenario';
 
 type TestResult = { label: string; passed: boolean; detail: string };
-export type RunResult = { results: TestResult[]; error?: string };
+export type RunResult = { results: TestResult[]; error?: string; steps?: Step[] };
 
 // User code is evaluated only in a disposable Worker created by an opaque-origin frame.
 // Blob workers inherit the frame CSP: no network, no parent-origin storage/cookies.
@@ -11,10 +12,21 @@ export function runCode(code: string, tests: CodeTest[], signal?: AbortSignal): 
   return runInBrowser({ code, tests, source: workerSource }, signal);
 }
 
+export async function traceCode(code: string, tests: CodeTest[], signal?: AbortSignal): Promise<RunResult> {
+  try {
+    const { instrument } = await import('@/lib/instrument');
+    return await runInBrowser({ ...instrument(code, !tests.length), tests, source: workerSource }, signal);
+  } catch (error) {
+    return { results: [], error: error instanceof Error ? error.message : '코드를 분석할 수 없어요.' };
+  }
+}
+
 export function runInBrowser(
-  { code, tests, source }: { code: string; tests: CodeTest[]; source: string },
+  { code, tests, source, hook }: { code: string; tests: CodeTest[]; source: string; hook?: string },
   signal?: AbortSignal
 ): Promise<RunResult> {
+  if (code.length > (hook ? 400000 : 20000) || (hook && tests.length > 1))
+    return Promise.resolve({ results: [], error: '실행 입력 제한을 초과했어요.' });
   if (signal?.aborted) return Promise.resolve({ results: [], error: '실행이 취소됐어요.' });
   return new Promise(resolve => {
     const frame = document.createElement('iframe');
@@ -42,12 +54,30 @@ export function runInBrowser(
     function receive(event: MessageEvent) {
       if (event.source !== frame.contentWindow || event.data?.id !== id) return;
       if (event.data.ready) {
-        frame.contentWindow?.postMessage({ id, code, tests }, '*');
+        frame.contentWindow?.postMessage({ id, code, tests, hook }, '*');
         return;
       }
       const result = event.data.result;
       if (
         result &&
+        (result.steps === undefined ||
+          (hook &&
+            Array.isArray(result.steps) &&
+            result.steps.length <= 200 &&
+            result.steps.every(
+              (s: Step) =>
+                s &&
+                typeof s.line === 'number' &&
+                Number.isInteger(s.line) &&
+                s.line >= 0 &&
+                s.line <= 20001 &&
+                typeof s.action === 'string' &&
+                s.action.length <= 60 &&
+                typeof s.state === 'string' &&
+                s.state.length <= 1000 &&
+                typeof s.why === 'string' &&
+                s.why.length <= 200
+            ))) &&
         Array.isArray(result.results) &&
         result.results.length <= tests.length &&
         result.results.every(
@@ -56,12 +86,14 @@ export function runInBrowser(
             typeof item === 'object' &&
             'label' in item &&
             typeof item.label === 'string' &&
+            item.label.length <= 500 &&
             'passed' in item &&
             typeof item.passed === 'boolean' &&
             'detail' in item &&
-            typeof item.detail === 'string'
+            typeof item.detail === 'string' &&
+            item.detail.length <= 10000
         ) &&
-        (result.error === undefined || typeof result.error === 'string')
+        (result.error === undefined || (typeof result.error === 'string' && result.error.length <= 500))
       )
         finish(result);
       else finish({ results: [], error: '실행 결과 형식이 올바르지 않아요.' });

@@ -1,9 +1,11 @@
 import { ArrowUpRight, Bookmark, CheckCircle2, Code2, Search } from 'lucide-react';
 import { useState } from 'react';
 
+import { LearningLab } from '@/components/learning-lab';
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
 import { filters, filterExercises } from '@/lib/exercise-filters';
+import { labSummary, labDetail } from '@/lib/lab/history';
 import { categories, difficulties } from '@/lib/problems/types';
 import { reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 
@@ -21,6 +23,26 @@ export function ExerciseLibrary({
   const [selection, setSelection] = useState({ filter: initialFilter, category: '전체', difficulty: '전체' });
   const [search, setSearch] = useState('');
   const { filter, category, difficulty } = selection;
+  const total = questions.length + codeProblems.length;
+  const summary = labSummary(progress.labs, total);
+  const [review, setReview] = useState<string>();
+  function labReview(id: string) {
+    const record = progress.labs?.[id];
+    return record ? (
+      <div className="mt-1 px-2">
+        <button
+          type="button"
+          aria-expanded={review === id}
+          className="min-h-10 text-left text-xs font-semibold text-primary"
+          onClick={() => setReview(review === id ? undefined : id)}
+        >
+          {review === id ? '실험 접기' : record.position && !record.finished ? '실험 이어하기' : '실험 복습하기'} ·{' '}
+          {labDetail(record)}
+        </button>
+        {review === id && <LearningLab key={id} id={id} />}
+      </div>
+    ) : null;
+  }
   const solved = understoodIds(progress);
   const [opened] = useState(() => Date.now());
   const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, reviewQueue(progress, opened));
@@ -41,6 +63,11 @@ export function ExerciseLibrary({
         코드 {codeProblems.length}문제 · 개념 {questions.length}문제. 기본부터 실전·심화까지, 설명과 구현을 함께
         연습해요.
       </p>
+      <div className="mb-5 grid gap-2 rounded-2xl bg-muted/60 p-4 text-sm">
+        <strong>직접 실험 · {summary.text}</strong>
+        <progress aria-label="학습 완료" className="h-2 w-full accent-primary" value={summary.completed} max={total} />
+        <p className="text-xs text-muted-foreground">‘이해했어요’로 표시해도 언제든 복습할 수 있어요.</p>
+      </div>
       <details className="mb-5 rounded-2xl border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">추천 순서 · 윈도우와 연결 리스트 집중 훈련</summary>
         <div className="mt-4 space-y-2 text-xs leading-6 text-muted-foreground">
@@ -169,55 +196,60 @@ export function ExerciseLibrary({
       </p>
       <div className="space-y-3">
         {visibleQuestions.map(q => (
-          <button
-            key={q.id}
-            onClick={() => onQuestion(q.id)}
-            className="flex w-full items-center gap-4 rounded-2xl border bg-card p-5 text-left hover:border-primary/40"
-          >
-            <span
-              className={`grid size-10 shrink-0 place-items-center rounded-full ${solved.has(q.id) ? 'bg-(--success) text-(color:--success-foreground)' : 'bg-secondary text-primary'}`}
+          <div key={q.id}>
+            <button
+              onClick={() => onQuestion(q.id)}
+              className="flex w-full items-center gap-4 rounded-2xl border bg-card p-5 text-left hover:border-primary/40"
             >
-              {solved.has(q.id) ? (
-                <CheckCircle2 className="size-5" aria-label="이해함" />
-              ) : (
-                <span className="text-xs font-bold">{String(questions.indexOf(q) + 1).padStart(2, '0')}</span>
+              <span
+                className={`grid size-10 shrink-0 place-items-center rounded-full ${solved.has(q.id) ? 'bg-(--success) text-(color:--success-foreground)' : 'bg-secondary text-primary'}`}
+              >
+                {solved.has(q.id) ? (
+                  <CheckCircle2 className="size-5" aria-label="이해함" />
+                ) : (
+                  <span className="text-xs font-bold">{String(questions.indexOf(q) + 1).padStart(2, '0')}</span>
+                )}
+              </span>
+              <div className="flex-1">
+                <p className="mb-1 text-[11px] text-muted-foreground">
+                  {q.topic} · {q.minutes}분{!progress.labs?.[q.id] && ' · 실험 미학습'}
+                </p>
+                <h2 className="text-sm font-semibold sm:text-base">{q.title}</h2>
+              </div>
+              {progress.review.includes(q.id) && (
+                <Bookmark className="size-4 shrink-0 text-primary" aria-label="다시 보기" />
               )}
-            </span>
-            <div className="flex-1">
-              <p className="mb-1 text-[11px] text-muted-foreground">
-                {q.topic} · {q.minutes}분
-              </p>
-              <h2 className="text-sm font-semibold sm:text-base">{q.title}</h2>
-            </div>
-            {progress.review.includes(q.id) && (
-              <Bookmark className="size-4 shrink-0 text-primary" aria-label="다시 보기" />
-            )}
-            <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          </button>
+              <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+            {labReview(q.id)}
+          </div>
         ))}
         {visibleCode.map(p => (
-          <button
-            key={p.id}
-            onClick={() => onCode(p.id)}
-            className="flex w-full items-center gap-4 rounded-2xl border bg-card p-5 text-left hover:border-primary/40"
-          >
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--warning) text-(color:--warning-foreground)">
-              <Code2 className="size-5" aria-hidden />
-            </span>
-            <div className="flex-1">
-              <p className="mb-1 text-[11px] text-muted-foreground">
-                {p.category} · {p.difficulty} · {p.minutes}분{p.source && ` · ${p.source.label}`}
-              </p>
-              <h2 className="text-sm font-semibold sm:text-base">{p.title}</h2>
-            </div>
-            {progress.review.includes(p.id) && (
-              <Bookmark className="size-4 shrink-0 text-primary" aria-label="다시 보기" />
-            )}
-            {solved.has(p.id) && (
-              <CheckCircle2 className="size-4 text-(color:--success-foreground)" aria-label="통과함" />
-            )}
-            <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          </button>
+          <div key={p.id}>
+            <button
+              onClick={() => onCode(p.id)}
+              className="flex w-full items-center gap-4 rounded-2xl border bg-card p-5 text-left hover:border-primary/40"
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--warning) text-(color:--warning-foreground)">
+                <Code2 className="size-5" aria-hidden />
+              </span>
+              <div className="flex-1">
+                <p className="mb-1 text-[11px] text-muted-foreground">
+                  {p.category} · {p.difficulty} · {p.minutes}분{!progress.labs?.[p.id] && ' · 실험 미학습'}
+                  {p.source && ` · ${p.source.label}`}
+                </p>
+                <h2 className="text-sm font-semibold sm:text-base">{p.title}</h2>
+              </div>
+              {progress.review.includes(p.id) && (
+                <Bookmark className="size-4 shrink-0 text-primary" aria-label="다시 보기" />
+              )}
+              {solved.has(p.id) && (
+                <CheckCircle2 className="size-4 text-(color:--success-foreground)" aria-label="통과함" />
+              )}
+              <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+            {labReview(p.id)}
+          </div>
         ))}
       </div>
       {!visibleQuestions.length && !visibleCode.length && (

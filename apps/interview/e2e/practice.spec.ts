@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { codeProblems } from '../lib/curriculum';
+import { recordLab } from '../lib/lab/history';
+import { labs, present, start } from '../lib/lab/model';
 import { cloudFixture } from './cloud-fixture';
 
 const key = 'e2e-only-key-never-for-production-12345678';
-async function login(page: Page) {
-  await cloudFixture().attach(page);
+async function login(page: Page, cloud = cloudFixture()) {
+  await cloud.attach(page);
   await page.goto('/');
   await page.getByLabel('접속 키', { exact: true }).fill(key);
   await page.getByRole('button', { name: '연습실 들어가기' }).click();
@@ -73,6 +75,7 @@ test('principle diagrams hide transfer answers and connect lessons on quiz and c
   await expect(page.getByText(/그림으로 보는 원리/)).toHaveCount(0);
   await page.getByRole('button', { name: '아니야', exact: true }).click();
   await page.getByText(/그림으로 보는 원리/).click();
+  await page.getByText('원리 요약으로 복습').click();
   await expect(page.getByText('마이크로태스크', { exact: true })).toBeVisible();
   await expect(page.getByText(/A D C E B/)).toBeHidden();
   await page.getByText('예측한 뒤 이유 확인').click();
@@ -85,6 +88,7 @@ test('principle diagrams hide transfer answers and connect lessons on quiz and c
   await tab(page, '문제');
   await page.getByRole('button', { name: /장바구니 합계 계산/ }).click();
   await page.getByText(/그림으로 보는 원리/).click();
+  await page.getByText('원리 요약으로 복습').click();
   await expect(page.getByText('250 − 80 = 170')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
@@ -280,10 +284,11 @@ test('uncertain prediction can be reread without grading a second attempt', asyn
   await page.getByRole('button', { name: '5분 연습 출발' }).click();
   await page.getByRole('button', { name: '잘 모르겠어' }).click();
   await expect(page.getByRole('status')).toContainText('다시 보기에 담았어요');
-  const snippet = page.locator('pre').filter({ hasText: "console.log('A')" });
+  const reread = page.getByText('코드 다시 보기', { exact: true });
+  const snippet = page.locator('details').filter({ has: reread }).locator('pre');
+  await expect(snippet).toContainText("console.log('A')");
   await expect(snippet).toBeHidden();
   await expect(page.getByRole('status')).toBeFocused();
-  const reread = page.getByText('코드 다시 보기', { exact: true });
   await reread.press('Enter');
   await expect(snippet).toBeVisible();
   await reread.press('Space');
@@ -350,4 +355,201 @@ test('a lucky guess appears in review and code solutions can be reread from home
   await tab(page, '오늘');
   await page.getByText(/지난 해설 이어 읽기 · 장바구니/).click();
   await expect(page.locator('details[open] code')).toContainText('function solve');
+});
+
+test('replays a single React event, commits and clicks again at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await page.getByRole('button', { name: '아니야', exact: true }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: '다음 원리 →' }).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  await lab.getByLabel('결과 예측').fill('4');
+  await expect(lab.getByText(/예측 일치/)).toHaveCount(0);
+  const state = start('state-snapshot');
+  for (const step of state.steps) {
+    await lab.getByRole('button', { name: /^(실험 시작|다음 단계|다음 렌더링)$/ }).click();
+    await expect(lab.getByText(step.action, { exact: true })).toBeVisible();
+    await expect(lab.getByText(step.state, { exact: true })).toBeVisible();
+    await expect(lab.getByText(step.why, { exact: true })).toBeVisible();
+  }
+  await expect(lab.getByText('예측 일치 · 결과 4')).toBeVisible();
+  await lab.getByLabel('면접 답변 연습').fill('같은 렌더의 count는 0이에요.');
+  await expect(lab.getByText(/교체 이후부터/)).toHaveCount(0);
+  await lab.getByRole('button', { name: '답변 예시 확인' }).click();
+  await expect(lab.getByText(/교체 이후부터/)).toBeVisible();
+  await lab.getByRole('button', { name: '이전 단계' }).click();
+  await expect(lab.getByText('새 count 4 · 화면 0', { exact: true })).toBeVisible();
+  await lab.getByRole('button', { name: '다음 단계' }).click();
+  await lab.getByRole('button', { name: '새 렌더에서 다시 클릭' }).click();
+  await lab.getByRole('button', { name: '실험 시작' }).click();
+  await expect(lab.getByText(/핸들러 4 · 화면 4/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('replays drafts and isolated scripts, discards stale frames and cancels on navigation', async ({ page }) => {
+  await login(page);
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /장바구니 합계 계산/ }).click();
+  const editor = page.getByRole('textbox', { name: 'JavaScript 코드' });
+  await editor.fill('function solve(items){ return items.length; }');
+  await page.getByText(/실행 단계 따라가기/).click();
+  const run = page.getByRole('button', { name: '실행 단계 만들기' });
+  await run.click();
+  await expect(page.getByText(/1행 · 함수 진입/)).toBeVisible();
+  await page.getByRole('button', { name: '마지막 단계' }).click();
+  await expect(
+    page.getByText('실행 결과 → ' + (codeProblems[0]!.tests[0]!.args[0] as unknown[]).length, { exact: true })
+  ).toBeVisible();
+  await editor.fill('function solve(){return 1}');
+  await expect(page.getByRole('button', { name: '마지막 단계' })).toHaveCount(0);
+  await page.getByLabel('실행 입력').selectOption('-1');
+  const free = page.getByLabel('자유 실험 코드');
+  await free.fill('let x = 1;\nx += 7;\nconsole.log(x);');
+  await run.click();
+  await expect(page.getByText('x = 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '다음 단계' }).click();
+  await expect(page.getByText('x = 8', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '이전 단계' }).click();
+  await expect(page.getByText('x = 1', { exact: true })).toBeVisible();
+  await free.fill("const a = await Promise.resolve(2); await Promise.reject(Error('awaited'));");
+  await run.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'awaited' })).toBeVisible();
+  await free.fill('while(true){}');
+  await run.click();
+  await expect(page.getByText(/2초 실행 제한에 도달/)).toBeVisible();
+  await run.click();
+  await page.getByRole('button', { name: '실행 취소' }).click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await run.click();
+  await expect(page.locator('iframe')).toHaveCount(1);
+  await page.getByRole('button', { name: '문제 목록', exact: true }).click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('shows annotated event-loop code and returns to the callback line at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await page.getByRole('button', { name: '아니야', exact: true }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const promise = lab.getByText("Promise.resolve().then(() => console.log('C')); // 마이크로태스크 등록", {
+    exact: true,
+  });
+  await expect(lab.getByText("console.log('A'); // 동기 출력", { exact: true })).toBeVisible();
+  await expect(promise).toBeVisible();
+  const inactive = await promise.evaluate(line => getComputedStyle(line).backgroundColor);
+  for (let i = 0; i < 6; i++) await lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  await expect(lab.getByText("console.log('C'); // Promise 콜백 실행", { exact: true })).toBeVisible();
+  await expect(promise).not.toHaveCSS('background-color', inactive);
+  await lab.getByRole('button', { name: '다음 단계' }).click();
+  await expect(promise).toHaveCSS('background-color', inactive);
+  await expect(lab.getByText('결과 A D C B', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('resumes offline labs and keeps the learned flag across repeated reviews without grading', async ({ page }) => {
+  const cloud = cloudFixture();
+  const prior = start('event-loop');
+  cloud.document.progress.version = 2;
+  cloud.document.progress.labs = { 'event-loop': recordLab(undefined, prior, prior, crypto.randomUUID()) };
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page, cloud);
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /장바구니 합계 계산/ }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const state = start('cart');
+  const advance = () => lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  cloud.offline = true;
+  await lab.getByLabel('결과 예측').fill(state.answer);
+  await expect(lab.getByLabel('결과 예측')).toHaveValue('170');
+  await advance();
+  await page.getByRole('button', { name: '문제 목록', exact: true }).click();
+  await page.getByRole('button', { name: /실험 이어하기/ }).click();
+  await expect(lab.getByText(state.steps[0]!.state, { exact: true })).toBeVisible();
+  for (let i = 1; i < state.steps.length; i++) await advance();
+  await expect(lab.getByText(/예측 일치/)).toBeVisible();
+  await lab.getByLabel('면접 답변 연습').fill('각 품목부터 계산');
+  const mark = lab.getByRole('button', { name: '이해했어요' });
+  await mark.click();
+  await expect(page.getByRole('progressbar', { name: '학습 완료' })).toHaveAttribute('value', '1');
+  expect(cloud.document.progress.labs?.cart).toBeUndefined();
+  // Another device has saved an unrelated note during the offline review.
+  cloud.document.revision = crypto.randomUUID();
+  delete cloud.document.progress.labs;
+  cloud.document.progress.notes['ownership:0'] = '다른 기기 메모';
+  cloud.offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => cloud.document.progress.labs?.cart?.mark?.on).toBe(true);
+  expect(cloud.document.progress.notes['ownership:0']).toBe('다른 기기 메모');
+  expect(cloud.document.progress.labs).not.toHaveProperty('event-loop');
+  await page.reload();
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /실험 복습하기/ }).click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await expect(lab.getByLabel('면접 답변 연습')).toHaveValue('각 품목부터 계산');
+  await lab.getByRole('button', { name: '다시 실험' }).click();
+  await expect(lab.getByLabel('결과 예측')).toHaveValue('');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  for (let i = 0; i < state.steps.length; i++) await advance();
+  await expect(lab.getByText(/학습 완료 · 2회/)).toBeVisible();
+  await lab.getByText('지난 답변 보기').click();
+  await expect(lab.getByText('각 품목부터 계산')).toBeVisible();
+  await mark.click();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await expect(lab.getByText(/실험 완료 · 2회/)).toBeVisible();
+  await expect(page.getByLabel('동기화 상태')).toHaveText('서버 저장 완료');
+  expect(cloud.document.progress.attempts).toEqual([]);
+  await tab(page, '기록');
+  await expect(page.getByRole('heading', { name: '직접 실험 기록' })).toBeVisible();
+  await page.getByText(/장바구니 합계 계산/).click();
+  await expect(page.getByText(/내 답변 · 각 품목부터 계산/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('matches the console of the displayed event-loop examples in a real browser', async ({ page }) => {
+  const output: string[] = [];
+  page.on('console', message => {
+    if (message.type() === 'log') output.push(message.text());
+  });
+  // Only the fixed curriculum examples, in a fresh browser page.
+  for (const input of labs.get('event-loop')!.samples) {
+    const session = start('event-loop', input);
+    output.length = 0;
+    await page.addScriptTag({ content: present(session).code! });
+    await expect.poll(() => output.join(' ')).toBe(session.answer);
+  }
+});
+
+test('changes the nesting direction and shows the inner registration as its own step', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await page.getByRole('button', { name: '아니야', exact: true }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const examples = lab.getByRole('combobox', { name: '예제 비교' });
+  const next = () => lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  for (const [label, queued, answer] of [
+    ['4. Promise 안의 타이머', '마이크로 [] · 태스크 [D,C]', 'A E B D C'],
+    ['5. 타이머 안의 Promise', '마이크로 [C] · 태스크 [D]', 'A E B C D'],
+  ] as const) {
+    await examples.selectOption({ label });
+    await expect(lab.getByLabel('결과 예측')).toHaveValue('');
+    await lab.getByLabel('결과 예측').fill(answer);
+    for (let i = 0; i < 6; i++) await next();
+    const before = lab.getByText('스택 B · 마이크로 [] · 태스크 [D] · 콘솔 A E B', { exact: true });
+    await expect(before).toBeVisible();
+    await next();
+    await expect(lab.getByText('스택 B · ' + queued + ' · 콘솔 A E B', { exact: true })).toBeVisible();
+    await expect(lab.getByText(/예측 일치/)).toHaveCount(0);
+    await lab.getByRole('button', { name: '이전 단계' }).click();
+    await expect(before).toBeVisible();
+    for (let i = 0; i < 3; i++) await next();
+    await expect(lab.getByText('예측 일치 · 결과 ' + answer)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  }
 });

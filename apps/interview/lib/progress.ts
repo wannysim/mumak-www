@@ -1,11 +1,13 @@
 import { codeProblems, questions, stories } from '@/lib/curriculum';
 import { cardLimit, completedWeeks, validCard, type AnswerCard } from '@/lib/interview-stops';
+import { validLabs, type LabRecords } from '@/lib/lab/history';
 import { compactHistory, dueIds } from '@/lib/spacing';
 
 type Attempt = { id: string; correct: boolean; at: number };
 export type Session = { minutes: number; remaining: number; deadline: number | null; questionId: string };
 export type Progress = {
   version: 1 | 2;
+  labs?: LabRecords;
   lastExplanation?: string;
   uncertain?: string[];
   attempts: Attempt[];
@@ -85,6 +87,7 @@ export function parseProgress(raw: string): Progress {
     (value.cards !== undefined &&
       (!Array.isArray(value.cards) || value.cards.length > cardLimit || !value.cards.every(validCard))) ||
     !attemptList(value.attempts) ||
+    (value.labs !== undefined && (value.version !== 2 || !validLabs(value.labs, exerciseIds))) ||
     (value.recalls !== undefined && (value.version !== 2 || !attemptList(value.recalls))) ||
     !Array.isArray(value.review) ||
     value.review.length > exerciseIds.size ||
@@ -112,6 +115,7 @@ export function parseProgress(raw: string): Progress {
   }
   return {
     version: value.version,
+    ...(value.labs !== undefined && { labs: value.labs }),
     ...(value.completedWeeks !== undefined && { completedWeeks: value.completedWeeks as string[] }),
     ...(typeof value.lastExplanation === 'string' && { lastExplanation: value.lastExplanation }),
     ...(Array.isArray(value.uncertain) && { uncertain: [...new Set<string>(value.uncertain)] }),

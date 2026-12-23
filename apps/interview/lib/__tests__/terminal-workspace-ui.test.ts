@@ -67,3 +67,27 @@ describe('terminal keyboard hints', () => {
     expect(finish).toHaveBeenCalledWith('');
   });
 });
+
+it('submits the current draft and search query from the hovered footer only on click', () => {
+  const finish = vi.fn();
+  const doc = createTestApp({
+    ...createTerminalDocument('메모', '첫 줄\n' + '설명\n'.repeat(20), { value: '', maxLength: 80 }, finish),
+    columns: 32,
+    rows: 16,
+  });
+  doc.type('test');
+  const down = doc.find('PgDn')!;
+  doc.click(down.x, down.y);
+  expect(doc.find('첫 줄')).toBeNull();
+  const save = doc.find('저장')!;
+  doc.input(`\x1b[<35;${save.x + 1};${save.y + 1}M`);
+  expect(doc.cell(save.x, save.y).inverse).toBe(true);
+  expect(finish).not.toHaveBeenCalled();
+  doc.click(save.x, save.y);
+  expect(finish).toHaveBeenCalledExactlyOnceWith('test');
+  const search = createTestApp({ ...createTerminalSearch('', finish), columns: 32, rows: 16 });
+  search.type('react');
+  const submit = search.find('Enter 검색')!;
+  search.click(submit.x, submit.y);
+  expect(finish).toHaveBeenLastCalledWith('react');
+});
