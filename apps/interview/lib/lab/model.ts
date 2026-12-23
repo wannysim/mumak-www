@@ -1,7 +1,8 @@
 import { principles } from '@/lib/principles';
 
 import { algorithms } from './algorithms';
-import { concepts, eventStatement } from './concepts';
+import { concepts } from './concepts';
+import { eventProgram } from './event-loop';
 import type { LabRecord } from './history';
 import { practice } from './practice';
 import { check, type Lab, type Step } from './scenario';
@@ -91,7 +92,7 @@ export function present(session: Session) {
         apply: () => ({ ...start(id, input.replace(/^-?\d+/, answer)), initial: session.initial ?? count }),
       });
   }
-  const events = id === 'event-loop' && !error ? input.split(' ').map(eventStatement) : undefined;
+  const events = id === 'event-loop' && !error ? eventProgram(input).lines : undefined;
   if (events && input.length < 77) {
     const next = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(c => !input.includes(c));
     if (next) {
@@ -109,8 +110,13 @@ export function present(session: Session) {
       '결과 ' +
       answer
     : undefined;
+  const nested = events && input.includes('>');
+  const prompt = nested ? '안쪽 콜백은 언제 예약되고, 다음 타이머와 어떤 순서로 실행되나요?' : lesson.prompt;
+  const example = nested
+    ? '안쪽 작업은 바깥 콜백이 해당 줄을 실행할 때 예약됩니다. 타이머 안에서 예약한 Promise 콜백은 다음 타이머보다 먼저 실행되고, Promise 안에서 예약한 0ms 타이머는 먼저 등록된 0ms 타이머 뒤에서 실행됩니다.'
+    : lesson.answer;
   const reflect = done
-    ? '내 말로 설명하기 · ' + lesson.prompt + '\n면접처럼 조건, 바뀐 값, 그 이유를 순서대로 말해 보세요.'
+    ? '내 말로 설명하기 · ' + prompt + '\n면접처럼 조건, 바뀐 값, 그 이유를 순서대로 말해 보세요.'
     : undefined;
   return {
     title: lesson.title,
@@ -130,7 +136,7 @@ export function present(session: Session) {
     feedback,
     reflect,
     explanationLabel: '면접 답변 연습',
-    example: done && session.revealed ? lesson.answer : undefined,
+    example: done && session.revealed ? example : undefined,
     revealLabel: session.revealed ? '예시 접기' : '답변 예시 확인',
     restart: () => ({ ...start(id, input), explanation: '', revealed: false, initial: session.initial }),
     rule: done ? lesson.rule : undefined,

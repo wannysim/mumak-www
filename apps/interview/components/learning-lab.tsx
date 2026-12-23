@@ -67,6 +67,25 @@ export function LearningLab({ id }: { id: string }) {
           </button>
         )}
       </div>
+      {id === 'event-loop' && (
+        <label>
+          예제 비교
+          <select
+            className={field}
+            value={view.examples.some(item => item.value === input) ? input : ''}
+            onChange={e => set(start(id, e.target.value))}
+          >
+            <option value="" disabled>
+              직접 입력
+            </option>
+            {view.examples.map(({ value, label }, i) => (
+              <option key={value} value={value}>
+                {i + 1}. {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {!position && (
         <>
           <label>

@@ -306,3 +306,27 @@ it('keeps the event preview on complete statements when space is limited', () =>
   app.press('enter');
   expect(app.find('Promise.resolve()')).not.toBeNull();
 });
+
+it.each([32, 96])('compares nested timers and Promises on a %i-column screen', columns => {
+  const app = open('event-loop', columns, columns === 32 ? 16 : 32);
+  for (let i = 0; i < 3; i++) app.press('down');
+  expect(app.find('▸ 4  Promise 안의 타이머')).not.toBeNull();
+  for (let i = 0; i < 6; i++) app.press('enter');
+  expect(app.find('D → C')).toBeNull();
+  app.press('enter');
+  expect(app.find('D → C')).not.toBeNull();
+  if (columns === 96) expect(app.find('▸ 4    setTimeout')).not.toBeNull();
+  app.press('left');
+  expect(app.find('D → C')).toBeNull();
+  app.press('b');
+  const next = app.find('타이머 안의 Promise')!;
+  app.click(next.x, next.y);
+  expect(app.find('▸ 5  타이머 안의 Promise')).not.toBeNull();
+  for (let i = 0; i < 7; i++) app.press('enter');
+  expect(app.find('▸ 마이크로태스크 C')).not.toBeNull();
+  if (columns === 96) expect(app.find('▸ 4    Promise.resolve()')).not.toBeNull();
+  app.press('enter');
+  expect(app.find('A → E → B → C')).not.toBeNull();
+  app.press('enter');
+  if (columns === 96) expect(app.find('A → E → B → C → D')).not.toBeNull();
+});

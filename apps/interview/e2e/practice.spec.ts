@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { codeProblems } from '../lib/curriculum';
 import { recordLab } from '../lib/lab/history';
-import { start } from '../lib/lab/model';
+import { labs, present, start } from '../lib/lab/model';
 import { cloudFixture } from './cloud-fixture';
 
 const key = 'e2e-only-key-never-for-production-12345678';
@@ -508,4 +508,48 @@ test('resumes offline labs and keeps the learned flag across repeated reviews wi
   await page.getByText(/장바구니 합계 계산/).click();
   await expect(page.getByText(/내 답변 · 각 품목부터 계산/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('matches the console of the displayed event-loop examples in a real browser', async ({ page }) => {
+  const output: string[] = [];
+  page.on('console', message => {
+    if (message.type() === 'log') output.push(message.text());
+  });
+  // Only the fixed curriculum examples, in a fresh browser page.
+  for (const input of labs.get('event-loop')!.samples) {
+    const session = start('event-loop', input);
+    output.length = 0;
+    await page.addScriptTag({ content: present(session).code! });
+    await expect.poll(() => output.join(' ')).toBe(session.answer);
+  }
+});
+
+test('changes the nesting direction and shows the inner registration as its own step', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await page.getByRole('button', { name: '아니야', exact: true }).click();
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const examples = lab.getByRole('combobox', { name: '예제 비교' });
+  const next = () => lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  for (const [label, queued, answer] of [
+    ['4. Promise 안의 타이머', '마이크로 [] · 태스크 [D,C]', 'A E B D C'],
+    ['5. 타이머 안의 Promise', '마이크로 [C] · 태스크 [D]', 'A E B C D'],
+  ] as const) {
+    await examples.selectOption({ label });
+    await expect(lab.getByLabel('결과 예측')).toHaveValue('');
+    await lab.getByLabel('결과 예측').fill(answer);
+    for (let i = 0; i < 6; i++) await next();
+    const before = lab.getByText('스택 B · 마이크로 [] · 태스크 [D] · 콘솔 A E B', { exact: true });
+    await expect(before).toBeVisible();
+    await next();
+    await expect(lab.getByText('스택 B · ' + queued + ' · 콘솔 A E B', { exact: true })).toBeVisible();
+    await expect(lab.getByText(/예측 일치/)).toHaveCount(0);
+    await lab.getByRole('button', { name: '이전 단계' }).click();
+    await expect(before).toBeVisible();
+    for (let i = 0; i < 3; i++) await next();
+    await expect(lab.getByText('예측 일치 · 결과 ' + answer)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  }
 });

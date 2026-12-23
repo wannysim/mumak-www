@@ -214,3 +214,35 @@ it('maps repeated event labels to distinct source lines, including deferred call
   expect(session.steps[1]?.state).toContain('마이크로 [A] · 태스크 [A]');
   expect(session.answer).toBe('A A A A');
 });
+
+it.each([
+  ['A pB>tC tD E', '마이크로 [] · 태스크 [D,C]', 'A E B D C', [6, 4]],
+  ['A tB>pC tD E', '마이크로 [C] · 태스크 [D]', 'A E B C D', [4, 6]],
+] as const)('registers the inner callback only when reached in %s', (input, queues, answer, lastLines) => {
+  const session = start('event-loop', input);
+  const atLog = move(session, 6);
+  const registration = move(atLog, 1);
+  const log = present(atLog).step!;
+  const nested = present(registration).step!;
+  expect(log.state).toBe('스택 B · 마이크로 [] · 태스크 [D] · 콘솔 A E B');
+  expect(nested.state).toBe('스택 B · ' + queues + ' · 콘솔 A E B');
+  expect(nested.why).toContain('B 콜백 안에서 지금 C');
+  expect(present(registration).feedback).toBeUndefined();
+  expect(present(move(registration, -1)).step).toEqual(log);
+  expect(session.steps.map(s => s.line)).toEqual([1, 2, 6, 7, undefined, 3, 4, ...lastLines]);
+  expect(present(registration).code?.split('\n')[3]?.trim()).toBe(nested.action);
+  expect(session.answer).toBe(answer);
+  const end = move(registration, 2);
+  expect(present({ ...end, revealed: true }).example).toContain('바깥 콜백');
+});
+
+it('keeps nested callbacks in FIFO order and rejects incomplete or deeper nesting', () => {
+  expect(start('event-loop', 'A pB>tC tD>pE F').answer).toBe('A F B D E C');
+  expect(start('event-loop', 'pA>pB pC tD').answer).toBe('A C B D');
+  expect(start('event-loop', 'tA>tB tC').answer).toBe('A C B');
+  for (const input of ['A>tC', 'pB>', 'pB>C', 'pB>tC>pD', 'pB>>tC']) {
+    const invalid = start('event-loop', input);
+    expect(invalid.error).toContain('중첩');
+    expect(invalid.steps).toHaveLength(0);
+  }
+});

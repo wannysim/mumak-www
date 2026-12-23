@@ -1,75 +1,10 @@
+import { eventLoop } from './event-loop';
 import { check, integer, pair, type Lab } from './scenario';
 import { snapshot } from './snapshot';
 
-function logCall(value: string) {
-  return `console.log('${value}')`;
-}
-
-export function eventStatement(token: string) {
-  const log = logCall(token.at(-1)!);
-  if (token.startsWith('t')) return `setTimeout(() => ${log}, 0); // 타이머 등록`;
-  if (token.startsWith('p')) return `Promise.resolve().then(() => ${log}); // 마이크로태스크 등록`;
-  return `${log}; // 동기 출력`;
-}
-
 export const concepts: Record<string, Lab> = {
   'state-snapshot': snapshot,
-  'event-loop': {
-    label: '동기 A · Promise pC · 타이머 tB (한 글자씩 공백 구분)',
-    samples: ['A tB pC D', 'A tB tC D', 'A pB pC tD E'],
-    sampleLabels: ['타이머와 Promise', '타이머 두 개', 'Promise 두 개와 타이머'],
-    prompt: '콘솔에 어떤 순서로 출력될까요?',
-    run(input, emit) {
-      const micro: { value: string; line: number }[] = [],
-        tasks: typeof micro = [],
-        output: string[] = [];
-      function record(action: string, stack: string, why: string, line?: number) {
-        const pending = micro.map(item => item.value);
-        const timers = tasks.map(item => item.value);
-        const state =
-          '스택 ' + stack + ' · 마이크로 [' + pending + '] · 태스크 [' + timers + '] · 콘솔 ' + output.join(' ');
-        emit(action, state, why, line, {
-          kind: 'lanes',
-          lanes: [
-            ['콜 스택', stack === '[]' ? [] : [stack]],
-            ['마이크로태스크', pending],
-            ['타이머', timers],
-            ['콘솔', [...output]],
-          ],
-        });
-      }
-      for (const [index, token] of input.split(' ').entries()) {
-        check(/^[pt]?[A-Z]$/.test(token));
-        if (token.length === 1) output.push(token);
-        else (token[0] === 'p' ? micro : tasks).push({ value: token[1]!, line: index + 1 });
-        record(
-          eventStatement(token),
-          'script',
-          token.length === 1
-            ? '동기 코드는 바로 출력해요.'
-            : token[0] === 'p'
-              ? '이행된 Promise의 콜백은 마이크로태스크로 등록돼요.'
-              : '지연 0인 타이머도 현재 스크립트가 끝나야 실행할 수 있어요.',
-          index + 1
-        );
-      }
-      record('스크립트 종료', '[]', '스택이 비면 마이크로태스크를 먼저 비워요.');
-      while (micro.length || tasks.length) {
-        const promise = !!micro.length;
-        const { value, line } = (promise ? micro : tasks).shift()!;
-        output.push(value);
-        record(
-          logCall(value) + (promise ? '; // Promise 콜백 실행' : '; // 타이머 콜백 실행'),
-          value,
-          promise
-            ? '마이크로태스크를 등록 순서로 처리해요.'
-            : '대기 중인 마이크로태스크가 없어 다음 타이머를 처리해요.',
-          line
-        );
-      }
-      return output.join(' ');
-    },
-  },
+  'event-loop': eventLoop,
   closures: {
     label: '숫자로 재할당 · read 생성 · call 호출',
     samples: ['1 read 2 call', '1 read call 2', '1 3 read call 4 call'],

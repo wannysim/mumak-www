@@ -75,6 +75,7 @@ export function drawLab(
     if (step) hints.push(['←', '이전']);
     if (!replay) {
       if (!compact) hints.push(!step ? ['G', '예측'] : done ? ['M', '답변'] : ['V', '다른 조건']);
+      if (step && model.events) hints.push(['B', '예제 선택']);
       if (record?.last && done) hints.push(['U', marked ? '표시 해제' : '이해했어요']);
       hints.push(['Tab', '조작']);
     }
@@ -139,7 +140,7 @@ export function drawLab(
     return start;
   }
   function events(col: typeof body, active?: number) {
-    col.add('실행 코드', 'muted');
+    if (!compact) col.add('실행 코드', 'muted');
     model.events?.forEach((event, i) => {
       const on = i + 1 === active;
       const prefix = col.width < 36 ? '' : (on ? '▸ ' : '  ') + (i + 1) + '  ';
@@ -186,11 +187,16 @@ export function drawLab(
     if (!compact) add('');
     if (comparing) {
       add('예제 비교  ·  ↑/↓ 또는 번호', 'muted');
+      const split = wide && model.events ? Math.ceil(model.examples.length / 2) : 0;
+      const first = split ? column(left.width) : body;
+      const second = split ? column(right.width) : body;
       model.examples.forEach(({ value, label }, i) => {
         const on = session.input === value;
         const key = String(i + 1);
-        add((on ? '▸ ' : '  ') + key + '  ' + label, on ? 'route' : 'text', key, on);
+        const pane = i < split ? first : second;
+        pane.add((on ? '▸ ' : '  ') + key + '  ' + label, on ? 'route' : 'text', key, on);
       });
+      if (split) pair(first, second);
       if (!compact) add('');
     }
     if (model.react) {
