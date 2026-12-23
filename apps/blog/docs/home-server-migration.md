@@ -1,8 +1,20 @@
 # 블로그 홈서버 이관 계획 (Vercel 탈출 · **Phase 2 완료**)
 
+> **Vercel 복귀 완료(2026-12-23).** `wannysim.com`과 `www`는 Vercel(`mumak-www-blog`)이 서빙한다.
+> Cloudflare의 두 레코드는 `392fc8b5bd5b93bd.vercel-dns-017.com` CNAME(DNS only)이다. 아래 내용은 홈서버
+> 시절 기록이다.
+>
+> - **정리:** 1.26.2에서 `promote.yml`의 GHCR 단계를 뺐고, 이어서 Dockerfile·docker-compose.yml·`.dockerignore`를
+>   지웠다. 이 문서가 가리키는 옛 파일은 태그 `1.26.2`에서 볼 수 있다.
+> - **롤백:** Vercel 대시보드에서 이전 production 배포로 되돌린다.
+> - **함정:** DNS를 먼저 바꾸면 인증서 발급 전까지 TLS 오류가 난다. `vercel certs issue <도메인> --challenge-only`로
+>   받은 TXT를 등록해 인증서를 먼저 발급했다.
+> - **AI 크롤러:** Cloudflare proxy가 `robots.txt` 앞에 덧붙이던 관리형 규칙이 빠지고 `apps/blog/app/robots.ts` 정책만
+>   남는다. 학습용 봇은 차단, 검색·인용용 봇은 허용이다.
+
 > 이관 기록(2026-09-17 develop 편입): 이 문서는 `docs/blog-homeserver-plan` 브랜치에 있던 루트
-> `plan.md`를 옮긴 것이다. Phase 1–2(컷오버)와 운영 런북은 지금도 유효하다. blog는 여전히
-> 홈서버에서 서빙되고 `promote.yml` → GHCR → Watchtower 경로가 그대로 돌아간다.
+> `plan.md`를 옮긴 것이다. Phase 1–2(컷오버)와 운영 런북은 2026-12-23 Vercel 복귀로
+> 더는 쓰지 않는다.
 >
 > **Phase 4(이미지 자산·업로드)만 폐기됐다.** 경위는 아래 Phase 4 절에 적었다.
 
