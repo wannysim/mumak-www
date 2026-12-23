@@ -10,7 +10,8 @@
 >   위젯은 비어 보인다.
 > - **함정:** DNS를 먼저 바꾸면 인증서 발급 전까지 TLS 오류가 난다. `vercel certs issue <도메인> --challenge-only`로
 >   받은 TXT를 등록해 인증서를 먼저 발급했다.
-> - **달라진 점:** Cloudflare proxy가 `robots.txt`에 붙이던 AI 크롤러 차단 규칙이 빠졌다.
+> - **AI 크롤러:** Cloudflare proxy가 `robots.txt` 앞에 덧붙이던 관리형 규칙이 빠지고 `apps/blog/app/robots.ts` 정책만
+>   남는다. 학습용 봇은 차단, 검색·인용용 봇은 허용이다.
 
 > 이관 기록(2026-09-17 develop 편입): 이 문서는 `docs/blog-homeserver-plan` 브랜치에 있던 루트
 > `plan.md`를 옮긴 것이다. Phase 1–2(컷오버)와 운영 런북은 지금도 유효하다. blog는 여전히
