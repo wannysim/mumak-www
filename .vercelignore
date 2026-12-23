@@ -1,4 +1,6 @@
 **/.env*
+# prebuilt 산출물이 참조한다. 빠지면 `vercel deploy --prebuilt`가 ENOENT로 실패한다.
+!**/.env.example
 **/.local-access-key
 **/.next
 **/node_modules
