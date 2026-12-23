@@ -1,5 +1,28 @@
 # 블로그 홈서버 이관 계획 (Vercel 탈출 · **Phase 2 완료**)
 
+## 남은 일: 홈서버 정리 (2026-12-23 보류)
+
+blog는 홈서버를 더 이상 쓰지 않는다. `wannysim.com`·`www`·`blog.wannysim.com`은 Vercel이, 에러 수집은 Sentry가
+맡는다. 아래는 급하지 않지만 잊으면 안 되는 마무리 작업이다. 다 끝나면 이 절을 지운다.
+
+**1. 사용자가 직접 (UI)**
+
+- [ ] Vercel → Storage → Sentry(`mumak-www-blog`)를 열어 "Sentry 전환 확인용 테스트 에러"가 보이는지 확인
+- [ ] Portainer(MumAk-Docker) → Stacks에서 순서대로 Remove: `mumak-blog-watchtower` → `blog` → `glitchtip`
+      (`glitchtip`을 지우면 옛 에러 기록을 볼 수 없으니 필요한 것이 없는지 먼저 확인)
+- [ ] NPM → Proxy Hosts에서 `wannysim.com`/`www`, `blog.wannysim.com`, `glitchtip.wannysim.com`만 삭제
+- [ ] GitHub 토큰 `ghcr-mumak-read`, `ghcr-mumak-blog-push` 삭제
+- [ ] Vercel 토큰 중 2026-12-23에 새로 만든 것 말고 예전 배포용 토큰 삭제
+
+`postgres`, `nginx-proxy-manager`와 그 밖의 스택은 다른 서비스가 쓰므로 건드리지 않는다. Postgres 안의 `glitchtip`
+DB는 남겨둬도 된다.
+
+**2. 위가 끝난 뒤 에이전트에게 맡길 것**
+
+- [ ] Cloudflare의 `glitchtip` A 레코드 삭제 (`cf auth login` 필요, 스택을 지운 뒤에 한다)
+- [ ] 공유 메모리에서 "blog는 홈서버" 내용 갱신: `project-auto-promote-prod-pipeline`,
+      `project-required-checks-and-vercel-rate-limit`, `feedback-no-infra-api-mutations`
+
 > **Vercel 복귀 완료(2026-12-23).** `wannysim.com`과 `www`는 Vercel(`mumak-www-blog`)이 서빙한다.
 > Cloudflare의 두 레코드는 `392fc8b5bd5b93bd.vercel-dns-017.com` CNAME(DNS only)이다. 아래 내용은 홈서버
 > 시절 기록이다.
