@@ -126,8 +126,8 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
               <JsonLdScript data={siteNavigationJsonLd} />
               {children}
               {ENABLE_VERCEL_ANALYTICS ? <VercelAnalytics /> : null}
-              {/* GA는 Vercel 게이트 밖 — 홈서버 프로덕션(VERCEL_ENV 없음)에서도 켜져야 한다.
-                  NEXT_PUBLIC_GA_ID 미설정(dev/프리뷰)이면 스스로 null. */}
+              {/* GA는 VERCEL_ENV 게이트와 무관하게 NEXT_PUBLIC_GA_ID로만 켜진다.
+                  미설정(dev/프리뷰)이면 스스로 null. */}
               <GoogleAnalytics />
             </ProgressProvider>
           </IntlProvider>

@@ -35,7 +35,7 @@ Wan Sim의 개인 블로그 + 디지털 가든 (wannysim.com). 성공의 기준 
 - 콘텐츠는 `content/{ko,en}/{articles,essay,notes,garden}` MDX 파일. garden은 PARA 폴더 구조 + wikilink (`validate:garden`으로 링크 무결성 검증).
 - 라우트는 `(main)` 그룹(콘텐츠·목록)과 `(immersive)` 그룹(`/graph` 3D 그래프 뷰)으로 나뉜다.
 - Spotify 현재 재생 위젯(spotify-vinyl), 검색(정적 인덱스), 테마·로케일 전환 등 클라이언트 위젯이 있다.
-- 배포: 홈서버(프로덕션) + Vercel(프리뷰). `now.mdx`로 현재 근황 페이지 운영.
+- 배포: Vercel(프로덕션·프리뷰). `now.mdx`로 현재 근황 페이지 운영.
 
 ## Capabilities and Constraints
 
