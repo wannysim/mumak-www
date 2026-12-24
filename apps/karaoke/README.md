@@ -5,6 +5,19 @@
 
 기본 재생목록에는 Vaundy 9곡과 Fujii Kaze 대표곡 10곡의 공식 YouTube Music 원곡 오디오가 들어 있다.
 
+## 배포 상태: 중단 (2026-12-24)
+
+지금은 쓰지 않아 Vercel 프로젝트 `mumak-www-karaoke`를 일시정지했고, `vercel.json`의
+`git.deploymentEnabled: false`로 자동 배포도 껐다. 프로젝트·도메인·마지막 배포는 그대로 남아 있다.
+
+다시 띄우려면:
+
+1. `vercel project resume mumak-www-karaoke`로 일시정지를 푼다. 마지막 배포가 바로 다시 열린다.
+2. 새 코드도 배포하려면 `git.deploymentEnabled`를 `{ "**": false, "main": true }`로 바꿔 `main`에 반영한다.
+
+가사는 각 기기의 브라우저에만 저장된다. 일시정지로 지워지지는 않지만, 브라우저 데이터를 지우거나
+브라우저가 오래 쓰지 않은 저장소를 정리하면 사라질 수 있다.
+
 ## 사용법
 
 - 헤더 좌우 화살표: 이전/다음 곡 (마지막 다음은 첫 곡으로 순환)
