@@ -89,7 +89,7 @@ export function QuestionPractice({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold">
               <Clock3 className="size-4 text-primary" aria-hidden />
-              {seconds === 0 ? '오늘의 집중 시간 완료' : `${session.minutes}분 여정`}
+              {seconds === 0 ? `${session.minutes}분이 지났어요` : `${session.minutes}분 여정`}
               <span className="font-mono text-primary tabular-nums">
                 {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
               </span>
@@ -113,7 +113,7 @@ export function QuestionPractice({
           </div>
           {seconds === 0 && (
             <p role="status" className="mt-2 text-xs leading-5 text-muted-foreground">
-              수고했어요. 지금 문제를 마저 풀거나 편하게 쉬어도 좋아요.
+              시간만 잰 것이라 풀이 기록과는 별개예요. 지금 문제를 마저 풀거나 ‘연습 마치기’로 끝낼 수 있어요.
             </p>
           )}
         </div>

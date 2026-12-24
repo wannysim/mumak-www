@@ -6,6 +6,7 @@ import { completedWeeks, stopCount, stopTopics } from '@/lib/interview-stops';
 import { labSummary, labEntries } from '@/lib/lab/history';
 import { categories, difficulties } from '@/lib/problems/types';
 import {
+  attemptLabel,
   recordAttempt,
   recordRecall,
   remainingSeconds,
@@ -258,13 +259,12 @@ async function library(workspace: Workspace, initialFilter: string) {
   let difficulty = '전체';
   while (true) {
     const progress = workspace.current();
-    const { review, drafts } = progress;
-    const reviewIds = new Set(review);
+    const { drafts } = progress;
+    // Same queue as the web list: a right answer reads 복습 once its review day arrives, not only when bookmarked.
+    const queue = reviewQueue(progress, Date.now());
+    const reviewIds = new Set(queue);
     const understood = understoodIds(progress);
-    const { visibleQuestions, visibleCode } = filterExercises(
-      { filter, search, category, difficulty },
-      reviewQueue(progress, Date.now())
-    );
+    const { visibleQuestions, visibleCode } = filterExercises({ filter, search, category, difficulty }, queue);
     const choice = await choose(`문제 목록 / ${filter}${search ? ` / ${search}` : ''}`, [
       { value: 'search', label: '검색어 입력' },
       { value: 'filter', label: '분류 바꾸기' },
@@ -276,7 +276,7 @@ async function library(workspace: Workspace, initialFilter: string) {
         : []),
       ...visibleQuestions.map(quiz => ({
         value: `quiz:${quiz.id}`,
-        label: `${quiz.title}  [${reviewIds.has(quiz.id) ? '복습' : understood.has(quiz.id) ? '이해함' : quiz.topic}]`,
+        label: `${quiz.title}  [${reviewIds.has(quiz.id) ? '복습' : understood.has(quiz.id) ? '맞힘' : quiz.topic}]`,
       })),
       ...visibleCode.map(problem => ({
         value: `code:${problem.id}`,
@@ -366,7 +366,10 @@ async function records(progress: Progress, history?: LabHistory) {
   const cards = (progress.cards ?? []).toReversed();
   const attempts = progress.attempts.toReversed();
   const titleOf = (id: string) =>
-    stopTopics.find(topic => topic.id === id)?.title ?? codeProblemsById.get(id)?.title ?? id;
+    stopTopics.find(topic => topic.id === id)?.title ??
+    questionsById.get(id)?.title ??
+    codeProblemsById.get(id)?.title ??
+    id;
   while (true) {
     const action = await choose(`기록 / 이번 주 ${stopCount(progress, Date.now())}/3`, [
       { value: 'attempts', label: `최근 풀이 (${attempts.length}개)` },
@@ -383,7 +386,7 @@ async function records(progress: Progress, history?: LabHistory) {
         attempts
           .map(
             attempt =>
-              `${new Date(attempt.at).toLocaleDateString('ko-KR')}   ${attempt.correct ? '이해함' : '한 번 더'}   ${titleOf(attempt.id)}`
+              `${new Date(attempt.at).toLocaleDateString('ko-KR')}   ${attemptLabel(attempt)}   ${titleOf(attempt.id)}`
           )
           .join('\n') || '아직 풀이 기록이 없어요.'
       );

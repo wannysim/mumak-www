@@ -306,7 +306,7 @@ export function drawLab(
     if (done && !replay) {
       add('');
       add(model.feedback!, 'route', undefined, true);
-      if (history) add(marked ? 'U  학습 완료 · 표시 해제' : 'U  이해했어요', 'route', 'u');
+      if (history) add(marked ? 'U  이해했어요 표시함 · 해제' : 'U  이해했어요', 'route', 'u');
       add(model.rule!);
       add('');
       add(model.reflect!, 'review');

@@ -50,7 +50,7 @@ test('continues a terminal checkpoint in a browser and returns to the same marke
     await expect(page.getByLabel('동기화 상태')).toHaveText('서버 저장 완료');
     await history.sync();
     app.resize(109, 44);
-    expect(app.find('학습 완료 · 1회')).not.toBeNull();
+    expect(app.find('이해했어요 · 1회')).not.toBeNull();
     expect(app.find('클로저가 count를 기억해요')).not.toBeNull();
     app.press('enter');
     expect(app.find('0/12')).not.toBeNull();

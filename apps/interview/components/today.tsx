@@ -17,7 +17,14 @@ import { Button } from '@mumak/ui/components/button';
 
 import { codeProblems, questions, resources, topics } from '@/lib/curriculum';
 import { nextStop, stopCount, weekOf } from '@/lib/interview-stops';
-import { localDateKey, resumableCodeProblems, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
+import {
+  localDateKey,
+  practiceCount,
+  resumableCodeProblems,
+  reviewQueue,
+  understoodIds,
+  type Progress,
+} from '@/lib/progress';
 import { recallPlan } from '@/lib/recall';
 import { daysUntil } from '@/lib/spacing';
 
@@ -103,10 +110,9 @@ export function Today({
   const lastId = progress.lastExplanation ?? lastGradedConcept?.id;
   const last = questions.find(q => q.id === lastId) ?? codeProblems.find(p => p.id === lastId);
   const done = questions.filter(q => solved.has(q.id)).length;
-  const reviewCount = reviewQueue(progress, now).length;
-  const today = [...progress.attempts, ...(progress.cards ?? []), ...(progress.recalls ?? [])].filter(
-    a => localDateKey(a.at) === todayKey
-  ).length;
+  const reviewIds = new Set(reviewQueue(progress, now));
+  const reviewCount = reviewIds.size;
+  const today = practiceCount(progress, todayKey);
   return (
     <div>
       <section className="relative overflow-hidden rounded-[28px] bg-sidebar-accent px-7 py-9 sm:p-10 lg:p-12">
@@ -125,7 +131,10 @@ export function Today({
               <span key={n} className={`h-2 flex-1 rounded-full ${n <= stops ? 'bg-primary' : 'bg-foreground/15'}`} />
             ))}
           </div>
-          <p className="mt-4 text-sm">질문 하나에 말로 답해요. 하루 한 칸, 일주일에 세 칸이면 도착이에요.</p>
+          <p className="mt-4 text-sm">
+            질문 답변, 문제 풀이, 백지 회상 중 하나만 해도 그날 한 칸이에요. 맞고 틀림은 상관없어요. 일주일에 세 칸이면
+            도착이에요.
+          </p>
           <Button
             onClick={() => openStop(nextStop(progress, Date.now()).id)}
             className="mt-5 min-h-13 rounded-xl px-6 text-base"
@@ -272,7 +281,7 @@ export function Today({
           </p>
         </div>
         <div className="px-4 sm:px-7">
-          <p className="text-xs text-muted-foreground">이해한 개념</p>
+          <p className="text-xs text-muted-foreground">맞힌 개념</p>
           <p className="mt-2 text-2xl font-bold tabular-nums">
             {done}
             <span className="ml-1 text-xs font-normal text-muted-foreground">/ {questions.length}</span>
@@ -349,20 +358,22 @@ export function Today({
           {topics.map((topic, i) => {
             const group = questions.filter(q => q.topic === topic);
             const count = group.filter(q => solved.has(q.id)).length;
+            // A right answer that is due again is not finished: no check, a paler bar, and the count says so.
+            const due = group.filter(q => solved.has(q.id) && reviewIds.has(q.id)).length;
             return (
               <div key={topic} className="border-t-2 pt-4">
                 <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                   <span className="grid size-5 place-items-center rounded-full bg-foreground text-[10px] text-background">
-                    {count === group.length ? <Check className="size-3" /> : `0${i + 1}`}
+                    {count === group.length && !due ? <Check className="size-3" aria-hidden /> : `0${i + 1}`}
                   </span>
-                  {count} / {group.length} 이해함
+                  {count} / {group.length} 맞힘{due > 0 && ` · 복습할 때 ${due}`}
                 </div>
                 <h3 className="font-semibold">{topic}</h3>
-                <div className="mt-3 flex gap-1" aria-label={`${topic} ${group.length}개 중 ${count}개 완료`}>
+                <div className="mt-3 flex gap-1" aria-label={`${topic} ${group.length}개 중 ${count}개 맞힘`}>
                   {group.map(q => (
                     <span
                       key={q.id}
-                      className={`h-1.5 flex-1 rounded-full ${solved.has(q.id) ? 'bg-primary' : 'bg-border'}`}
+                      className={`h-1.5 flex-1 rounded-full ${solved.has(q.id) ? (reviewIds.has(q.id) ? 'bg-primary/40' : 'bg-primary') : 'bg-border'}`}
                     />
                   ))}
                 </div>

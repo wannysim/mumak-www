@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { cloudFixture } from './cloud-fixture';
 
@@ -34,6 +34,9 @@ test('two devices share notes; stale edits never replace the newer remote record
     await second.getByLabel('01문제와 맥락').fill('휴대폰에서 동시에 쓴 초안');
     await expect(second.getByRole('heading', { name: '어떤 기록으로 이어갈까요?' })).toBeVisible();
     expect(cloud.document.progress.notes['ownership:0']).toBe('컴퓨터에서 바꾼 최신 메모');
+    // Each choice names what it replaces before anything is chosen.
+    await expect(second.getByText('서버 기록을 쓰면 이 기기에서 바뀌거나 사라져요')).toBeVisible();
+    await expect(second.getByRole('definition').filter({ hasText: '메모·코드' })).toHaveCount(2);
     // Reload must keep both the unsent local draft and the conflict.
     second.on('dialog', dialog => dialog.accept());
     await second.reload();
@@ -73,6 +76,31 @@ test('offline draft survives reload and retries an acknowledged-lost write witho
   await page.getByRole('button', { name: '지금 동기화' }).click();
   await expect(page.getByLabel('동기화 상태')).toHaveText('서버 저장 완료');
   expect(cloud.document.progress.notes['ownership:0']).toBe('지하철에서 이어 쓴 초안');
+});
+
+test('an expired session asks for a new login and then saves the waiting draft', async ({ page }) => {
+  const cloud = cloudFixture();
+  await cloud.attach(page);
+  await openNotes(page);
+  const refuse = (route: Route) => route.fulfill({ status: 401 });
+  await page.route('**/api/progress', refuse);
+  await page.getByLabel('01문제와 맥락').fill('만료된 뒤에 쓴 초안');
+  await expect(page.getByLabel('동기화 상태')).toHaveText('로그인 필요');
+  await expect(page.getByRole('alert').filter({ hasText: '이 브라우저에 보관했어요' })).toBeVisible();
+  // The real session is dropped too, so the reload lands on the login form without a leave-page warning.
+  const dialogs: string[] = [];
+  page.on('dialog', dialog => {
+    dialogs.push(dialog.type());
+    void dialog.accept();
+  });
+  await page.context().clearCookies();
+  await page.unroute('**/api/progress', refuse);
+  await page.getByRole('button', { name: '다시 로그인' }).click();
+  await page.getByLabel('접속 키', { exact: true }).fill('e2e-only-key-never-for-production-12345678');
+  await page.getByRole('button', { name: '연습실 들어가기' }).click();
+  await expect(page.getByLabel('동기화 상태')).toHaveText('서버 저장 완료');
+  expect(cloud.document.progress.notes['ownership:0']).toBe('만료된 뒤에 쓴 초안');
+  expect(dialogs).toEqual([]);
 });
 
 test('duplicated tabs keep independent offline drafts after reload', async ({ page, context }) => {
