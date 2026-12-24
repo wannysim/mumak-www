@@ -5,7 +5,7 @@ import { LearningLab } from '@/components/learning-lab';
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
 import { filters, filterExercises } from '@/lib/exercise-filters';
-import { labSummary, labDetail } from '@/lib/lab/history';
+import { labDetail, labStarted, labSummary } from '@/lib/lab/history';
 import { categories, difficulties } from '@/lib/problems/types';
 import { reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 
@@ -36,8 +36,14 @@ export function ExerciseLibrary({
           className="min-h-10 text-left text-xs font-semibold text-primary"
           onClick={() => setReview(review === id ? undefined : id)}
         >
-          {review === id ? '실험 접기' : record.position && !record.finished ? '실험 이어하기' : '실험 복습하기'} ·{' '}
-          {labDetail(record)}
+          {review === id
+            ? '실험 접기'
+            : !labStarted(record)
+              ? '실험 시작하기'
+              : record.position && !record.finished
+                ? '실험 이어하기'
+                : '실험 복습하기'}{' '}
+          · {labDetail(record)}
         </button>
         {review === id && <LearningLab key={id} id={id} />}
       </div>
@@ -45,7 +51,10 @@ export function ExerciseLibrary({
   }
   const solved = understoodIds(progress);
   const [opened] = useState(() => Date.now());
-  const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, reviewQueue(progress, opened));
+  const reviewIds = reviewQueue(progress, opened);
+  const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, reviewIds);
+  // A correct answer is a result, not understanding: it gives way to "복습" once the item is due or bookmarked.
+  const passed = (id: string) => solved.has(id) && !reviewIds.includes(id);
   function selectFilter(filter: string) {
     setSelection({ filter, category: '전체', difficulty: '전체' });
   }
@@ -65,8 +74,16 @@ export function ExerciseLibrary({
       </p>
       <div className="mb-5 grid gap-2 rounded-2xl bg-muted/60 p-4 text-sm">
         <strong>직접 실험 · {summary.text}</strong>
-        <progress aria-label="학습 완료" className="h-2 w-full accent-primary" value={summary.completed} max={total} />
-        <p className="text-xs text-muted-foreground">‘이해했어요’로 표시해도 언제든 복습할 수 있어요.</p>
+        <progress
+          aria-label="이해했어요 표시"
+          className="h-2 w-full accent-primary"
+          value={summary.completed}
+          max={total}
+        />
+        <p className="text-xs text-muted-foreground">
+          ‘이해했어요’는 실험을 끝낸 뒤 내가 직접 누르는 표시예요. 표시해도 언제든 복습할 수 있어요. 목록의
+          ‘맞힘’·‘통과’는 마지막 풀이 결과일 뿐, 이 표시와는 별개예요.
+        </p>
       </div>
       <details className="mb-5 rounded-2xl border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">추천 순서 · 윈도우와 연결 리스트 집중 훈련</summary>
@@ -202,17 +219,19 @@ export function ExerciseLibrary({
               className="flex w-full items-center gap-4 rounded-2xl border bg-card p-5 text-left hover:border-primary/40"
             >
               <span
-                className={`grid size-10 shrink-0 place-items-center rounded-full ${solved.has(q.id) ? 'bg-(--success) text-(color:--success-foreground)' : 'bg-secondary text-primary'}`}
+                className={`grid size-10 shrink-0 place-items-center rounded-full ${passed(q.id) ? 'bg-(--success) text-(color:--success-foreground)' : 'bg-secondary text-primary'}`}
               >
-                {solved.has(q.id) ? (
-                  <CheckCircle2 className="size-5" aria-label="이해함" />
+                {passed(q.id) ? (
+                  <CheckCircle2 className="size-5" aria-hidden />
                 ) : (
                   <span className="text-xs font-bold">{String(questions.indexOf(q) + 1).padStart(2, '0')}</span>
                 )}
               </span>
               <div className="flex-1">
                 <p className="mb-1 text-[11px] text-muted-foreground">
-                  {q.topic} · {q.minutes}분{!progress.labs?.[q.id] && ' · 실험 미학습'}
+                  {q.topic} · {q.minutes}분{passed(q.id) && ' · 맞힘'}
+                  {reviewIds.includes(q.id) && ' · 복습할 때'}
+                  {!labStarted(progress.labs?.[q.id]) && ' · 실험 전'}
                 </p>
                 <h2 className="text-sm font-semibold sm:text-base">{q.title}</h2>
               </div>
@@ -235,7 +254,9 @@ export function ExerciseLibrary({
               </span>
               <div className="flex-1">
                 <p className="mb-1 text-[11px] text-muted-foreground">
-                  {p.category} · {p.difficulty} · {p.minutes}분{!progress.labs?.[p.id] && ' · 실험 미학습'}
+                  {p.category} · {p.difficulty} · {p.minutes}분{passed(p.id) && ' · 통과'}
+                  {reviewIds.includes(p.id) && ' · 복습할 때'}
+                  {!labStarted(progress.labs?.[p.id]) && ' · 실험 전'}
                   {p.source && ` · ${p.source.label}`}
                 </p>
                 <h2 className="text-sm font-semibold sm:text-base">{p.title}</h2>
@@ -243,9 +264,7 @@ export function ExerciseLibrary({
               {progress.review.includes(p.id) && (
                 <Bookmark className="size-4 shrink-0 text-primary" aria-label="다시 보기" />
               )}
-              {solved.has(p.id) && (
-                <CheckCircle2 className="size-4 text-(color:--success-foreground)" aria-label="통과함" />
-              )}
+              {passed(p.id) && <CheckCircle2 className="size-4 text-(color:--success-foreground)" aria-hidden />}
               <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             </button>
             {labReview(p.id)}

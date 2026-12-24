@@ -1,13 +1,23 @@
 import { codeProblems, stories } from '../curriculum';
+import { recordLab } from '../lab/history';
+import { move, start } from '../lab/model';
 import {
+  attemptLabel,
   emptyProgress,
+  incomingChanges,
+  incomingText,
   localDateKey,
   markForReview,
   parseProgress,
+  practiceCount,
   recordAttempt,
+  recordCard,
+  recordRecall,
   remainingSeconds,
+  replacedText,
   resumableCodeProblems,
   understoodIds,
+  type Progress,
 } from '../progress';
 
 const UNSUPPORTED_FILE = '지원하는 연습 기록 파일이 아닙니다.';
@@ -125,6 +135,87 @@ describe('durable practice records', () => {
     expect(p.attempts).toHaveLength(500);
     // The first success of a day sets the review schedule, so a same-day repeat is dropped before it.
     expect(p.attempts.slice(0, 2).map(a => a.at)).toEqual([0, 2]);
+  });
+  it('names a graded attempt by its result, never as understanding', () => {
+    // One right answer is all it takes to enter understoodIds, so the label must not claim more than that.
+    const graded = recordAttempt(recordAttempt(emptyProgress(), 'event-loop', true), 'cart', true);
+    expect(understoodIds(graded)).toEqual(new Set(['event-loop', 'cart']));
+    expect(graded.attempts.map(attemptLabel)).toEqual(['맞힘', '통과']);
+    expect(attemptLabel({ id: 'event-loop', correct: false })).toBe('한 번 더');
+    expect(attemptLabel({ id: 'cart', correct: false })).toBe('한 번 더');
+  });
+  it('announces work that arrived from another device, but not bookkeeping', () => {
+    const device = '12345678-aaaa-bbbb-cccc-123456789012';
+    const news = (before: Progress, after: Progress) => incomingText(incomingChanges(before, after));
+    const here = recordAttempt(emptyProgress(), 'event-loop', true, 1000);
+    const idle = start('cart');
+    const stepped = recordLab(undefined, idle, move(idle, 1), device);
+    const elsewhere: Progress = {
+      ...recordAttempt(recordAttempt(here, 'race', true, 2000), 'cart', false, 3000),
+      version: 2,
+      recalls: [{ id: 'cart', correct: true, at: 4000 }],
+      cards: [{ topic: 'today-at-work', at: 5000, answer: '답', followup: '질문', reply: '답변' }],
+      labs: { cart: stepped },
+      notes: { 'ownership:0': '다른 기기 메모' },
+    };
+    expect(news(here, elsewhere)).toBe('풀이 2건 · 백지 회상 1건 · 답변 카드 1장 · 실험 1개 · 메모·코드');
+    expect(news(emptyProgress(), here)).toBe('풀이 1건');
+    // The same exercise answered again elsewhere is new work; so are a lab that moved on and a code draft.
+    expect(news(here, recordAttempt(here, 'event-loop', false, 2000))).toBe('풀이 1건');
+    expect(news(elsewhere, { ...elsewhere, labs: { cart: recordLab(stepped, idle, move(idle, 2), device) } })).toBe(
+      '실험 1개'
+    );
+    expect(news(here, { ...here, drafts: { cart: 'function solve() {}' } })).toBe('메모·코드');
+    // The same record, a moved timer, a bookmark, or a lab whose input was typed but never run is not news.
+    expect(news(here, here)).toBe('');
+    expect(
+      news(here, {
+        ...here,
+        version: 2,
+        review: ['race'],
+        session: { minutes: 5, remaining: 300, deadline: null, questionId: 'race' },
+        labs: { cart: recordLab(undefined, idle, { ...idle, prediction: '1' }, device) },
+      })
+    ).toBe('');
+    // A reset elsewhere is named; trimming that rides along with new work is not.
+    expect(news(elsewhere, emptyProgress())).toBe('메모·코드 · 지워진 기록 6건');
+    expect(news(here, recordAttempt(emptyProgress(), 'race', true, 2000))).toBe('풀이 1건');
+  });
+  it('adds later arrivals to a notice that has not been read yet', () => {
+    const here = recordAttempt(emptyProgress(), 'event-loop', true, 1000);
+    const first = recordAttempt(recordAttempt(here, 'race', true, 2000), 'money', true, 3000);
+    const second = { ...first, drafts: { cart: 'function solve() {}' } };
+    const unread = incomingChanges(here, first);
+    expect(incomingText(unread)).toBe('풀이 2건');
+    // Without the earlier arrival the second poll would replace "풀이 2건" with only "메모·코드".
+    expect(incomingText(incomingChanges(first, second))).toBe('메모·코드');
+    expect(incomingText(incomingChanges(first, second, unread))).toBe('풀이 2건 · 메모·코드');
+    expect(incomingText(incomingChanges(second, second, unread))).toBe('풀이 2건');
+  });
+  it('says what each side of a sync conflict would lose', () => {
+    const shared = recordAttempt(emptyProgress(), 'event-loop', true, 1000);
+    const server = recordAttempt(recordAttempt(shared, 'race', true, 2000), 'money', true, 3000);
+    const here = { ...recordAttempt(shared, 'closures', true, 4000), notes: { 'ownership:0': '초안' } };
+    expect(replacedText(server, here)).toBe('풀이 1건 · 메모·코드');
+    expect(replacedText(here, server)).toBe('풀이 2건 · 메모·코드');
+    // Work only on the kept side is not a loss, and neither is a bookmark.
+    expect(replacedText(server, shared)).toBe('');
+    expect(replacedText(shared, { ...shared, review: ['race'] })).toBe('');
+  });
+  it('counts one day of practice the same way for the today tab and the seven-day grid', () => {
+    const at = new Date(2026, 10, 2, 9).getTime();
+    const day = localDateKey(at);
+    const practiced = recordCard(recordRecall(recordAttempt(emptyProgress(), 'cart', false, at), 'cart', true, at), {
+      topic: 'today-at-work',
+      at,
+      answer: '답',
+      followup: '질문',
+      reply: '답변',
+    });
+    // A failed code run, a blank-page recall and an answer card each count once; another day counts nothing.
+    expect(practiceCount(practiced, day)).toBe(3);
+    expect(practiceCount(recordRecall(emptyProgress(), 'cart', true, at), day)).toBe(1);
+    expect(practiceCount(practiced, localDateKey(at + 86_400_000))).toBe(0);
   });
   it('uses elapsed wall time, not a count of interval callbacks', () => {
     const session = { minutes: 5, remaining: 200, deadline: 300000, questionId: 'race' };

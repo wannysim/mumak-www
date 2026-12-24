@@ -5,7 +5,7 @@ import { createTestApp } from 'tui';
 import { it, expect, vi, afterEach } from 'vitest';
 
 import { emptyCloudProgress, type ProgressWrite } from '../cloud-progress';
-import { labDetail, labSummary, mergeLabs, recordLab } from '../lab/history';
+import { labDetail, labEntries, labStarted, labStatus, labSummary, mergeLabs, recordLab } from '../lab/history';
 import { labs, move, present, resumeLab, start } from '../lab/model';
 import { emptyProgress, parseProgress, recordAttempt, understoodIds } from '../progress';
 import { createTerminalLab } from '../terminal-lab';
@@ -24,6 +24,31 @@ function newFile() {
 afterEach(() => {
   vi.unstubAllGlobals();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+it('keeps a lab at 실험 전 until a step is taken, and reserves 이해했어요 for the explicit mark', () => {
+  const idle = start('cart');
+  // Typing a condition or a prediction saves a record, which alone must not read as studying.
+  const typed = recordLab(undefined, idle, { ...idle, prediction: '1' }, device);
+  expect(typed.position).toBe(0);
+  expect(labStarted(typed)).toBe(false);
+  expect(labStatus(typed)).toBe('실험 전');
+  expect(labDetail(typed)).toBe('실험 전');
+  expect(labStatus(undefined)).toBe('실험 전');
+  expect(labEntries({ cart: typed })).toEqual([]);
+  const stepped = recordLab(typed, idle, move(idle, 1), device);
+  expect(labStatus(stepped)).toBe('실험 중');
+  const finished = recordLab(stepped, idle, move(idle, idle.steps.length), device);
+  expect(labStatus(finished)).toBe('실험 완료');
+  // Finishing never marks: only the learner's toggle does, and it survives a restart to step 0.
+  expect(labSummary({ cart: finished }, 46)).toEqual({ completed: 0, text: '이해했어요 0/46 · 실험 완료 1' });
+  const marked = recordLab(finished, idle, idle, device, true);
+  expect(labStatus(marked)).toBe('이해했어요');
+  const restarted = recordLab(marked, move(idle, idle.steps.length), start('cart'), device);
+  expect(restarted.position).toBe(0);
+  expect(labStatus(restarted)).toBe('이해했어요');
+  expect(labSummary({ cart: restarted }, 46).text).toBe('이해했어요 1/46 · 실험 완료 1');
+  expect(labStatus(recordLab(restarted, idle, idle, device, true))).toBe('실험 완료');
 });
 
 it('restores every simulation from small checkpoints without changing quiz grades or revealing examples', () => {
@@ -72,15 +97,15 @@ it('persists progress offline, counts each run once and keeps marked labs open f
   app.press('right');
   const marked = open();
   expect(marked.app.find('스냅샷은 유지돼요')).not.toBeNull();
-  expect(labDetail(marked.history.labs[id])).toContain('학습 완료 · 1회');
+  expect(labDetail(marked.history.labs[id])).toContain('이해했어요 · 1회');
   const browser = createTestApp({ ...createLabBrowser(vi.fn(), marked.history), columns: 32, rows: 16 });
-  expect(browser.find('학습 1/46')).not.toBeNull();
+  expect(browser.find('이해했어요 1/46')).not.toBeNull();
   browser.type(id);
   browser.press('enter');
   browser.press('enter');
   expect(browser.find('0/12')).not.toBeNull();
   for (let i = 0; i < 12; i++) browser.press('enter');
-  expect(labDetail(marked.history.labs[id])).toContain('학습 완료 · 2회');
+  expect(labDetail(marked.history.labs[id])).toContain('이해했어요 · 2회');
   expect(marked.history.labs[id]?.memo?.text).toBe('스냅샷은 유지돼요');
   browser.press('u');
   expect(labDetail(marked.history.labs[id])).toContain('실험 완료 · 2회');
@@ -133,7 +158,7 @@ it('merges offline reviews with a web edit and retries without losing or duplica
   await reopened.sync();
   expect(reopened.status).toBe('동기화 완료');
   expect(puts).toBe(2);
-  expect(labDetail(cloud.progress.labs?.[id])).toContain('학습 완료 · 2회');
+  expect(labDetail(cloud.progress.labs?.[id])).toContain('이해했어요 · 2회');
   expect(cloud.progress.notes['ownership:0']).toBe('웹 기록');
   expect(mergeLabs(cloud.progress.labs, reopened.labs)).toEqual(cloud.progress.labs);
   reopened.logout();

@@ -98,6 +98,41 @@ describe('a problem set added to the shared catalog', () => {
   });
 });
 
+it('lists a right answer as 맞힘, as 복습 once its review day arrives, and names attempts by result', async () => {
+  const day = 86_400_000;
+  const [due, fresh] = questions;
+  const code = codeProblems[0]!;
+  let progress: Progress = recordAttempt(
+    recordAttempt(recordAttempt(emptyProgress(), due!.id, true, Date.now() - 2 * day), fresh!.id, true),
+    code.id,
+    true
+  );
+  // Not bookmarked: only the spaced schedule says the older answer is due again.
+  expect(progress.review).toEqual([]);
+  expect(reviewQueue(progress, Date.now())).toEqual([due!.id]);
+  void runTerminalWorkspace({
+    current: () => progress,
+    refresh: async () => {},
+    save: async change => {
+      progress = change(progress);
+    },
+    practice: vi.fn(async () => 'menu' as const),
+    summarize: async () => '',
+    cardsAvailable: () => false,
+  });
+  await open('문제 검색과 탐색');
+  expect(shown()).toContain(`${due!.title}  [복습]`);
+  expect(shown()).toContain(`${fresh!.title}  [맞힘]`);
+  expect(shown()).not.toContain('이해함');
+  screens.at(-1)!.press('escape');
+  await vi.waitFor(() => expect(shown()).toContain('기록'));
+  await open('기록');
+  await open('최근 풀이');
+  expect(shown()).toContain(`맞힘   ${fresh!.title}`);
+  expect(shown()).toContain(`통과   ${code.title}`);
+  expect(shown()).not.toContain('이해함');
+});
+
 it('cancels the running trace by clicking the footer and returns to the test picker', async () => {
   vi.mocked(runTerminalCode).mockImplementationOnce(
     (_code, _tests, _trace, signal) =>

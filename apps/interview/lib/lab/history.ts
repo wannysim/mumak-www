@@ -75,12 +75,17 @@ export function mergeLabs(remote: LabRecords = {}, local: LabRecords = {}) {
   return merged;
 }
 
+/** A record exists as soon as an input is typed, so "started" needs a step taken, a finished run or a mark. */
+export function labStarted(record?: LabRecord) {
+  return !!record && (record.position > 0 || record.finished || !!record.last || !!record.mark?.on);
+}
+// One ladder on one noun (실험 전 → 실험 중 → 실험 완료), and the learner's own mark keeps the button's wording.
 export function labStatus(record?: LabRecord) {
-  if (!record) return '미학습';
-  return record.mark?.on ? '학습 완료' : record.last ? '실험 완료' : '학습 중';
+  if (!labStarted(record)) return '실험 전';
+  return record!.mark?.on ? '이해했어요' : record!.last ? '실험 완료' : '실험 중';
 }
 export function labDetail(record?: LabRecord) {
-  if (!record) return labStatus(record);
+  if (!record || !labStarted(record)) return labStatus(record);
   const count = Object.values(record.runs).reduce((a, b) => a + b, 0);
   const date = new Date(record.at).toLocaleDateString('ko-KR');
   return [labStatus(record), count + '회', date].join(' · ');
@@ -89,11 +94,12 @@ export function labSummary(records: LabRecords = {}, total: number) {
   const all = Object.values(records);
   const completed = all.filter(r => r.mark?.on).length;
   const tried = all.filter(r => r.last).length;
-  return { completed, text: '학습 ' + completed + '/' + total + ' · 실험 완료 ' + tried };
+  return { completed, text: '이해했어요 ' + completed + '/' + total + ' · 실험 완료 ' + tried };
 }
 
 export function labEntries(records: LabRecords = {}) {
   return Object.entries(records)
+    .filter(([, record]) => labStarted(record))
     .toSorted(([, a], [, b]) => b.at - a.at)
     .map(([id, record]) => {
       const { last, memo } = record;

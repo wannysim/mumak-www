@@ -113,7 +113,7 @@ export function createTerminalLab(
             { value: 'a', label: model.revealLabel },
           ]),
       ...(history?.labs[session.id]?.last
-        ? [{ value: 'u', label: history.labs[session.id]?.mark?.on ? '학습 표시 해제' : '이해했어요' }]
+        ? [{ value: 'u', label: history.labs[session.id]?.mark?.on ? '이해했어요 표시 해제' : '이해했어요' }]
         : []),
       ...(model.react
         ? [

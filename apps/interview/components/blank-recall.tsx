@@ -13,7 +13,9 @@ import {
   currentLesson,
   gradeRecall,
   nextVisit,
+  recallVerdict,
   retryMissed,
+  startMarks,
   startRecall,
   whenLabel,
   type RecallLesson,
@@ -172,7 +174,7 @@ function RecallAttempt({ lesson, reveal }: { lesson: RecallLesson; reveal: (know
   );
 }
 
-/** The answer sheet. Every part starts as recalled unless the learner gave up, so only misses need a tap. */
+/** The answer sheet. Every part starts unjudged unless the learner gave up, so a success is always marked by hand. */
 function RecallCheck({
   lesson,
   checked,
@@ -184,21 +186,15 @@ function RecallCheck({
   progress: Progress;
   grade: (correct: boolean) => void;
 }) {
-  const [missed, setMissed] = useState<ReadonlySet<number>>(() => new Set(checked.known ? [] : [0, 1, 2, 3]));
+  const [marks, setMarks] = useState(() => startMarks(checked.known));
+  const verdict = recallVerdict(marks);
   const parts = [
     ...lesson.steps.map(step => ({ label: step.label, body: <StateChips state={step.state} /> })),
     { label: '규칙', body: <span className="text-sm leading-6">{lesson.rule}</span> },
   ];
-  function toggle(part: number) {
-    setMissed(current => {
-      const next = new Set(current);
-      if (!next.delete(part)) next.add(part);
-      return next;
-    });
-  }
   return (
     <>
-      <p className="mt-6 mb-3 text-sm font-semibold">놓친 부분만 눌러 표시해요</p>
+      <p className="mt-6 mb-3 text-sm font-semibold">네 곳을 하나씩 대조해 표시해요</p>
       {checked.draft && (
         <div className="mb-3 rounded-xl border border-dashed p-4">
           <p className="text-xs font-semibold text-muted-foreground">내가 적은 것</p>
@@ -207,26 +203,25 @@ function RecallCheck({
       )}
       <ul aria-label="정본" className="grid gap-2">
         {parts.map((part, position) => {
-          const lost = missed.has(position);
+          const mark = marks[position];
           return (
-            <li key={part.label}>
-              <button
-                type="button"
-                aria-pressed={lost}
-                onClick={() => toggle(position)}
-                className={`flex min-h-16 w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors ${lost ? 'border-(color:--warning-foreground)/45 bg-(--warning)' : 'bg-card'}`}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="mb-1.5 block text-xs font-medium text-muted-foreground">{part.label}</span>
-                  {part.body}
-                </span>
-                <span
-                  className={`flex shrink-0 items-center gap-1 text-xs font-semibold ${lost ? 'text-(color:--warning-foreground)' : 'text-(color:--success-foreground)'}`}
-                >
-                  {lost ? <X className="size-4" aria-hidden /> : <Check className="size-4" aria-hidden />}
-                  {lost ? '놓침' : '떠올림'}
-                </span>
-              </button>
+            <li key={part.label} className="rounded-xl border bg-card p-4">
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">{part.label}</p>
+              {part.body}
+              <div role="group" aria-label={part.label} className="mt-3 grid grid-cols-2 gap-2">
+                {[true, false].map(recalled => (
+                  <button
+                    key={String(recalled)}
+                    type="button"
+                    aria-pressed={mark === recalled}
+                    onClick={() => setMarks(current => current.map((old, i) => (i === position ? recalled : old)))}
+                    className={`flex min-h-11 items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors ${mark !== recalled ? 'text-muted-foreground hover:text-foreground' : recalled ? 'border-(color:--success-foreground)/45 bg-(--success) text-(color:--success-foreground)' : 'border-(color:--warning-foreground)/45 bg-(--warning) text-(color:--warning-foreground)'}`}
+                  >
+                    {recalled ? <Check className="size-4" aria-hidden /> : <X className="size-4" aria-hidden />}
+                    {recalled ? '떠올림' : '놓침'}
+                  </button>
+                ))}
+              </div>
             </li>
           );
         })}
@@ -242,10 +237,16 @@ function RecallCheck({
       </div>
       <div className={actionBar}>
         <p role="status" className="mb-3 text-center text-xs text-muted-foreground">
-          {nextVisit(progress, lesson.id, missed.size === 0, checked.at)}
+          {verdict.left
+            ? '모두 표시하면 다음에 만날 날을 알려 드려요.'
+            : nextVisit(progress, lesson.id, verdict.correct, checked.at)}
         </p>
-        <Button onClick={() => grade(missed.size === 0)} className="h-13 w-full rounded-xl text-base">
-          {missed.size ? `${missed.size}곳 놓침 · 기록하고 다음` : '다 떠올렸어요 · 다음'}
+        <Button
+          disabled={verdict.left > 0}
+          onClick={() => grade(verdict.correct)}
+          className="h-13 w-full rounded-xl text-base"
+        >
+          {verdict.action}
           <ArrowRight aria-hidden />
         </Button>
       </div>
