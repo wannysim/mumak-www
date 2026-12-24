@@ -1,21 +1,43 @@
 # 블로그 홈서버 이관 계획 (Vercel 탈출 · **Phase 2 완료**)
 
+## 남은 일: 홈서버 정리 (2026-12-23 보류)
+
+blog는 홈서버를 더 이상 쓰지 않는다. `wannysim.com`·`www`·`blog.wannysim.com`은 Vercel이, 에러 수집은 Sentry가
+맡는다. 아래는 급하지 않지만 잊으면 안 되는 마무리 작업이다. 다 끝나면 이 절을 지운다.
+
+**1. 사용자가 직접 (UI)**
+
+- [ ] Vercel → Storage → Sentry(`mumak-www-blog`)를 열어 "Sentry 전환 확인용 테스트 에러"가 보이는지 확인
+- [ ] Portainer(MumAk-Docker) → Stacks에서 순서대로 Remove: `mumak-blog-watchtower` → `blog` → `glitchtip`
+      (`glitchtip`을 지우면 옛 에러 기록을 볼 수 없으니 필요한 것이 없는지 먼저 확인)
+- [ ] NPM → Proxy Hosts에서 `wannysim.com`/`www`, `blog.wannysim.com`, `glitchtip.wannysim.com`만 삭제
+- [ ] GitHub 토큰 `ghcr-mumak-read`, `ghcr-mumak-blog-push` 삭제
+- [ ] Vercel 토큰 중 2026-12-23에 새로 만든 것 말고 예전 배포용 토큰 삭제
+
+`postgres`, `nginx-proxy-manager`와 그 밖의 스택은 다른 서비스가 쓰므로 건드리지 않는다. Postgres 안의 `glitchtip`
+DB는 남겨둬도 된다.
+
+**2. 위가 끝난 뒤 에이전트에게 맡길 것**
+
+- [ ] Cloudflare의 `glitchtip` A 레코드 삭제 (`cf auth login` 필요, 스택을 지운 뒤에 한다)
+- [ ] 공유 메모리에서 "blog는 홈서버" 내용 갱신: `project-auto-promote-prod-pipeline`,
+      `project-required-checks-and-vercel-rate-limit`, `feedback-no-infra-api-mutations`
+
 > **Vercel 복귀 완료(2026-12-23).** `wannysim.com`과 `www`는 Vercel(`mumak-www-blog`)이 서빙한다.
 > Cloudflare의 두 레코드는 `392fc8b5bd5b93bd.vercel-dns-017.com` CNAME(DNS only)이다. 아래 내용은 홈서버
 > 시절 기록이다.
 >
-> - **전환기:** `promote.yml`은 GHCR에도 계속 올려 홈서버를 롤백용으로 최신 상태로 둔다. 안정화 후 GHCR 단계,
->   Dockerfile, Portainer의 blog·Watchtower 스택을 제거한다. `blog.wannysim.com` 301은 아직 홈서버가 처리한다.
-> - **롤백:** 두 레코드를 홈서버 A 레코드(Proxied)로 되돌린다. 홈서버의 Spotify refresh token은 폐기된 값이라
->   위젯은 비어 보인다.
+> - **정리:** 1.26.2에서 `promote.yml`의 GHCR 단계를 뺐고, 이어서 Dockerfile·docker-compose.yml·`.dockerignore`를
+>   지웠다. 이 문서가 가리키는 옛 파일은 태그 `1.26.2`에서 볼 수 있다.
+> - **롤백:** Vercel 대시보드에서 이전 production 배포로 되돌린다.
 > - **함정:** DNS를 먼저 바꾸면 인증서 발급 전까지 TLS 오류가 난다. `vercel certs issue <도메인> --challenge-only`로
 >   받은 TXT를 등록해 인증서를 먼저 발급했다.
 > - **AI 크롤러:** Cloudflare proxy가 `robots.txt` 앞에 덧붙이던 관리형 규칙이 빠지고 `apps/blog/app/robots.ts` 정책만
 >   남는다. 학습용 봇은 차단, 검색·인용용 봇은 허용이다.
 
 > 이관 기록(2026-09-17 develop 편입): 이 문서는 `docs/blog-homeserver-plan` 브랜치에 있던 루트
-> `plan.md`를 옮긴 것이다. Phase 1–2(컷오버)와 운영 런북은 지금도 유효하다. blog는 여전히
-> 홈서버에서 서빙되고 `promote.yml` → GHCR → Watchtower 경로가 그대로 돌아간다.
+> `plan.md`를 옮긴 것이다. Phase 1–2(컷오버)와 운영 런북은 2026-12-23 Vercel 복귀로
+> 더는 쓰지 않는다.
 >
 > **Phase 4(이미지 자산·업로드)만 폐기됐다.** 경위는 아래 Phase 4 절에 적었다.
 

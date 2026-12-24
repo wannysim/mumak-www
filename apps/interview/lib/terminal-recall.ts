@@ -12,8 +12,18 @@ import {
 
 import { principles } from '@/lib/principles';
 import type { Progress } from '@/lib/progress';
-import { currentLesson, gradeRecall, nextVisit, retryMissed, startRecall, whenLabel } from '@/lib/recall';
-import { drawTerminalHints, type HintPlace, type TerminalHint } from '@/lib/terminal-hints';
+import {
+  currentLesson,
+  gradeRecall,
+  nextVisit,
+  recallVerdict,
+  retryMissed,
+  startMarks,
+  startRecall,
+  whenLabel,
+} from '@/lib/recall';
+import { drawTerminalHints, createTerminalPointer, hoverStyle, type TerminalHint } from '@/lib/terminal-hints';
+import { shortcutKey } from '@/lib/terminal-shortcuts';
 import { terminalPalette, terminalTheme } from '@/lib/terminal-theme';
 
 type RecallOptions = {
@@ -37,23 +47,23 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
   let checkedAt: number | undefined;
   let cue = false;
   let reason = false;
-  let missed = new Set<number>();
+  let marks = startMarks(true);
   let pending = false;
   let error = '';
   let offset = 0;
   let limit = 0;
-  let regions: (HintPlace & { press: string })[] = [];
+  const pointer = createTerminalPointer();
 
   function reveal(known: boolean) {
-    missed = new Set(known ? [] : [0, 1, 2, 3]);
+    marks = startMarks(known);
     checkedAt = Date.now();
     offset = 0;
   }
   function grade() {
     const lesson = currentLesson(session);
-    if (!lesson || checkedAt === undefined || pending) return;
+    const { left, correct } = recallVerdict(marks);
+    if (!lesson || checkedAt === undefined || pending || left) return;
     const at = checkedAt;
-    const correct = missed.size === 0;
     const before = options.progress();
     pending = true;
     error = '';
@@ -93,7 +103,7 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
     else if (action === 'reason') reason = !reason;
     else if (/^[1-4]$/.test(action) && !pending) {
       const part = Number(action) - 1;
-      if (!missed.delete(part)) missed.add(part);
+      marks = marks.map((mark, position) => (position === part ? !mark : mark));
     } else return false;
     return true;
   }
@@ -159,19 +169,20 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
         status: '',
       };
     }
+    const verdict = recallVerdict(marks);
     const parts = [...lesson.steps.map(step => `${step.label}  │  ${step.state}`), `규칙  │  ${lesson.rule}`];
     return {
       head,
       title: lesson.title,
       lines: [
-        { value: '놓친 부분만 번호나 클릭으로 표시해요.', style: terminalTheme.muted },
+        { value: '번호나 클릭으로 표시해요. 한 번은 떠올림, 한 번 더는 놓침이에요.', style: terminalTheme.muted },
         { value: '', style: terminalTheme.muted },
         ...parts.flatMap((part, position) => {
-          const lost = missed.has(position);
-          const mark = `${position + 1} ${lost ? '✗ 놓침  ' : '✓ 떠올림'}  `;
-          return wrap(part, Math.max(1, width - widthOf(mark))).map((value, row) => ({
-            value: (row ? ' '.repeat(widthOf(mark)) : mark) + value,
-            style: lost ? missedStyle : terminalTheme.heading,
+          const mark = marks[position];
+          const label = `${position + 1} ${mark === undefined ? '· 미표시' : mark ? '✓ 떠올림' : '✗ 놓침  '}  `;
+          return wrap(part, Math.max(1, width - widthOf(label))).map((value, row) => ({
+            value: (row ? ' '.repeat(widthOf(label)) : label) + value,
+            style: mark === false ? missedStyle : mark ? terminalTheme.primary : terminalTheme.heading,
             press: String(position + 1),
           }));
         }),
@@ -182,14 +193,14 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
           style: reason ? terminalTheme.heading : terminalTheme.muted,
         },
       ],
-      hints: [
-        ['1-4', '놓침 표시'],
-        ['R', reason ? '이유 접기' : '이유 확인'],
-        ['Enter', missed.size ? `${missed.size}곳 놓침 · 기록하고 다음` : '다 떠올렸어요 · 다음'],
-        back,
-      ],
+      hints: [['1-4', '떠올림·놓침'], ['R', reason ? '이유 접기' : '이유 확인'], ['Enter', verdict.action], back],
       status:
-        error || (pending ? '저장하는 중…' : nextVisit(options.progress(), lesson.id, missed.size === 0, checkedAt)),
+        error ||
+        (pending
+          ? '저장하는 중…'
+          : verdict.left
+            ? '모두 표시하면 다음에 만날 날을 알려 드려요.'
+            : nextVisit(options.progress(), lesson.id, verdict.correct, checkedAt)),
     };
   }
 
@@ -197,19 +208,7 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
     paint(frame, frame.rect, { bg: terminalPalette.background, fg: terminalPalette.text });
     const width = Math.max(1, frame.rect.columns - 4);
     const screen = body(width);
-    regions = [];
-    const places: HintPlace[] = [];
-    const footer = drawTerminalHints(frame, screen.hints, 2, places);
-    for (const place of places) {
-      const press = {
-        Esc: 'close',
-        Enter: 'enter',
-        H: 'cue',
-        N: 'unknown',
-        R: currentLesson(session) ? 'reason' : 'retry',
-      }[place.key];
-      if (press) regions.push({ ...place, press });
-    }
+    const footer = drawTerminalHints(frame, screen.hints, 2, pointer);
     const total = session.queue.length;
     const count = total ? `${Math.min(session.index + 1, total)} / ${total}` : '';
     text(frame, 2, 1, truncate(screen.head, Math.max(1, width - widthOf(count) - 1)), frame.theme.muted);
@@ -238,14 +237,16 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
     limit = Math.max(0, rows.length - page);
     offset = Math.min(offset, limit);
     rows.slice(offset, offset + page).forEach((row, index) => {
-      text(frame, 2, index + 5, row.value, row.style);
-      if (row.press) regions.push({ key: row.press, x: 2, y: index + 5, width, press: row.press });
+      const on = row.press && pointer.register(row.press, 2, index + 5, width);
+      text(frame, 2, index + 5, row.value, on ? hoverStyle : row.style);
     });
     if (status) text(frame, 2, footer - 1, truncate(screen.status, width), error ? missedStyle : frame.theme.muted);
   }
 
   const keys: NonNullable<AppOptions['keys']> = key => {
-    if (matchesShortcut(key, 'ctrl+c')) {
+    const shortcut = shortcutKey(key);
+    const hit = pointer.read(key);
+    if (matchesShortcut(shortcut, 'ctrl+c')) {
       options.close(true);
       return true;
     }
@@ -253,19 +254,24 @@ export function createRecallScreen(options: RecallOptions): AppOptions {
       const { mouse } = key;
       if (!mouse) return false;
       if (mouse.action === 'scroll-up' || mouse.action === 'scroll-down') return act(mouse.action.slice(7));
-      if (mouse.action !== 'press' || mouse.button !== 'left') return false;
-      const hit = regions.find(
-        region => region.y === mouse.y && mouse.x >= region.x && mouse.x < region.x + region.width
-      );
-      return hit ? act(hit.press) : false;
+      if (mouse.action === 'move') return true;
+      if (!hit) return false;
+      const action = {
+        Esc: 'close',
+        Enter: 'enter',
+        H: 'cue',
+        N: 'unknown',
+        R: currentLesson(session) ? 'reason' : 'retry',
+      }[hit];
+      return act(action ?? hit);
     }
     if (key.name === 'escape') return act('close');
     if (key.name === 'enter') return key.alone && act('enter');
     if (key.name === 'up' || key.name === 'down') return act(key.name);
     if (key.name !== 'char' || key.ctrl || key.alt) return false;
-    const letter = key.text.toLowerCase();
+    const letter = shortcut.text.toLowerCase();
     return act({ h: 'cue', n: 'unknown', r: currentLesson(session) ? 'reason' : 'retry' }[letter] ?? letter);
   };
 
-  return { view, keys, theme: terminalTheme, mouse: { motion: false } };
+  return { view, keys, theme: terminalTheme, mouse: true };
 }

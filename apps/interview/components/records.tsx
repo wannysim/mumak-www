@@ -6,11 +6,14 @@ import { Button } from '@mumak/ui/components/button';
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
 import { completedWeeks, stopTopics } from '@/lib/interview-stops';
+import { labEntries, labSummary } from '@/lib/lab/history';
 import {
+  attemptLabel,
   emptyProgress,
   localDateKey,
   MAX_BACKUP_BYTES,
   parseProgress,
+  practiceCount,
   remainingSeconds,
   type Progress,
 } from '@/lib/progress';
@@ -20,6 +23,8 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
   const [message, setMessage] = useState('');
   const file = useRef<HTMLInputElement>(null);
   const [now] = useState(() => Date.now());
+  const labs = labEntries(progress.labs);
+  const exercises = [...questions, ...codeProblems];
   const weeks = completedWeeks(progress);
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = new Date(now);
@@ -77,9 +82,7 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
         <h2 className="mb-6 text-sm font-semibold">최근 7일의 발걸음</h2>
         <div className="grid grid-cols-7 gap-2">
           {days.map(day => {
-            const count = [...progress.attempts, ...(progress.cards ?? [])].filter(
-              a => localDateKey(a.at) === localDateKey(day.getTime())
-            ).length;
+            const count = practiceCount(progress, localDateKey(day.getTime()));
             return (
               <div key={day.toISOString()} className="text-center">
                 <span className="text-[11px] text-muted-foreground">
@@ -97,8 +100,27 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
             );
           })}
         </div>
-        <p className="mt-5 text-xs text-muted-foreground">답 확인·코드 실행과 면접 답변 카드를 합한 횟수예요.</p>
+        <p className="mt-5 text-xs text-muted-foreground">
+          답 확인·코드 실행, 백지 회상, 면접 답변 카드를 합한 횟수예요. 오늘 탭의 ‘오늘의 연습’과 같은 기준이에요.
+        </p>
       </div>
+      {!!labs.length && (
+        <section className="mb-9">
+          <h2 className="mb-2 text-lg font-bold">직접 실험 기록</h2>
+          <p className="mb-2 text-xs text-muted-foreground">
+            {labSummary(progress.labs, exercises.length).text} · 문제 탭에서 언제든 복습할 수 있어요.
+          </p>
+          {labs.map(({ id, detail, text }) => (
+            <details key={id} className="border-b py-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                {exercises.find(item => item.id === id)?.title}
+                <span className="block pt-1 text-xs font-normal text-muted-foreground">{detail}</span>
+              </summary>
+              <p className="mt-2 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>
+            </details>
+          ))}
+        </section>
+      )}
       {!!progress.cards?.length && (
         <section className="mb-9">
           <h2 className="mb-3 text-lg font-bold">내 면접 답변 카드</h2>
@@ -157,7 +179,7 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
                   <span
                     className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold ${a.correct ? 'bg-(--success) text-(color:--success-foreground)' : 'bg-(--warning) text-(color:--warning-foreground)'}`}
                   >
-                    {a.correct ? '이해함' : '한 번 더'}
+                    {attemptLabel(a)}
                   </span>
                 </li>
               ))}
@@ -171,6 +193,28 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
           같은 접속 키로 로그인하면 풀이·코드 초안·경력 메모가 이어져요. 오프라인 초안은 이 브라우저에 보관하고, 서버
           저장이 끝나면 다른 기기에서도 확인할 수 있어요. 중요한 기록은 별도 백업도 챙겨 주세요.
         </p>
+        <details className="mt-3 text-sm leading-7 text-muted-foreground">
+          <summary className="cursor-pointer py-3 font-semibold text-foreground">기록이 저장되고 맞춰지는 방식</summary>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            <li>기준은 서버에 있는 기록 하나예요. 웹과 터미널, 모든 기기가 같은 기록을 읽고 써요.</li>
+            <li>
+              이 브라우저는 그 사본을 보관해요. 여기서 바꾸면 곧바로 서버에 올리고, 화면 위쪽에 저장 상태와 마지막으로
+              서버와 맞춘 시각을 보여 줘요.
+            </li>
+            <li>
+              다른 기기나 터미널에서 바뀐 기록은 이 화면으로 돌아올 때와 30초마다 가져와요. 가져온 내용이 있으면 화면
+              위쪽에 알려 줘요. 그래서 이 기기에서 풀지 않은 문제가 ‘맞힘’으로 보일 수 있어요.
+            </li>
+            <li>
+              두 곳에서 동시에 바꿨을 때, 이 브라우저에서 실험만 바꾼 상태라면 자동으로 합쳐요. 풀이·메모·코드도 함께
+              바꿨다면 합치지 않고 어느 기록으로 이어갈지 물어봐요. 터미널은 묻지 않고 최신 기록에 이번 변경만 덧붙여요.
+            </li>
+            <li>
+              터미널의 실험 기록은 그 컴퓨터에 먼저 저장한 뒤 서버에 올려요. 접속 주소가 다르면(운영, 로컬 개발) 기록도
+              서로 따로예요.
+            </li>
+          </ul>
+        </details>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button variant="outline" onClick={download} className="h-11">
             <Download aria-hidden />
@@ -200,7 +244,7 @@ export function Records({ progress, start }: { progress: Progress; start: () => 
             onClick={() => {
               if (
                 window.confirm(
-                  '서버와 모든 기기의 풀이 기록, 코드 초안, 경력 메모를 삭제할까요? 복구하려면 미리 백업이 필요합니다.'
+                  '서버와 모든 기기의 풀이·실험 기록, 코드 초안, 경력 메모를 삭제할까요? 복구하려면 미리 백업이 필요합니다.'
                 )
               ) {
                 const saved = saveProgress(() => emptyProgress(), true);

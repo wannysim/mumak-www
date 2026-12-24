@@ -1,6 +1,6 @@
 type SentryModule = typeof import('./sentry-sdk');
 
-// 브라우저 에러 트래킹(GlitchTip, sentry 프로토콜). @sentry/nextjs 클라이언트 SDK는
+// 브라우저 에러 트래킹(Sentry SDK). @sentry/nextjs 클라이언트 SDK는
 // 모든 페이지 First Load에 싣기엔 무거워서 load 이후 idle 시점에 동적 import한다.
 // DSN 미설정(dev/프리뷰)이면 SDK를 아예 불러오지 않는다 — analytics.tsx의 GA 게이트와 같은 원칙.
 // 서버 쪽 초기화는 instrumentation.ts가 별도로 담당한다.

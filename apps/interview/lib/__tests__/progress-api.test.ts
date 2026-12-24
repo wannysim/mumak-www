@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { GET, PUT } from '../../app/api/progress/route';
 import { createSession, readAuthConfig } from '../auth';
+import { recordLab } from '../lab/history';
+import { start } from '../lab/model';
 import { emptyProgress } from '../progress';
 import { readCloudProgress, writeCloudProgress } from '../progress-repository';
 
@@ -56,4 +58,30 @@ it('a database outage is an error, never an empty replacement record', async () 
   const response = await GET(new Request(origin + '/api/progress'));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: 'storage_unavailable' });
+});
+
+it('advertises lab sync and preserves checkpoints when older clients save unrelated notes', async () => {
+  const state = start('event-loop');
+  const labs = { 'event-loop': recordLab(undefined, state, state, randomUUID()) };
+  const revision = randomUUID();
+  const progress = { ...emptyProgress(), version: 2 as const, labs };
+  vi.mocked(readCloudProgress).mockResolvedValue({ revision, progress });
+  const response = await GET(new Request(origin + '/api/progress'));
+  expect(response.headers.get('X-Interview-Labs')).toBe('1');
+  const nextRevision = randomUUID();
+  vi.mocked(writeCloudProgress).mockResolvedValue({ accepted: true, document: { revision: nextRevision, progress } });
+  await PUT(
+    new Request(origin + '/api/progress', {
+      method: 'PUT',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        baseRevision: revision,
+        revision: nextRevision,
+        progress: { ...emptyProgress(), notes: { 'ownership:0': '메모' } },
+      }),
+    })
+  );
+  expect(writeCloudProgress).toHaveBeenCalledWith(
+    expect.objectContaining({ progress: { ...progress, notes: { 'ownership:0': '메모' } } })
+  );
 });

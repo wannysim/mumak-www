@@ -7,6 +7,7 @@ import { createRecallScreen } from '../terminal-recall';
 import { createTerminalPicker } from '../terminal-workspace-ui';
 
 const lessons = chapters.flatMap(chapter => chapter.lessons);
+const parts = ['1', '2', '3', '4'];
 const [first, second] = lessons;
 
 function setup(initial: Progress = emptyProgress(), columns = 80, rows = 24) {
@@ -53,6 +54,13 @@ describe('terminal blank-page recall', () => {
   it('records a miss for today, a full recall for tomorrow, and retries only the missed card', async () => {
     const { app, screen, save, recalls, close } = setup();
     app.press('enter');
+    // Nothing is judged in advance, so pressing Enter again records nothing.
+    expect(screen()).toContain('4 · 미표시');
+    expect(screen()).toContain('Enter 4곳 더 표시해 주세요');
+    expect(screen()).not.toContain('다시 만나요.');
+    app.press('enter');
+    expect(save).not.toHaveBeenCalled();
+    for (const part of parts) app.press(part);
     expect(screen()).toContain('내일 다시 만나요.');
     app.press('2');
     expect(screen()).toContain('2 ✗ 놓침');
@@ -71,10 +79,11 @@ describe('terminal blank-page recall', () => {
 
     app.press('n');
     expect(screen()).toContain('4 ✗ 놓침');
-    for (const part of ['1', '2', '3', '4']) app.press(part);
+    for (const part of parts) app.press(part);
     app.press('enter');
     await vi.waitFor(() => expect(screen()).toContain('3 / 3'));
     app.press('enter');
+    for (const part of parts) app.press(part);
     app.press('enter');
     await vi.waitFor(() => expect(screen()).toContain('2장 떠올리고, 1장은 다시 만나요.'));
     expect(recalls().map(item => [item.id, item.correct])).toEqual([
@@ -87,6 +96,7 @@ describe('terminal blank-page recall', () => {
     expect(screen()).toContain('1 / 1');
     expect(screen()).toContain(first!.title);
     app.press('enter');
+    for (const part of parts) app.press(part);
     app.press('enter');
     await vi.waitFor(() => expect(screen()).toContain('1장 모두 떠올렸어요.'));
     app.press('enter');
@@ -97,11 +107,14 @@ describe('terminal blank-page recall', () => {
     const { app, screen, save } = setup();
     app.click(app.find('Enter 정본과 대조')!.x, app.find('Enter 정본과 대조')!.y);
     expect(screen()).toContain('정본과 대조');
-    const third = app.find('3 ✓ 떠올림')!;
+    const third = app.find('3 · 미표시')!;
+    app.click(third.x + 20, third.y);
+    expect(screen()).toContain('3 ✓ 떠올림');
     app.click(third.x + 20, third.y);
     expect(screen()).toContain('3 ✗ 놓침');
     app.click(third.x, third.y);
     expect(screen()).toContain('3 ✓ 떠올림');
+    for (const part of ['1', '2', '4']) app.press(part);
     const reason = app.find('R 이유 확인')!;
     app.click(reason.x, reason.y);
     expect(screen()).toContain('R 이유 접기');
@@ -115,7 +128,7 @@ describe('terminal blank-page recall', () => {
     const { app, screen, save } = setup();
     save.mockRejectedValueOnce(new Error('네트워크와 주소를 확인해 주세요.'));
     app.press('enter');
-    app.press('1');
+    for (const part of [...parts, '1']) app.press(part);
     app.press('enter');
     await vi.waitFor(() => expect(screen()).toContain('저장하지 못했어요. 네트워크와 주소를 확인해 주세요.'));
     expect(screen()).toContain('1 ✗ 놓침');
@@ -171,4 +184,31 @@ it('starts on the first menu row and moves one highlight with the keys, the poin
   expect(finish).not.toHaveBeenCalled();
   app.click(row.x, row.y);
   expect(finish).toHaveBeenCalledWith('records');
+});
+
+it('does not toggle or save a recall on pointer movement', () => {
+  const { app, save } = setup();
+  app.press('enter');
+  const row = app.find('1 · 미표시')!;
+  app.input(`\x1b[<35;${row.x + 1};${row.y + 1}M`);
+  expect(app.cell(row.x, row.y).inverse).toBe(true);
+  expect(app.find('1 ✓ 떠올림')).toBeNull();
+  app.click(row.x, row.y);
+  expect(app.find('1 ✓ 떠올림')).not.toBeNull();
+  for (const part of ['2', '3', '4']) app.press(part);
+  const submit = app.find('다 떠올렸어요 · 다음')!;
+  app.input(`\x1b[<35;${submit.x + 1};${submit.y + 1}M`);
+  expect(app.cell(submit.x, submit.y).inverse).toBe(true);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('accepts Korean equivalents of H, N and R during recall', () => {
+  const { app, screen, save } = setup();
+  app.input('ㅗ');
+  expect(screen()).toContain(first!.steps[0]!.label);
+  app.input('ㅜ');
+  expect(screen()).toContain('1 ✗ 놓침');
+  app.input('ㄱ');
+  expect(screen()).toContain(first!.answer.slice(0, 8));
+  expect(save).not.toHaveBeenCalled();
 });

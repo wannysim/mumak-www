@@ -1,11 +1,13 @@
 import { codeProblems, questions, stories } from '@/lib/curriculum';
 import { cardLimit, completedWeeks, validCard, type AnswerCard } from '@/lib/interview-stops';
+import { labStarted, validLabs, type LabRecords } from '@/lib/lab/history';
 import { compactHistory, dueIds } from '@/lib/spacing';
 
 type Attempt = { id: string; correct: boolean; at: number };
 export type Session = { minutes: number; remaining: number; deadline: number | null; questionId: string };
 export type Progress = {
   version: 1 | 2;
+  labs?: LabRecords;
   lastExplanation?: string;
   uncertain?: string[];
   attempts: Attempt[];
@@ -85,6 +87,7 @@ export function parseProgress(raw: string): Progress {
     (value.cards !== undefined &&
       (!Array.isArray(value.cards) || value.cards.length > cardLimit || !value.cards.every(validCard))) ||
     !attemptList(value.attempts) ||
+    (value.labs !== undefined && (value.version !== 2 || !validLabs(value.labs, exerciseIds))) ||
     (value.recalls !== undefined && (value.version !== 2 || !attemptList(value.recalls))) ||
     !Array.isArray(value.review) ||
     value.review.length > exerciseIds.size ||
@@ -112,6 +115,7 @@ export function parseProgress(raw: string): Progress {
   }
   return {
     version: value.version,
+    ...(value.labs !== undefined && { labs: value.labs }),
     ...(value.completedWeeks !== undefined && { completedWeeks: value.completedWeeks as string[] }),
     ...(typeof value.lastExplanation === 'string' && { lastExplanation: value.lastExplanation }),
     ...(Array.isArray(value.uncertain) && { uncertain: [...new Set<string>(value.uncertain)] }),
@@ -170,9 +174,88 @@ export function resumableCodeProblems(progress: Progress) {
     return (code !== '' && code !== problem.starter.trim()) || plan !== '';
   });
 }
+/** A graded attempt is a result, not a claim of understanding: concept answers read 맞힘, code runs read 통과. */
+export function attemptLabel(attempt: { id: string; correct: boolean }) {
+  if (!attempt.correct) return '한 번 더';
+  return questionIds.has(attempt.id) ? '맞힘' : '통과';
+}
+/**
+ * Exercises whose latest graded attempt was right and not flagged as a guess. Shown as 맞힘/통과: it is derived
+ * from one answer, so it must not share wording with the learner's own ‘이해했어요’ mark on a lab.
+ */
 export function understoodIds(progress: Progress) {
   const latest = new Map(progress.attempts.map(attempt => [attempt.id, attempt.correct]));
   return new Set([...latest].filter(([id, correct]) => correct && !progress.uncertain?.includes(id)).map(([id]) => id));
+}
+export type Incoming = {
+  attempts: number;
+  recalls: number;
+  cards: number;
+  /** Lab ids, so the same lab changing twice before the notice is read still counts once. */
+  labs: string[];
+  texts: boolean;
+  removed: number;
+};
+/**
+ * What `after` holds that `before` does not, added to any `earlier` arrivals the learner has not read yet.
+ * Bookkeeping (timer, bookmarks, a lab whose input was typed but never run) is not counted.
+ */
+export function incomingChanges(before: Progress, after: Progress, earlier?: Incoming): Incoming {
+  const added = <T>(from: readonly T[] = [], to: readonly T[] = [], key: (item: T) => string) => {
+    const seen = new Set(from.map(key));
+    return to.filter(item => !seen.has(key(item))).length;
+  };
+  const graded = (a: Attempt) => a.id + ':' + a.at;
+  const card = (c: AnswerCard) => c.topic + ':' + c.at;
+  const attempts = added(before.attempts, after.attempts, graded);
+  const recalls = added(before.recalls, after.recalls, graded);
+  const cards = added(before.cards, after.cards, card);
+  const labs = Object.entries(after.labs ?? {})
+    .filter(
+      ([id, lab]) =>
+        (labStarted(lab) || labStarted(before.labs?.[id])) && JSON.stringify(lab) !== JSON.stringify(before.labs?.[id])
+    )
+    .map(([id]) => id);
+  // History is compacted as it grows, so a loss is only worth naming when nothing came with it.
+  const removed =
+    attempts || recalls || cards || labs.length
+      ? 0
+      : added(after.attempts, before.attempts, graded) +
+        added(after.recalls, before.recalls, graded) +
+        added(after.cards, before.cards, card) +
+        Object.entries(before.labs ?? {}).filter(([id, lab]) => labStarted(lab) && !after.labs?.[id]).length;
+  return {
+    attempts: attempts + (earlier?.attempts ?? 0),
+    recalls: recalls + (earlier?.recalls ?? 0),
+    cards: cards + (earlier?.cards ?? 0),
+    labs: [...new Set([...(earlier?.labs ?? []), ...labs])],
+    texts:
+      !!earlier?.texts || JSON.stringify([before.drafts, before.notes]) !== JSON.stringify([after.drafts, after.notes]),
+    removed: removed + (earlier?.removed ?? 0),
+  };
+}
+/** The words shown when a record arrives from the server. Empty when there is nothing worth announcing. */
+export function incomingText({ attempts, recalls, cards, labs, texts, removed }: Incoming) {
+  return [
+    attempts && `풀이 ${attempts}건`,
+    recalls && `백지 회상 ${recalls}건`,
+    cards && `답변 카드 ${cards}장`,
+    labs.length && `실험 ${labs.length}개`,
+    texts && '메모·코드',
+    removed && `지워진 기록 ${removed}건`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+/** What choosing `kept` over `dropped` replaces or loses, for the two buttons of a sync conflict. */
+export function replacedText(kept: Progress, dropped: Progress) {
+  return incomingText({ ...incomingChanges(kept, dropped), removed: 0 });
+}
+/** Graded answers, code runs, blank-page recalls and answer cards on one local day: one rule for every screen. */
+export function practiceCount(progress: Progress, dayKey: string) {
+  return [...progress.attempts, ...(progress.cards ?? []), ...(progress.recalls ?? [])].filter(
+    entry => localDateKey(entry.at) === dayKey
+  ).length;
 }
 export function remainingSeconds(session: Session, now: number) {
   return session.deadline === null

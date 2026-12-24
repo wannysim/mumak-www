@@ -28,6 +28,15 @@ async function enter(page: Page, cloud = cloudFixture()) {
 }
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const compare = (page: Page) => page.getByRole('button', { name: '정본과 대조하기' });
+const sheet = (page: Page) => page.getByRole('list', { name: '정본' });
+const part = (page: Page, label: string | RegExp) => sheet(page).getByRole('group', { name: label });
+async function markAll(page: Page) {
+  for (const button of await sheet(page).getByRole('button', { name: '떠올림' }).all()) await button.click();
+}
+async function recallAll(page: Page) {
+  await markAll(page);
+  await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
+}
 const nextVisit = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 test('hides the diagram, grades missed parts and schedules the next visit on a phone', async ({ page }) => {
@@ -56,12 +65,14 @@ test('hides the diagram, grades missed parts and schedules the next visit on a p
 
   await expect(page.getByRole('heading', { name: '작업 큐의 우선순위' })).toBeFocused();
   await expect(page.getByText('동기 코드 다음에 마이크로태스크')).toBeVisible();
-  const microtask = page.getByRole('button', { name: /^마이크로태스크/ });
-  await expect(page.getByRole('list', { name: '정본' }).getByRole('button', { pressed: false })).toHaveCount(4);
+  // Nothing is judged in advance, so a card can never be recorded as recalled by default.
+  await expect(sheet(page).getByRole('button', { pressed: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '4곳 더 표시해 주세요' })).toBeDisabled();
+  await markAll(page);
   await expect(nextVisit(page, '내일 다시 만나요.')).toBeVisible();
-  await microtask.click();
-  await expect(microtask).toHaveAttribute('aria-pressed', 'true');
-  await expect(microtask).toContainText('놓침');
+  const missed = part(page, /^마이크로태스크/).getByRole('button', { name: '놓침' });
+  await missed.click();
+  await expect(missed).toHaveAttribute('aria-pressed', 'true');
   await expect(nextVisit(page, '오늘 다시 만나요.')).toBeVisible();
   // The transfer question keeps its answer folded until asked for.
   await expect(page.getByText('C 안에서 Promise.resolve().then으로 E를 예약하면?')).toBeVisible();
@@ -77,13 +88,13 @@ test('hides the diagram, grades missed parts and schedules the next visit on a p
   await expect(page.getByLabel(/적어 보기/)).toHaveValue('');
   await expect(page.getByRole('button', { name: '막히면 단계 이름만 보기' })).toBeVisible();
   await page.getByRole('button', { name: '모르겠어요' }).click();
-  await expect(page.getByRole('list', { name: '정본' }).getByRole('button', { pressed: true })).toHaveCount(4);
+  await expect(sheet(page).getByRole('button', { name: '놓침', pressed: true })).toHaveCount(4);
   await expect(page.getByText('내가 적은 것')).toHaveCount(0);
   await page.getByRole('button', { name: '4곳 놓침 · 기록하고 다음' }).click();
 
   await expect(page.getByRole('heading', { name: '교체와 누적' })).toBeVisible();
   await compare(page).click();
-  await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
+  await recallAll(page);
 
   await expect(page.getByRole('heading', { name: '1장 떠올리고, 2장은 다시 만나요.' })).toBeFocused();
   await expect(page.getByRole('listitem').filter({ hasText: '교체와 누적' })).toContainText('내일 다시 만나요.');
@@ -99,7 +110,7 @@ test('hides the diagram, grades missed parts and schedules the next visit on a p
   await expect(page.getByRole('heading', { name: '작업 큐의 우선순위' })).toBeVisible();
   await expect(page.getByLabel('진행')).toHaveText('1 / 2');
   await compare(page).click();
-  await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
+  await recallAll(page);
   await page.getByRole('button', { name: '모르겠어요' }).click();
   await page.getByRole('button', { name: '4곳 놓침 · 기록하고 다음' }).click();
   await expect(page.getByRole('heading', { name: '1장 떠올리고, 1장은 다시 만나요.' })).toBeVisible();
@@ -127,10 +138,12 @@ test('due diagrams come first, longest overdue first, and each pass climbs the l
   await page.getByRole('button', { name: '백지 회상 시작 · 5장' }).click();
   await expect(page.getByRole('heading', { name: '함수가 읽는 변수' })).toBeVisible();
   await compare(page).click();
+  await markAll(page);
   await expect(nextVisit(page, '내일 다시 만나요.')).toBeVisible();
   await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
   await expect(page.getByRole('heading', { name: '작업 큐의 우선순위' })).toBeVisible();
   await compare(page).click();
+  await markAll(page);
   await expect(nextVisit(page, '3일 뒤 다시 만나요.')).toBeVisible();
   await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
   await expect(page.getByRole('heading', { name: '원본과 파생 값' })).toBeVisible();
@@ -155,6 +168,7 @@ test('the fifth successful day retires a diagram, and a miss at the top restarts
   await page.getByRole('button', { name: /백지 회상 시작/ }).click();
   await expect(page.getByRole('heading', { name: '작업 큐의 우선순위' })).toBeVisible();
   await compare(page).click();
+  await markAll(page);
   await expect(nextVisit(page, '다섯 번 떠올렸어요. 이 그림은 졸업이에요.')).toBeVisible();
   await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
   await expect(page.getByRole('heading', { name: '함수가 읽는 변수' })).toBeVisible();
@@ -203,13 +217,17 @@ test('marks are reversible from the keyboard and an ungraded card is never recor
   const cloud = await enter(page);
   await page.getByRole('button', { name: '백지 회상 시작 · 3장' }).click();
   await compare(page).click();
-  const rule = page.getByRole('button', { name: /^규칙/ });
-  await rule.focus();
+  await markAll(page);
+  const missed = part(page, '규칙').getByRole('button', { name: '놓침' });
+  const recalled = part(page, '규칙').getByRole('button', { name: '떠올림' });
+  await missed.focus();
   await page.keyboard.press('Space');
-  await expect(rule).toHaveAttribute('aria-pressed', 'true');
+  await expect(missed).toHaveAttribute('aria-pressed', 'true');
+  await expect(recalled).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('button', { name: '1곳 놓침 · 기록하고 다음' })).toBeVisible();
+  await recalled.focus();
   await page.keyboard.press('Enter');
-  await expect(rule).toHaveAttribute('aria-pressed', 'false');
+  await expect(missed).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('button', { name: '다 떠올렸어요 · 다음' })).toBeVisible();
   await expect(nextVisit(page, '내일 다시 만나요.')).toBeVisible();
   // Walking away before grading leaves the card new.
@@ -258,13 +276,13 @@ test('recall and comparison fit narrow phones and wide desktops', async ({ page 
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 700 });
     expect(await fits(page)).toBe(true);
-    await expect(page.getByRole('button', { name: '다 떠올렸어요 · 다음' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: '4곳 더 표시해 주세요' })).toBeInViewport();
   }
-  await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
+  await recallAll(page);
   await page.getByRole('button', { name: '모르겠어요' }).click();
   await page.getByRole('button', { name: '4곳 놓침 · 기록하고 다음' }).click();
   await compare(page).click();
-  await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
+  await recallAll(page);
   await expect(page.getByRole('button', { name: '놓친 1장 다시 떠올리기' })).toBeInViewport();
   expect(await fits(page)).toBe(true);
 });

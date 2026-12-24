@@ -2,7 +2,17 @@
 import { useSyncExternalStore } from 'react';
 
 import { parseCloudProgress, parseProgressWrite, type CloudProgress, type ProgressWrite } from '@/lib/cloud-progress';
-import { emptyProgress, parseProgress, STORAGE_KEY, type Progress } from '@/lib/progress';
+import { mergeLabs, recordLab } from '@/lib/lab/history';
+import type { Session } from '@/lib/lab/model';
+import {
+  emptyProgress,
+  incomingChanges,
+  incomingText,
+  parseProgress,
+  STORAGE_KEY,
+  type Incoming,
+  type Progress,
+} from '@/lib/progress';
 
 export type ProgressSnapshot = {
   progress: Progress;
@@ -12,7 +22,13 @@ export type ProgressSnapshot = {
   /** Local state failed to load, so the in-memory record is a placeholder that must never replace the server. */
   unreadableLocal: boolean;
   status: 'loading' | 'saved' | 'saving' | 'offline' | 'conflict';
+  /** The server refused the session, so retrying cannot help until the learner logs in again. */
+  expired: boolean;
   conflict: CloudProgress | null;
+  /** When the server last answered, so "saved" can say how fresh it is. */
+  checkedAt: number | null;
+  /** Work that arrived from the server and replaced what this screen showed, until the learner dismisses it. */
+  incoming: { first: boolean; text: string } | null;
 };
 const initial: ProgressSnapshot = {
   progress: emptyProgress(),
@@ -21,7 +37,10 @@ const initial: ProgressSnapshot = {
   blocked: false,
   unreadableLocal: false,
   status: 'loading',
+  expired: false,
   conflict: null,
+  checkedAt: null,
+  incoming: null,
 };
 const CACHE_KEY = 'next-stop:cloud:v1';
 const OUTBOX_PREFIX = 'next-stop:outbox:v1:';
@@ -29,6 +48,8 @@ const TAB_KEY = 'next-stop:tab:v1';
 let snapshot = initial;
 let revision: string | null = null;
 let dirty = false;
+let labChanges: string[] | undefined;
+let device = '';
 let pending: ProgressWrite | null = null;
 let outboxKey = '';
 let loading = false;
@@ -37,18 +58,34 @@ let initialized = false;
 let localReady = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let localError = '';
+let checkedAt: number | null = null;
+/** Arrivals the learner has not dismissed yet; later ones add to it instead of replacing it. */
+let unread: { change: Incoming; first: boolean } | null = null;
 const listeners = new Set<() => void>();
 const same = (a: Progress, b: Progress) => JSON.stringify(a) === JSON.stringify(b);
 function publish(change: Partial<ProgressSnapshot>) {
-  snapshot = { ...snapshot, ...change };
+  snapshot = { ...snapshot, ...change, checkedAt };
   listeners.forEach(listener => listener());
+}
+/** Names what a server record brings before it replaces the one on screen. Nothing new leaves any notice as is. */
+function arrived(next: Progress, first = false): Partial<ProgressSnapshot> {
+  const change = incomingChanges(snapshot.progress, next, unread?.change);
+  const text = incomingText(change);
+  if (!text || text === snapshot.incoming?.text) return {};
+  unread = { change, first: first || !!unread?.first };
+  return { incoming: { first: unread.first, text } };
+}
+/** Replacing the whole record here (import, reset, a conflict choice) makes an earlier arrival notice stale. */
+function forget(): Partial<ProgressSnapshot> {
+  unread = null;
+  return { incoming: null };
 }
 function persist() {
   try {
     if (dirty) {
       localStorage.setItem(
         outboxKey,
-        JSON.stringify({ revision, progress: snapshot.progress, pending, updatedAt: Date.now() })
+        JSON.stringify({ revision, progress: snapshot.progress, pending, labChanges, updatedAt: Date.now() })
       );
     } else {
       localStorage.setItem(CACHE_KEY, JSON.stringify({ revision, progress: snapshot.progress }));
@@ -66,13 +103,16 @@ function schedule() {
 function fail(error: unknown) {
   const expired = error instanceof Error && error.message === '401';
   publish({
+    expired,
     ready: initialized || localReady || snapshot.blocked,
     blocked: snapshot.blocked,
     status: 'offline',
     error:
       localError ||
       (expired
-        ? '로그인이 만료됐어요. 초안을 백업한 뒤 다시 로그인해 주세요.'
+        ? dirty
+          ? '로그인이 만료됐어요. 저장하지 못한 초안은 이 브라우저에 보관했어요. 다시 로그인하면 이어서 저장해요.'
+          : '로그인이 만료됐어요. 다시 로그인하면 기록을 이어서 불러와요.'
         : !initialized && !localReady && !snapshot.blocked
           ? '연습 기록을 처음 불러오지 못했어요. 네트워크와 서버 저장소 설정을 확인한 뒤 다시 시도해 주세요.'
           : '서버에 연결하지 못했어요. 이 기기의 초안을 보관 중이며, 연결되면 다시 저장해요.'),
@@ -82,14 +122,27 @@ async function request(method: 'GET' | 'PUT', body?: ProgressWrite) {
   const response = await fetch('/api/progress', {
     method,
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Interview-Labs': '1' },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(12000),
   });
   if (!response.ok && response.status !== 409) throw new Error(String(response.status));
-  return { conflict: response.status === 409, document: parseCloudProgress(await response.json()) };
+  const result = { conflict: response.status === 409, document: parseCloudProgress(await response.json()) };
+  checkedAt = Date.now();
+  if (snapshot.expired) publish({ expired: false });
+  return result;
 }
 function conflict(document: CloudProgress) {
+  if (dirty && labChanges?.length && !snapshot.blocked) {
+    const edits = Object.fromEntries(labChanges.map(id => [id, snapshot.progress.labs![id]!]));
+    const labs = mergeLabs(document.progress.labs, edits);
+    const merged: Progress = { ...document.progress, version: 2, labs };
+    revision = document.revision;
+    pending = null;
+    publish({ ready: true, progress: merged, status: 'saving', ...arrived(merged) });
+    persist();
+    return;
+  }
   publish({
     ready: true,
     blocked: true,
@@ -123,7 +176,7 @@ export async function synchronize() {
         }
       } else {
         revision = document.revision;
-        publish({ progress: document.progress });
+        publish({ progress: document.progress, ...arrived(document.progress, !localReady) });
         persist();
       }
       publish({ ready: true });
@@ -151,7 +204,7 @@ export async function synchronize() {
       // An edit made while GET was in flight retains its original base revision.
       if (dirty || snapshot.progress !== startedWith) return;
       revision = document.revision;
-      publish({ progress: document.progress, status: 'saved', error: localError });
+      publish({ progress: document.progress, status: 'saved', error: localError, ...arrived(document.progress) });
       persist();
     }
   } catch (error) {
@@ -223,6 +276,7 @@ async function load() {
     }
     sessionStorage.setItem(TAB_KEY, tab);
     outboxKey = OUTBOX_PREFIX + tab;
+    device = /^[a-f0-9-]{36}$/.test(tab) ? tab : crypto.randomUUID();
     const raw = localStorage.getItem(outboxKey);
     if (raw) {
       const value: unknown = JSON.parse(raw);
@@ -231,6 +285,14 @@ async function load() {
       if (value && typeof value === 'object' && 'pending' in value && value.pending)
         pending = parseProgressWrite(value.pending);
       dirty = true;
+      if (
+        value &&
+        typeof value === 'object' &&
+        'labChanges' in value &&
+        Array.isArray(value.labChanges) &&
+        value.labChanges.every(id => typeof id === 'string' && Object.hasOwn(document.progress.labs ?? {}, id))
+      )
+        labChanges = value.labChanges;
       localReady = true;
       snapshot = { ...snapshot, progress: document.progress, ready: true };
     } else {
@@ -290,7 +352,18 @@ function subscribe(listener: () => void) {
     }
   };
 }
-export function saveProgress(update: (value: Progress) => Progress, force = false) {
+export function saveLab(before: Session, next: Session, toggle = false) {
+  return saveProgress(
+    p => ({
+      ...p,
+      version: 2,
+      labs: { ...p.labs, [next.id]: recordLab(p.labs?.[next.id], before, next, device, toggle) },
+    }),
+    false,
+    next.id
+  );
+}
+export function saveProgress(update: (value: Progress) => Progress, force = false, labId?: string) {
   if (!outboxKey) return false;
   if (((!initialized && !localReady) || snapshot.blocked) && !force) return false;
   // Even an import/reset cannot silently bypass a remote conflict.
@@ -306,8 +379,16 @@ export function saveProgress(update: (value: Progress) => Progress, force = fals
     return false;
   }
   if (same(progress, snapshot.progress) && !snapshot.blocked) return true;
+  labChanges = labId && (!dirty || labChanges) ? [...new Set([...(dirty ? labChanges! : []), labId])] : undefined;
   dirty = true;
-  publish({ progress, ready: true, blocked: false, unreadableLocal: false, status: 'saving' });
+  publish({
+    progress,
+    ready: true,
+    blocked: false,
+    unreadableLocal: false,
+    status: 'saving',
+    ...(force ? forget() : {}),
+  });
   persist();
   publish({ error: localError });
   schedule();
@@ -327,10 +408,21 @@ export function resolveConflict(keepLocal: boolean) {
     unreadableLocal: false,
     status: keepLocal ? 'saving' : 'saved',
     error: '',
+    ...forget(),
   });
   persist();
   publish({ error: localError });
   if (dirty) schedule();
+}
+export function dismissIncoming() {
+  publish(forget());
+}
+/** The page itself decides whether to show the login form, so logging in again is a reload. */
+export function reopenLogin() {
+  if (dirty) persist();
+  // The draft waits in this browser's outbox; only warn about leaving when it could not be written there.
+  if (!localError) window.removeEventListener('beforeunload', leaving);
+  window.location.reload();
 }
 export function hasUnsavedProgress() {
   return dirty || snapshot.status === 'conflict';

@@ -1,13 +1,14 @@
-import type { AppOptions } from 'tui';
+import type { AppOptions, createTestApp } from 'tui';
 import { describe, expect, it, vi } from 'vitest';
 
-import { questions, topics } from '../curriculum';
+import { codeProblems, questions, topics } from '../curriculum';
 import { filterExercises, filters } from '../exercise-filters';
 import { emptyProgress, parseProgress, recordAttempt, reviewQueue, type Progress } from '../progress';
+import { runTerminalCode } from '../terminal-code';
 import { runTerminalWorkspace } from '../terminal-workspace';
 
 const { added, screens } = vi.hoisted(() => ({
-  screens: [] as { screen: () => string[]; press: (key: string) => void }[],
+  screens: [] as ReturnType<typeof createTestApp>[],
   added: {
     id: 'fixture-tcp-handshake',
     topic: 'CS 기초',
@@ -25,6 +26,8 @@ vi.mock('../questions/concepts', async original => {
   const actual = await original<typeof import('../questions/concepts')>();
   return { conceptQuestions: [...actual.conceptQuestions, added] };
 });
+
+vi.mock('../terminal-code', () => ({ runTerminalCode: vi.fn() }));
 
 vi.mock('tui', async original => {
   const actual = await original<typeof import('tui')>();
@@ -93,4 +96,69 @@ describe('a problem set added to the shared catalog', () => {
     await open(added.title);
     expect(practice).toHaveBeenCalledWith({ quiz: added });
   });
+});
+
+it('lists a right answer as 맞힘, as 복습 once its review day arrives, and names attempts by result', async () => {
+  const day = 86_400_000;
+  const [due, fresh] = questions;
+  const code = codeProblems[0]!;
+  let progress: Progress = recordAttempt(
+    recordAttempt(recordAttempt(emptyProgress(), due!.id, true, Date.now() - 2 * day), fresh!.id, true),
+    code.id,
+    true
+  );
+  // Not bookmarked: only the spaced schedule says the older answer is due again.
+  expect(progress.review).toEqual([]);
+  expect(reviewQueue(progress, Date.now())).toEqual([due!.id]);
+  void runTerminalWorkspace({
+    current: () => progress,
+    refresh: async () => {},
+    save: async change => {
+      progress = change(progress);
+    },
+    practice: vi.fn(async () => 'menu' as const),
+    summarize: async () => '',
+    cardsAvailable: () => false,
+  });
+  await open('문제 검색과 탐색');
+  expect(shown()).toContain(`${due!.title}  [복습]`);
+  expect(shown()).toContain(`${fresh!.title}  [맞힘]`);
+  expect(shown()).not.toContain('이해함');
+  screens.at(-1)!.press('escape');
+  await vi.waitFor(() => expect(shown()).toContain('기록'));
+  await open('기록');
+  await open('최근 풀이');
+  expect(shown()).toContain(`맞힘   ${fresh!.title}`);
+  expect(shown()).toContain(`통과   ${code.title}`);
+  expect(shown()).not.toContain('이해함');
+});
+
+it('cancels the running trace by clicking the footer and returns to the test picker', async () => {
+  vi.mocked(runTerminalCode).mockImplementationOnce(
+    (_code, _tests, _trace, signal) =>
+      new Promise(resolve => signal?.addEventListener('abort', () => resolve({ results: [] })))
+  );
+  void runTerminalWorkspace({
+    current: emptyProgress,
+    refresh: async () => {},
+    save: async () => {},
+    practice: async () => 'menu',
+    summarize: async () => '',
+    cardsAvailable: () => false,
+  });
+  await open('문제 검색과 탐색');
+  await open(codeProblems[0]!.title);
+  await open('실행 단계 따라가기');
+  await open('초안 ·');
+  const busy = screens.at(-1)!;
+  const abort = vi.mocked(runTerminalCode).mock.calls[0]![3]!;
+  const back = busy.find('Esc 뒤로')!;
+  busy.input(`\x1b[<35;${back.x + 1};${back.y + 1}M`);
+  expect(busy.cell(back.x, back.y).inverse).toBe(true);
+  busy.press('enter');
+  expect(abort.aborted).toBe(false);
+  busy.click(back.x, back.y);
+  expect(abort.aborted).toBe(true);
+  await vi.waitFor(() => expect(shown()).toContain('자유 실험 · 임시 코드'));
+  screens.at(-1)!.press('ctrl+c');
 });
