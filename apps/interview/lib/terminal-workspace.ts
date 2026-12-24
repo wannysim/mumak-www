@@ -1,4 +1,4 @@
-import { runApp, type AppOptions } from 'tui';
+import type { AppOptions } from 'tui';
 
 import { codeProblems, questions, stories, storySections, type CodeProblem, type Question } from '@/lib/curriculum';
 import { filterExercises, filters } from '@/lib/exercise-filters';
@@ -17,6 +17,7 @@ import {
 } from '@/lib/progress';
 import { recallPlan } from '@/lib/recall';
 import { runTerminalCode } from '@/lib/terminal-code';
+import { runTerminalApp } from '@/lib/terminal-input';
 import { createTerminalLab } from '@/lib/terminal-lab';
 import type { LabHistory } from '@/lib/terminal-lab-history';
 import { createPrincipleGuide } from '@/lib/terminal-principles';
@@ -50,7 +51,7 @@ function runScreen(
   create: (finish: (value: string | null, interrupted?: boolean) => void, redraw: () => void) => AppOptions
 ) {
   return new Promise<string | null>((resolve, reject) => {
-    const app = runApp(
+    const app = runTerminalApp(
       create(
         (value, interrupted) => {
           app.stop();
@@ -147,7 +148,7 @@ async function traceExercise(problem: CodeProblem, draft: string) {
           else resolve(null);
         }
       );
-      const app = runApp({
+      const app = runTerminalApp({
         ...busy,
         // Enter dismisses read-only documents, but must not cancel a running trace.
         keys: (key, frame) => key.name === 'enter' || busy.keys!(key, frame),
