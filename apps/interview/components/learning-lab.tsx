@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
 import { Button } from '@mumak/ui/components/button';
@@ -59,10 +60,12 @@ export function LearningLab({ id }: { id: string }) {
         {(record?.last || record?.mark?.on) && (
           <button
             type="button"
-            className="min-h-10 rounded-full border px-3 font-semibold aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            className="flex min-h-10 items-center gap-1 rounded-full border px-3 font-semibold aria-pressed:bg-primary aria-pressed:text-primary-foreground"
             aria-pressed={!!record.mark?.on}
+            title={record.mark?.on ? '다시 누르면 표시를 해제해요' : '내가 직접 남기는 표시예요'}
             onClick={() => saveLab(session, session, true)}
           >
+            {record.mark?.on && <Check className="size-3.5" aria-hidden />}
             이해했어요
           </button>
         )}

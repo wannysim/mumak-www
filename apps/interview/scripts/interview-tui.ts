@@ -2,12 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { matchesShortcut, runApp, text, truncate, type AppOptions } from 'tui';
+import { matchesShortcut, text, truncate, type AppOptions } from 'tui';
 
 import { questions, type Question } from '@/lib/curriculum';
 import { nextStop, stopCount, stopTopics } from '@/lib/interview-stops';
 import { markForReview, recordAttempt, recordCard, reviewQueue, understoodIds, type Progress } from '@/lib/progress';
 import { drawTerminalHints } from '@/lib/terminal-hints';
+import { runTerminalApp } from '@/lib/terminal-input';
 import { createLabBrowser } from '@/lib/terminal-lab-browser';
 import { createLabHistory } from '@/lib/terminal-lab-history';
 import { createPracticeScreen } from '@/lib/terminal-practice';
@@ -22,7 +23,7 @@ import { runTerminalWorkspace, sameSession, type PracticeDestination } from '@/l
 
 function ask<T>(create: (finish: (result: T) => void) => AppOptions) {
   return new Promise<T>(resolve => {
-    const app = runApp(
+    const app = runTerminalApp(
       create(result => {
         app.stop();
         resolve(result);
@@ -121,7 +122,7 @@ export async function main(args: string[]) {
   const client = createTerminalClient(origin, cookie, lifetime.signal);
   if (args[0] === '--lab') {
     const history = createLabHistory(labsFile, cookie ? client : undefined);
-    const app = runApp(createLabBrowser(() => app.stop(), history));
+    const app = runTerminalApp(createLabBrowser(() => app.stop(), history));
     try {
       history.start(() => app.redraw());
       await app.done();
@@ -175,7 +176,7 @@ export async function main(args: string[]) {
     if (start.quiz) await savePosition(start.quiz);
     let receipt: string | undefined;
     let destination: PracticeDestination = 'exit';
-    const app = runApp(
+    const app = runTerminalApp(
       createPracticeScreen({
         history,
         nextPractice: () => {

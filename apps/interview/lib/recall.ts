@@ -41,6 +41,22 @@ export function nextVisit(progress: Progress, id: string, correct: boolean, now:
   if (schedule.state === 'new' || schedule.streak === 0) return '오늘 다시 만나요.';
   return `${whenLabel(daysUntil(schedule.dueAt, now))} 다시 만나요.`;
 }
+/** The three steps and the rule, each recalled, missed, or not judged yet. */
+export type RecallMarks = readonly (boolean | undefined)[];
+/** Nothing is assumed: comparing leaves every part to be judged, and giving up misses them all. */
+export function startMarks(known: boolean): RecallMarks {
+  return Array.from({ length: 4 }, () => (known ? undefined : false));
+}
+/** A card is graded only once every part is judged, so a success is never recorded by default. */
+export function recallVerdict(marks: RecallMarks) {
+  const left = marks.filter(mark => mark === undefined).length;
+  const missed = marks.filter(mark => mark === false).length;
+  return {
+    left,
+    correct: !left && !missed,
+    action: left ? `${left}곳 더 표시해 주세요` : missed ? `${missed}곳 놓침 · 기록하고 다음` : '다 떠올렸어요 · 다음',
+  };
+}
 /** The queue is fixed when the sitting opens, so grading a card never reshuffles the rest. */
 export function startRecall(progress: Progress, now: number): RecallSession {
   const plan = recallPlan(progress, now);

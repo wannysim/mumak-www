@@ -561,8 +561,8 @@ importers:
         specifier: 2.7.0
         version: 2.7.0
       tui:
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: 0.5.2
+        version: 0.5.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -10347,8 +10347,8 @@ packages:
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
-  tui@0.5.0:
-    resolution: {integrity: sha512-3A/jxUEk+r4qx7UKhgHSYWXLvDACJ0f2jcYzNLKBwgjiF7wPoWPK/hc3x77nGobVxrG9iOIfjNHg9wdzQsJMsQ==}
+  tui@0.5.2:
+    resolution: {integrity: sha512-/Mqiy/bgtAKP7KTbCQ9mm4Bkc0Ie+tkqiGf3rYvGacFM2YrZIAWINMQUeURaFuWLybhuaT6ZxCypf+Dq53rhRQ==}
     engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
@@ -21631,7 +21631,7 @@ snapshots:
 
   tslib@2.9.1: {}
 
-  tui@0.5.0: {}
+  tui@0.5.2: {}
 
   turbo@2.11.13:
     optionalDependencies:

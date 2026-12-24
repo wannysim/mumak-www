@@ -458,6 +458,9 @@ test('resumes offline labs and keeps the learned flag across repeated reviews wi
   await page.setViewportSize({ width: 320, height: 700 });
   await login(page, cloud);
   await tab(page, '문제');
+  // A lab whose input was saved but never run is still 실험 전, and is offered as a start, not a review.
+  await expect(page.getByRole('button', { name: /실험 시작하기 · 실험 전/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /이벤트 루프의 출력 순서/ })).toContainText('실험 전');
   await page.getByRole('button', { name: /장바구니 합계 계산/ }).click();
   await page.getByText(/그림으로 보는 원리/).click();
   const lab = page.getByRole('region', { name: '직접 실험' });
@@ -475,7 +478,7 @@ test('resumes offline labs and keeps the learned flag across repeated reviews wi
   await lab.getByLabel('면접 답변 연습').fill('각 품목부터 계산');
   const mark = lab.getByRole('button', { name: '이해했어요' });
   await mark.click();
-  await expect(page.getByRole('progressbar', { name: '학습 완료' })).toHaveAttribute('value', '1');
+  await expect(page.getByRole('progressbar', { name: '이해했어요 표시' })).toHaveAttribute('value', '1');
   expect(cloud.document.progress.labs?.cart).toBeUndefined();
   // Another device has saved an unrelated note during the offline review.
   cloud.document.revision = crypto.randomUUID();
@@ -485,6 +488,10 @@ test('resumes offline labs and keeps the learned flag across repeated reviews wi
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect.poll(() => cloud.document.progress.labs?.cart?.mark?.on).toBe(true);
   expect(cloud.document.progress.notes['ownership:0']).toBe('다른 기기 메모');
+  // The automatic lab merge pulled in the other device's note, which is announced like any other arrival.
+  await expect(page.getByRole('group', { name: '가져온 기록' })).toContainText(
+    '다른 기기·터미널·탭에서 바뀐 기록을 가져왔어요 · 메모·코드'
+  );
   expect(cloud.document.progress.labs).not.toHaveProperty('event-loop');
   await page.reload();
   await tab(page, '문제');
@@ -495,7 +502,7 @@ test('resumes offline labs and keeps the learned flag across repeated reviews wi
   await expect(lab.getByLabel('결과 예측')).toHaveValue('');
   await expect(mark).toHaveAttribute('aria-pressed', 'true');
   for (let i = 0; i < state.steps.length; i++) await advance();
-  await expect(lab.getByText(/학습 완료 · 2회/)).toBeVisible();
+  await expect(lab.getByText(/이해했어요 · 2회/)).toBeVisible();
   await lab.getByText('지난 답변 보기').click();
   await expect(lab.getByText('각 품목부터 계산')).toBeVisible();
   await mark.click();
@@ -552,4 +559,96 @@ test('changes the nesting direction and shows the inner registration as its own 
     await expect(lab.getByText('예측 일치 · 결과 ' + answer)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   }
+});
+
+test('a right answer reads as 맞힘, apart from the learner’s own 이해했어요 mark', async ({ page }) => {
+  await login(page);
+  await page.getByRole('button', { name: '5분 연습 출발' }).click();
+  await page.getByRole('button', { name: '맞아', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('예상대로예요');
+  await page.getByRole('button', { name: '연습 마치기' }).click();
+  await expect(page.getByText('맞힌 개념')).toBeVisible();
+  await expect(page.getByText('1 / 4 맞힘')).toBeVisible();
+  await expect(page.getByLabel('JavaScript 4개 중 1개 맞힘')).toBeVisible();
+  await tab(page, '문제');
+  const row = page.getByRole('button', { name: /이벤트 루프의 출력 순서/ });
+  await expect(row).toContainText('맞힘');
+  // One tap graded the question; the lab has not been touched and nothing is marked as understood.
+  await expect(row).toContainText('실험 전');
+  await expect(page.getByRole('progressbar', { name: '이해했어요 표시' })).toHaveAttribute('value', '0');
+  await expect(page.getByText('이해함')).toHaveCount(0);
+  await tab(page, '기록');
+  await expect(page.getByText('맞힘', { exact: true })).toBeVisible();
+  await expect(page.getByText('이해함')).toHaveCount(0);
+});
+
+test('records from another device arrive with a notice that adds up until it is read', async ({ page }) => {
+  const cloud = cloudFixture();
+  cloud.document.revision = crypto.randomUUID();
+  cloud.document.progress.attempts.push({ id: 'event-loop', correct: true, at: Date.now() });
+  await login(page, cloud);
+  const notice = page.getByRole('group', { name: '가져온 기록' });
+  await expect(notice).toContainText('서버에 저장된 기록을 불러왔어요 · 풀이 1건');
+  const checked = page.getByText(/마지막 서버 확인/).getByRole('time');
+  const firstCheck = await checked.getAttribute('datetime');
+  await notice.getByRole('button', { name: '확인' }).click();
+  await expect(notice).toHaveCount(0);
+  // A terminal session grades a question while this tab stays open.
+  cloud.document.revision = crypto.randomUUID();
+  cloud.document.progress.attempts.push({ id: 'race', correct: true, at: Date.now() });
+  await page.getByRole('button', { name: '지금 동기화' }).click();
+  await expect(notice).toContainText('다른 기기·터미널·탭에서 바뀐 기록을 가져왔어요 · 풀이 1건');
+  await expect(checked).not.toHaveAttribute('datetime', firstCheck!);
+  // A bookmark made elsewhere changes the screen but is bookkeeping: the unread notice stays as it was.
+  cloud.document.revision = crypto.randomUUID();
+  cloud.document.progress.review.push('money');
+  await page.getByRole('button', { name: '지금 동기화' }).click();
+  await expect(page.getByRole('button', { name: /다시 볼 문제/ })).toContainText('1');
+  await expect(notice).toContainText('가져왔어요 · 풀이 1건');
+  // More work arriving before the notice is read adds to it instead of replacing it.
+  cloud.document.revision = crypto.randomUUID();
+  cloud.document.progress.attempts.push({ id: 'money', correct: false, at: Date.now() });
+  cloud.document.progress.notes['ownership:0'] = '터미널에서 쓴 메모';
+  await page.getByRole('button', { name: '지금 동기화' }).click();
+  await expect(notice).toContainText('가져왔어요 · 풀이 2건 · 메모·코드');
+  // Resetting the whole record here makes that notice stale.
+  await tab(page, '기록');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '전체 기록 초기화' }).click();
+  await expect(notice).toHaveCount(0);
+});
+
+test('a right answer whose review day has arrived reads 복습할 때, not 맞힘', async ({ page }) => {
+  const cloud = cloudFixture();
+  cloud.document.revision = crypto.randomUUID();
+  cloud.document.progress.attempts.push(
+    { id: 'event-loop', correct: true, at: Date.now() - 2 * 86_400_000 },
+    { id: 'closures', correct: true, at: Date.now() },
+    { id: 'cart', correct: true, at: Date.now() }
+  );
+  await login(page, cloud);
+  // Both are counted as answered right, but the topic is not ticked off while one of them is due again.
+  await expect(page.getByText('2 / 4 맞힘 · 복습할 때 1')).toBeVisible();
+  await tab(page, '문제');
+  const due = page.getByRole('button', { name: /이벤트 루프의 출력 순서/ });
+  await expect(due).toContainText('복습할 때');
+  await expect(due).not.toContainText('맞힘');
+  await expect(page.getByRole('button', { name: /클로저는 값을 기억할까/ })).toContainText('맞힘');
+  const code = page.getByRole('button', { name: /장바구니 합계 계산/ });
+  await expect(code).toContainText('통과');
+  await expect(code).not.toContainText('맞힘');
+});
+
+test('an expired timer says the time passed without calling the practice done', async ({ page }) => {
+  const cloud = cloudFixture();
+  cloud.document.revision = crypto.randomUUID();
+  cloud.document.progress.session = { minutes: 5, remaining: 0, deadline: null, questionId: 'event-loop' };
+  await cloud.attach(page);
+  await page.goto('/');
+  await page.getByLabel('접속 키', { exact: true }).fill(key);
+  await page.getByRole('button', { name: '연습실 들어가기' }).click();
+  await page.getByRole('button', { name: '하던 연습 이어가기' }).click();
+  await expect(page.getByText('5분이 지났어요')).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('풀이 기록과는 별개');
+  await expect(page.getByText(/집중 시간 완료|수고했어요/)).toHaveCount(0);
 });
