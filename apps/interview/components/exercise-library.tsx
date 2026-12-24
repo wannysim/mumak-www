@@ -51,10 +51,11 @@ export function ExerciseLibrary({
   }
   const solved = understoodIds(progress);
   const [opened] = useState(() => Date.now());
-  const reviewIds = reviewQueue(progress, opened);
-  const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, reviewIds);
+  const queue = reviewQueue(progress, opened);
+  const reviewIds = new Set(queue);
+  const { visibleQuestions, visibleCode } = filterExercises({ ...selection, search }, queue);
   // A correct answer is a result, not understanding: it gives way to "복습" once the item is due or bookmarked.
-  const passed = (id: string) => solved.has(id) && !reviewIds.includes(id);
+  const passed = (id: string) => solved.has(id) && !reviewIds.has(id);
   function selectFilter(filter: string) {
     setSelection({ filter, category: '전체', difficulty: '전체' });
   }
@@ -230,7 +231,7 @@ export function ExerciseLibrary({
               <div className="flex-1">
                 <p className="mb-1 text-[11px] text-muted-foreground">
                   {q.topic} · {q.minutes}분{passed(q.id) && ' · 맞힘'}
-                  {reviewIds.includes(q.id) && ' · 복습할 때'}
+                  {reviewIds.has(q.id) && ' · 복습할 때'}
                   {!labStarted(progress.labs?.[q.id]) && ' · 실험 전'}
                 </p>
                 <h2 className="text-sm font-semibold sm:text-base">{q.title}</h2>
@@ -255,7 +256,7 @@ export function ExerciseLibrary({
               <div className="flex-1">
                 <p className="mb-1 text-[11px] text-muted-foreground">
                   {p.category} · {p.difficulty} · {p.minutes}분{passed(p.id) && ' · 통과'}
-                  {reviewIds.includes(p.id) && ' · 복습할 때'}
+                  {reviewIds.has(p.id) && ' · 복습할 때'}
                   {!labStarted(progress.labs?.[p.id]) && ' · 실험 전'}
                   {p.source && ` · ${p.source.label}`}
                 </p>

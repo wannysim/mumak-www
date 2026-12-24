@@ -1,4 +1,4 @@
-import { replacedText } from '@/lib/progress';
+import { replacedText, type Progress } from '@/lib/progress';
 import {
   dismissIncoming,
   reopenLogin,
@@ -6,6 +6,74 @@ import {
   synchronize,
   type ProgressSnapshot,
 } from '@/lib/progress-store';
+
+/** Both records differ, so the learner picks one after seeing what each choice replaces. */
+function ConflictChoice({
+  local,
+  server,
+  unreadableLocal,
+  openRecords,
+}: {
+  local: Progress;
+  server: Progress;
+  unreadableLocal: boolean;
+  openRecords: () => void;
+}) {
+  return (
+    <section className="mb-6 rounded-2xl border bg-card p-5">
+      <h2 className="font-bold">어떤 기록으로 이어갈까요?</h2>
+      <p className="mt-2 text-sm leading-6">
+        {unreadableLocal
+          ? '이 기기의 초안을 읽지 못해 서버 기록을 덮어쓸 수 없어요. 서버 기록으로 이어가 주세요.'
+          : '먼저 기록 탭에서 이 기기의 초안을 백업해 주세요. 서버 기록을 사용하면 이 기기의 초안이 교체됩니다.'}
+      </p>
+      {!unreadableLocal && (
+        <dl className="mt-4 grid gap-2 text-sm leading-6">
+          {[
+            ['서버 기록을 쓰면 이 기기에서 바뀌거나 사라져요', replacedText(server, local)],
+            ['이 기기 기록을 쓰면 서버에서 바뀌거나 사라져요', replacedText(local, server)],
+          ].map(([label, text]) => (
+            <div key={label}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="font-semibold">{text || '풀이·실험·메모는 그대로예요'}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <details className="my-4 text-xs">
+        <summary className="cursor-pointer py-3">서버 기록 전체 보기</summary>
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{JSON.stringify(server, null, 2)}</pre>
+      </details>
+      <div className="flex flex-wrap gap-3">
+        {!unreadableLocal && (
+          <button className="min-h-11 text-primary underline" onClick={openRecords}>
+            이 기기 초안 백업
+          </button>
+        )}
+        <button
+          className="min-h-11 text-primary underline"
+          onClick={() => {
+            if (window.confirm('이 기기의 초안을 서버 기록으로 교체할까요? 필요한 초안은 먼저 백업해 주세요.'))
+              resolveConflict(false);
+          }}
+        >
+          서버 기록 사용
+        </button>
+        {!unreadableLocal && (
+          <button
+            className="min-h-11 text-primary underline"
+            onClick={() => {
+              if (window.confirm('모든 기기에서 사용할 서버 기록을 이 기기의 초안으로 교체할까요?'))
+                resolveConflict(true);
+            }}
+          >
+            이 기기 기록으로 교체
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export function ProgressSyncPanel({
   snapshot: { progress, ready, status, expired, conflict, unreadableLocal, checkedAt, incoming },
@@ -68,60 +136,12 @@ export function ProgressSyncPanel({
         )}
       </div>
       {conflict && (
-        <section className="mb-6 rounded-2xl border bg-card p-5">
-          <h2 className="font-bold">어떤 기록으로 이어갈까요?</h2>
-          <p className="mt-2 text-sm leading-6">
-            {unreadableLocal
-              ? '이 기기의 초안을 읽지 못해 서버 기록을 덮어쓸 수 없어요. 서버 기록으로 이어가 주세요.'
-              : '먼저 기록 탭에서 이 기기의 초안을 백업해 주세요. 서버 기록을 사용하면 이 기기의 초안이 교체됩니다.'}
-          </p>
-          {!unreadableLocal && (
-            <dl className="mt-4 grid gap-2 text-sm leading-6">
-              {[
-                ['서버 기록을 쓰면 이 기기에서 바뀌거나 사라져요', replacedText(conflict.progress, progress)],
-                ['이 기기 기록을 쓰면 서버에서 바뀌거나 사라져요', replacedText(progress, conflict.progress)],
-              ].map(([label, text]) => (
-                <div key={label}>
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="font-semibold">{text || '풀이·실험·메모는 그대로예요'}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          <details className="my-4 text-xs">
-            <summary className="cursor-pointer py-3">서버 기록 전체 보기</summary>
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap">
-              {JSON.stringify(conflict.progress, null, 2)}
-            </pre>
-          </details>
-          <div className="flex flex-wrap gap-3">
-            {!unreadableLocal && (
-              <button className="min-h-11 text-primary underline" onClick={openRecords}>
-                이 기기 초안 백업
-              </button>
-            )}
-            <button
-              className="min-h-11 text-primary underline"
-              onClick={() => {
-                if (window.confirm('이 기기의 초안을 서버 기록으로 교체할까요? 필요한 초안은 먼저 백업해 주세요.'))
-                  resolveConflict(false);
-              }}
-            >
-              서버 기록 사용
-            </button>
-            {!unreadableLocal && (
-              <button
-                className="min-h-11 text-primary underline"
-                onClick={() => {
-                  if (window.confirm('모든 기기에서 사용할 서버 기록을 이 기기의 초안으로 교체할까요?'))
-                    resolveConflict(true);
-                }}
-              >
-                이 기기 기록으로 교체
-              </button>
-            )}
-          </div>
-        </section>
+        <ConflictChoice
+          local={progress}
+          server={conflict.progress}
+          unreadableLocal={unreadableLocal}
+          openRecords={openRecords}
+        />
       )}
     </>
   );

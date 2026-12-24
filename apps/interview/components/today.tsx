@@ -110,8 +110,8 @@ export function Today({
   const lastId = progress.lastExplanation ?? lastGradedConcept?.id;
   const last = questions.find(q => q.id === lastId) ?? codeProblems.find(p => p.id === lastId);
   const done = questions.filter(q => solved.has(q.id)).length;
-  const reviewIds = reviewQueue(progress, now);
-  const reviewCount = reviewIds.length;
+  const reviewIds = new Set(reviewQueue(progress, now));
+  const reviewCount = reviewIds.size;
   const today = practiceCount(progress, todayKey);
   return (
     <div>
@@ -359,7 +359,7 @@ export function Today({
             const group = questions.filter(q => q.topic === topic);
             const count = group.filter(q => solved.has(q.id)).length;
             // A right answer that is due again is not finished: no check, a paler bar, and the count says so.
-            const due = group.filter(q => solved.has(q.id) && reviewIds.includes(q.id)).length;
+            const due = group.filter(q => solved.has(q.id) && reviewIds.has(q.id)).length;
             return (
               <div key={topic} className="border-t-2 pt-4">
                 <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
@@ -373,7 +373,7 @@ export function Today({
                   {group.map(q => (
                     <span
                       key={q.id}
-                      className={`h-1.5 flex-1 rounded-full ${solved.has(q.id) ? (reviewIds.includes(q.id) ? 'bg-primary/40' : 'bg-primary') : 'bg-border'}`}
+                      className={`h-1.5 flex-1 rounded-full ${solved.has(q.id) ? (reviewIds.has(q.id) ? 'bg-primary/40' : 'bg-primary') : 'bg-border'}`}
                     />
                   ))}
                 </div>
