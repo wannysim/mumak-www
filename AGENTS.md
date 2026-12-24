@@ -25,6 +25,7 @@
 | `.cursor/hooks.json`, `.cursor/hooks/*.mjs` | edit-reminder / shell-guard 훅 (Cursor 전용 기능, 대응 표준 없음) | Cursor                        |
 | `.cursor/mcp.json`                          | Cursor MCP 서버 설정                                              | Cursor                        |
 | `.mcp.json`                                 | Claude Code 프로젝트 MCP 서버 설정 (PC마다 첫 세션에서 승인)      | Claude Code                   |
+| `.claude/settings.json`                     | Claude Code 프로젝트 설정 — Vercel 플러그인 활성화                | Claude Code                   |
 | `.codex/config.toml`                        | Codex 프로젝트 MCP 서버 설정 (신뢰한 프로젝트에서만 로드)         | Codex                         |
 | `~/.ai-skills/{skills,agents}`              | 개발자 개인 user-level 자산 (전 프로젝트 공통)                    | Cursor · Codex · Claude Code  |
 
