@@ -251,5 +251,29 @@
       "title": "Failed to render the graph",
       "description": "An unexpected error occurred. Please try again on a desktop browser."
     }
+  },
+  "toneCurve": {
+    "presets": "Curve examples",
+    "preset": {
+      "linear": "Original",
+      "s-curve": "S-curve",
+      "fade": "Fade"
+    },
+    "scene": "A lake at dusk. The left half is the original, the right half has the curve applied",
+    "original": "Original",
+    "adjusted": "Curve applied",
+    "point": "Input brightness {input}%",
+    "value": "Output brightness {output}%",
+    "axes": "Across: original brightness. Up: brightness after editing. Drag a point up or down."
+  },
+  "histogram": {
+    "scene": "A lake at dusk with the exposure applied",
+    "graph": "Brightness distribution",
+    "black": "Black",
+    "white": "White",
+    "clipped": "Crushed to black {shadows}% · Blown to white {highlights}%",
+    "exposure": "Exposure",
+    "stops": "{stops} stops",
+    "showClipping": "Show clipping"
   }
 }

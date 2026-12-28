@@ -1,6 +1,7 @@
 import type { MDXComponents } from 'mdx/types';
 import { isValidElement, type ReactNode } from 'react';
 
+import { Histogram, ToneCurve } from '@/src/features/photo-figures';
 import { Link } from '@/src/shared/config/i18n';
 import { EXTERNAL_LINK_REL, isExternalHref, isInAppHref, normalizeMdxInAppHref } from '@/src/shared/lib/url';
 import { normalizeHeadingToAnchor } from '@/src/shared/lib/wikilink';
@@ -125,8 +126,10 @@ export const mdxComponents: MDXComponents = {
   td: ({ children }) => <td className="border border-border px-4 py-2">{children}</td>,
   // Custom components
   ContentImage,
+  Histogram,
   ImageZoom,
   SocialLinks,
+  ToneCurve,
   // Garden wikilink components
   WikiLink,
   BrokenWikiLink,
