@@ -1,6 +1,7 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 
+import { RENDER_IDLE_MS } from '../lib/use-idle-render-loop';
 import type { GraphData, GraphNode } from '../model/types';
 import { GraphCanvas } from '../ui/graph-canvas';
 
@@ -26,6 +27,8 @@ const fakeForceGraphInstance = {
   controls: vi.fn().mockReturnValue({ dispose: vi.fn(), handleResize: vi.fn() }),
   renderer: vi.fn().mockReturnValue({ dispose: vi.fn() }),
   scene: vi.fn().mockReturnValue({ traverse: vi.fn() }),
+  pauseAnimation: vi.fn(),
+  resumeAnimation: vi.fn(),
 };
 
 vi.mock('react-force-graph-3d', () => {
@@ -311,6 +314,60 @@ describe('GraphCanvas — ForceGraph integration (WebGL available)', () => {
 
       expect(onNodeClick).toHaveBeenCalled();
       expect(fakeForceGraphInstance.cameraPosition.mock.calls.length).toBe(initialCalls);
+    });
+  });
+
+  describe('idle render loop', () => {
+    const renderIdleGraph = async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const view = render(<GraphCanvas data={mockData} unsupportedLabels={unsupportedLabels} />);
+      await waitFor(() => expect(screen.getByTestId('force-graph')).toBeInTheDocument());
+      act(() => {
+        vi.advanceTimersByTime(RENDER_IDLE_MS * 2);
+      });
+      expect(fakeForceGraphInstance.pauseAnimation).toHaveBeenCalled();
+      fakeForceGraphInstance.resumeAnimation.mockClear();
+      return view;
+    };
+
+    beforeEach(() => {
+      fakeForceGraphInstance.pauseAnimation.mockClear();
+      fakeForceGraphInstance.resumeAnimation.mockClear();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each(['pointerDown', 'pointerMove', 'pointerUp', 'wheel'] as const)('wakes on %s', async eventName => {
+      await renderIdleGraph();
+
+      fireEvent[eventName](screen.getByTestId('force-graph'));
+
+      expect(fakeForceGraphInstance.resumeAnimation).toHaveBeenCalledTimes(1);
+    });
+
+    it('wakes when props change without any pointer input (tab, theme, search highlight)', async () => {
+      const { rerender } = await renderIdleGraph();
+
+      rerender(
+        <GraphCanvas data={mockData} unsupportedLabels={unsupportedLabels} highlightNodeIds={new Set(['note:a'])} />
+      );
+
+      expect(fakeForceGraphInstance.resumeAnimation).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays awake while the simulation keeps ticking', async () => {
+      await renderIdleGraph();
+      fakeForceGraphInstance.pauseAnimation.mockClear();
+      const onEngineTick = (lastForceGraphProps.current as CapturedProps).onEngineTick as () => void;
+
+      for (let elapsed = 0; elapsed < RENDER_IDLE_MS * 3; elapsed += 500) {
+        onEngineTick();
+        vi.advanceTimersByTime(500);
+      }
+
+      expect(fakeForceGraphInstance.pauseAnimation).not.toHaveBeenCalled();
     });
   });
 
