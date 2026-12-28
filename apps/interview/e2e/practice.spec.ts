@@ -81,7 +81,7 @@ test('principle diagrams hide transfer answers and connect lessons on quiz and c
   await page.getByText('예측한 뒤 이유 확인').click();
   await expect(page.getByText(/A D C E B/)).toBeVisible();
   await page.getByRole('button', { name: '다음 원리 →' }).click();
-  await expect(page.getByRole('heading', { name: '함수가 읽는 변수' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'await에서 나뉘는 함수' })).toBeVisible();
   await page.getByRole('button', { name: '이 문제로', exact: true }).click();
   await expect(page.getByText(/A D C E B/)).toBeHidden();
   await page.getByRole('button', { name: '연습 마치기' }).click();
@@ -363,7 +363,7 @@ test('replays a single React event, commits and clicks again at 320px', async ({
   await page.getByRole('button', { name: '5분 연습 출발' }).click();
   await page.getByRole('button', { name: '아니야', exact: true }).click();
   await page.getByText(/그림으로 보는 원리/).click();
-  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: '다음 원리 →' }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '다음 원리 →' }).click();
   const lab = page.getByRole('region', { name: '직접 실험' });
   await lab.getByLabel('결과 예측').fill('4');
   await expect(lab.getByText(/예측 일치/)).toHaveCount(0);
@@ -517,18 +517,45 @@ test('resumes offline labs and keeps the learned flag across repeated reviews wi
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('matches the console of the displayed event-loop examples in a real browser', async ({ page }) => {
+test('matches the console of the displayed event-loop and await examples in a real browser', async ({ page }) => {
   const output: string[] = [];
   page.on('console', message => {
     if (message.type() === 'log') output.push(message.text());
   });
   // Only the fixed curriculum examples, in a fresh browser page.
-  for (const input of labs.get('event-loop')!.samples) {
-    const session = start('event-loop', input);
-    output.length = 0;
-    await page.addScriptTag({ content: present(session).code! });
-    await expect.poll(() => output.join(' ')).toBe(session.answer);
+  for (const id of ['event-loop', 'await-order']) {
+    for (const input of labs.get(id)!.samples) {
+      const session = start(id, input);
+      output.length = 0;
+      await page.addScriptTag({ content: present(session).code! });
+      await expect.poll(() => output.join(' ')).toBe(session.answer);
+    }
   }
+});
+
+test('grades the await question and compares its examples at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page);
+  await tab(page, '문제');
+  await page.getByRole('button', { name: /await 다음 줄은 언제 실행될까/ }).click();
+  await page.getByRole('radio', { name: '6 1 2 3 5 4' }).check();
+  await page.getByRole('button', { name: '답 확인하기' }).click();
+  await expect(page.getByRole('status')).toContainText('미뤄지는 것은 await 다음 줄인 2뿐이에요.');
+  await page.getByText(/그림으로 보는 원리/).click();
+  const lab = page.getByRole('region', { name: '직접 실험' });
+  const next = () => lab.getByRole('button', { name: /^(실험 시작|다음 단계)$/ }).click();
+  const line = lab.getByText('await save();', { exact: true });
+  const inactive = await line.evaluate(node => getComputedStyle(node).backgroundColor);
+  for (let i = 0; i < 6; i++) await next();
+  await expect(line).not.toHaveCSS('background-color', inactive);
+  await expect(
+    lab.getByText('스택 script · 마이크로 [load 나머지] · 태스크 [4] · 콘솔 1 3', { exact: true })
+  ).toBeVisible();
+  await lab.getByRole('combobox', { name: '예제 비교' }).selectOption({ label: '2. await 없이 호출' });
+  await expect(line).toHaveCount(0);
+  for (let i = 0; i < 11; i++) await next();
+  await expect(lab.getByText('결과 1 3 2 6 5 4', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
 test('changes the nesting direction and shows the inner registration as its own step', async ({ page }) => {
@@ -568,8 +595,8 @@ test('a right answer reads as 맞힘, apart from the learner’s own 이해했�
   await expect(page.getByRole('status')).toContainText('예상대로예요');
   await page.getByRole('button', { name: '연습 마치기' }).click();
   await expect(page.getByText('맞힌 개념')).toBeVisible();
-  await expect(page.getByText('1 / 4 맞힘')).toBeVisible();
-  await expect(page.getByLabel('JavaScript 4개 중 1개 맞힘')).toBeVisible();
+  await expect(page.getByText('1 / 5 맞힘')).toBeVisible();
+  await expect(page.getByLabel('JavaScript 5개 중 1개 맞힘')).toBeVisible();
   await tab(page, '문제');
   const row = page.getByRole('button', { name: /이벤트 루프의 출력 순서/ });
   await expect(row).toContainText('맞힘');
@@ -628,7 +655,7 @@ test('a right answer whose review day has arrived reads 복습할 때, not 맞�
   );
   await login(page, cloud);
   // Both are counted as answered right, but the topic is not ticked off while one of them is due again.
-  await expect(page.getByText('2 / 4 맞힘 · 복습할 때 1')).toBeVisible();
+  await expect(page.getByText('2 / 5 맞힘 · 복습할 때 1')).toBeVisible();
   await tab(page, '문제');
   const due = page.getByRole('button', { name: /이벤트 루프의 출력 순서/ });
   await expect(due).toContainText('복습할 때');

@@ -41,13 +41,13 @@ it('keeps a lab at 실험 전 until a step is taken, and reserves 이해했어�
   const finished = recordLab(stepped, idle, move(idle, idle.steps.length), device);
   expect(labStatus(finished)).toBe('실험 완료');
   // Finishing never marks: only the learner's toggle does, and it survives a restart to step 0.
-  expect(labSummary({ cart: finished }, 46)).toEqual({ completed: 0, text: '이해했어요 0/46 · 실험 완료 1' });
+  expect(labSummary({ cart: finished }, 47)).toEqual({ completed: 0, text: '이해했어요 0/47 · 실험 완료 1' });
   const marked = recordLab(finished, idle, idle, device, true);
   expect(labStatus(marked)).toBe('이해했어요');
   const restarted = recordLab(marked, move(idle, idle.steps.length), start('cart'), device);
   expect(restarted.position).toBe(0);
   expect(labStatus(restarted)).toBe('이해했어요');
-  expect(labSummary({ cart: restarted }, 46).text).toBe('이해했어요 1/46 · 실험 완료 1');
+  expect(labSummary({ cart: restarted }, 47).text).toBe('이해했어요 1/47 · 실험 완료 1');
   expect(labStatus(recordLab(restarted, idle, idle, device, true))).toBe('실험 완료');
 });
 
@@ -88,7 +88,7 @@ it('persists progress offline, counts each run once and keeps marked labs open f
   expect(history.labs[id]?.prediction).toBe('4');
   for (let i = 0; i < 4; i++) app.press('enter');
   expect(app.find('예측 일치 · 결과 4')).not.toBeNull();
-  expect(labSummary(history.labs, 46).completed).toBe(0);
+  expect(labSummary(history.labs, 47).completed).toBe(0);
   app.press('m');
   app.input('스냅샷은 유지돼요');
   app.press('ctrl+s');
@@ -99,7 +99,7 @@ it('persists progress offline, counts each run once and keeps marked labs open f
   expect(marked.app.find('스냅샷은 유지돼요')).not.toBeNull();
   expect(labDetail(marked.history.labs[id])).toContain('이해했어요 · 1회');
   const browser = createTestApp({ ...createLabBrowser(vi.fn(), marked.history), columns: 32, rows: 16 });
-  expect(browser.find('이해했어요 1/46')).not.toBeNull();
+  expect(browser.find('이해했어요 1/47')).not.toBeNull();
   browser.type(id);
   browser.press('enter');
   browser.press('enter');

@@ -1,3 +1,4 @@
+import { awaitOrder } from './await-order';
 import { eventLoop } from './event-loop';
 import { check, integer, pair, type Lab } from './scenario';
 import { snapshot } from './snapshot';
@@ -5,6 +6,7 @@ import { snapshot } from './snapshot';
 export const concepts: Record<string, Lab> = {
   'state-snapshot': snapshot,
   'event-loop': eventLoop,
+  'await-order': awaitOrder,
   closures: {
     label: '숫자로 재할당 · read 생성 · call 호출',
     samples: ['1 read 2 call', '1 read call 2', '1 3 read call 4 call'],
