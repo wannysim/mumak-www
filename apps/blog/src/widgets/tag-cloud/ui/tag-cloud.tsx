@@ -14,13 +14,14 @@ interface TagCloudProps {
 }
 
 export function TagCloud({ tags, activeTag, showCount = true, basePath = '/blog/tags' }: TagCloudProps) {
+  // 태그가 백 개를 넘는 목록이라 뷰포트 prefetch를 끈다.
   return (
     <div data-slot="tag-cloud" className="flex flex-wrap gap-2">
       {tags.map(tag => {
         const isActive = activeTag === tag.name;
 
         return (
-          <Link key={tag.name} href={`${basePath}/${tag.slug}`}>
+          <Link key={tag.name} href={`${basePath}/${tag.slug}`} prefetch={false}>
             <Badge
               variant={isActive ? 'default' : 'secondary'}
               className={cn(

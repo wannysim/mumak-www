@@ -154,6 +154,27 @@ test.describe('Tags Feature', () => {
     });
   });
 
+  test.describe('Tag link prefetch', () => {
+    // 태그 칩은 카드마다 여러 개라 기본 prefetch를 두면 목록 한 번에 수십 개 태그 페이지를 미리 받는다.
+    for (const path of ['/ko', '/ko/garden/tags']) {
+      test(`should not prefetch tag pages from ${path}`, async ({ page }) => {
+        const prefetched: string[] = [];
+        page.on('request', request => {
+          const url = new URL(request.url());
+          if (url.searchParams.has('_rsc')) prefetched.push(url.pathname);
+        });
+
+        await page.goto(path);
+        await expect(page.locator('main a[href*="/tags/"]').first()).toBeVisible();
+        // 헤더 링크의 prefetch가 관측돼야 "prefetch 자체가 안 돈 상태"의 거짓 통과가 아니다.
+        await expect.poll(() => prefetched).toContain('/ko/blog');
+        await page.waitForLoadState('networkidle');
+
+        expect(prefetched.filter(pathname => pathname.includes('/tags/'))).toEqual([]);
+      });
+    }
+  });
+
   test.describe('Tag Navigation Flow', () => {
     test('should navigate between tags', async ({ page }) => {
       // Start at tag list
