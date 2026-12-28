@@ -160,6 +160,46 @@ test.describe('Graph Page', () => {
     await expect(hint).toBeHidden();
   });
 
+  // 라이브러리는 화면이 멈춰도 렌더 루프를 계속 돌린다. 실제 WebGL draw call로 멈춤과 재개를 확인한다.
+  test('stops drawing once the graph settles and draws again on interaction', async ({ page }) => {
+    // 시뮬레이션 cooldown(라이브러리 기본 15초)이 끝나야 멈춘다.
+    test.setTimeout(60_000);
+    await page.addInitScript(() => {
+      const counter = window as unknown as { __draws: number };
+      counter.__draws = 0;
+      for (const method of ['drawElements', 'drawArrays'] as const) {
+        const original = WebGL2RenderingContext.prototype[method] as (...args: unknown[]) => void;
+        WebGL2RenderingContext.prototype[method] = function (this: WebGL2RenderingContext, ...args: unknown[]) {
+          counter.__draws += 1;
+          original.apply(this, args);
+        };
+      }
+    });
+    await page.goto('/en/graph');
+    test.skip(!(await waitForCanvasOrFallback(page)), 'WebGL unavailable: nothing is drawn');
+
+    const drawsWithin = (ms: number) =>
+      page.evaluate(async duration => {
+        const counter = window as unknown as { __draws: number };
+        const before = counter.__draws;
+        await new Promise(resolve => setTimeout(resolve, duration));
+        return counter.__draws - before;
+      }, ms);
+
+    expect(await drawsWithin(1_000)).toBeGreaterThan(0);
+    await expect.poll(() => drawsWithin(1_000), { timeout: 40_000 }).toBe(0);
+
+    const totalDraws = () => page.evaluate(() => (window as unknown as { __draws: number }).__draws);
+    const beforeHover = await totalDraws();
+    await page.locator('canvas').hover();
+    await expect.poll(totalDraws).toBeGreaterThan(beforeHover);
+
+    await expect.poll(() => drawsWithin(1_000), { timeout: 10_000 }).toBe(0);
+    const beforeTabSwitch = await totalDraws();
+    await page.getByRole('tab', { name: 'Blog' }).click();
+    await expect.poll(totalDraws).toBeGreaterThan(beforeTabSwitch);
+  });
+
   // 비시각 대체 경로는 서버 렌더 결과라 캔버스와 무관하게 항상 존재해야 한다.
   test('exposes a heading and a list alternative for both tabs to assistive tech', async ({ page }) => {
     await page.goto('/en/graph');
