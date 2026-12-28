@@ -61,3 +61,36 @@ test('히스토그램 노트에서 노출을 올리면 하얗게 날아간 비�
     await expect(figure.getByText('하얗게 날아감 0%')).toBeHidden({ timeout: 500 });
   }).toPass();
 });
+
+test('고급 커브 노트에서 끝점은 가로로도 움직이고 고른 채널만 바뀐다', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ko/garden/tone-curve-advanced');
+
+  const figures = page.locator('[data-slot="tone-curve"], [data-slot="rgb-curve"]');
+  await expect(figures).toHaveCount(5);
+  const overflows = await figures.evaluateAll(nodes => nodes.map(node => node.scrollWidth - node.clientWidth));
+  expect(overflows).toEqual([0, 0, 0, 0, 0]);
+
+  const blackPoint = figures.first().getByRole('slider', { name: '검정 끝점' });
+  await expect(blackPoint).toHaveAttribute('aria-valuetext', '입력 밝기 15%, 출력 밝기 0%');
+  await blackPoint.scrollIntoViewIfNeeded();
+  await expect(async () => {
+    const box = (await blackPoint.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 40, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(blackPoint).toHaveAttribute('aria-valuetext', /입력 밝기 (2[5-9]|[3-9]\d)%, 출력 밝기 [0-2]%/, {
+      timeout: 500,
+    });
+  }).toPass();
+
+  const rgb = page.locator('[data-slot="rgb-curve"]').first();
+  const blueBefore = await rgb.locator('feFuncB').getAttribute('tableValues');
+  const redBefore = await rgb.locator('feFuncR').getAttribute('tableValues');
+  await rgb.getByRole('slider', { name: '입력 밝기 50% 지점' }).press('PageUp');
+  await expect(rgb.locator('feFuncR')).not.toHaveAttribute('tableValues', redBefore!);
+  await expect(rgb.locator('feFuncB')).toHaveAttribute('tableValues', blueBefore!);
+});

@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { ToneCurve } from '../ui/tone-curve';
+import { CurveEndpoints, ToneCurve } from '../ui/tone-curve';
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, values?: Record<string, number>) =>
@@ -56,5 +56,28 @@ describe('ToneCurve', () => {
 
     await user.click(screen.getByRole('button', { name: 'preset.linear' }));
     expect(getOutputs()).toEqual([0, 25, 50, 75, 100]);
+  });
+});
+
+describe('CurveEndpoints', () => {
+  it('should cut off dark input when the black point moves sideways', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<CurveEndpoints />);
+    const blackPoint = screen.getByRole('slider', { name: 'blackPoint' });
+
+    blackPoint.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}');
+
+    expect(blackPoint).toHaveAttribute('aria-valuetext', 'pointValue 10 0');
+    const table = container.querySelector('feFuncR')!.getAttribute('tableValues')!.split(' ').map(Number);
+    expect(table.slice(0, 11).every(value => value === 0)).toBe(true);
+    expect(table[11]).toBeGreaterThan(0);
+  });
+
+  it('should start from the endpoint preset given by the note', () => {
+    render(<CurveEndpoints preset="clip-white" />);
+
+    expect(screen.getByRole('slider', { name: 'whitePoint' })).toHaveAttribute('aria-valuetext', 'pointValue 85 100');
+    expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('preset.clip-white');
   });
 });

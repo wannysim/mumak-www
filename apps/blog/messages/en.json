@@ -257,14 +257,35 @@
     "preset": {
       "linear": "Original",
       "s-curve": "S-curve",
-      "fade": "Fade"
+      "fade": "Fade",
+      "lift-black": "Lift black",
+      "crush-black": "Pull in black",
+      "lower-white": "Lower white",
+      "clip-white": "Pull in white",
+      "add-yellow": "Raise R+G",
+      "cut-blue": "Lower B",
+      "teal-orange": "Teal & orange",
+      "cross-process": "Blue endpoints"
     },
     "scene": "A lake at dusk. The left half is the original, the right half has the curve applied",
     "original": "Original",
     "adjusted": "Curve applied",
     "point": "Input brightness {input}%",
     "value": "Output brightness {output}%",
-    "axes": "Across: original brightness. Up: brightness after editing. Drag a point up or down."
+    "axes": "Across: original brightness. Up: brightness after editing.",
+    "drag": "Drag a point up or down.",
+    "dragEnds": "Drag either endpoint in any direction.",
+    "blackPoint": "Black point",
+    "whitePoint": "White point",
+    "pointValue": "Input brightness {input}%, output brightness {output}%",
+    "channels": "Channels to move together",
+    "channel": {
+      "red": "Red",
+      "green": "Green",
+      "blue": "Blue"
+    },
+    "grayResult": "Top: original grays. Bottom: the same grays after the curves",
+    "dragChannels": "Points of the selected channels move together."
   },
   "histogram": {
     "scene": "A lake at dusk with the exposure applied",
