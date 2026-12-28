@@ -251,5 +251,50 @@
       "title": "그래프를 렌더링할 수 없습니다",
       "description": "예기치 못한 오류가 발생했습니다. 데스크톱 브라우저에서 다시 시도해 주세요."
     }
+  },
+  "toneCurve": {
+    "presets": "커브 예시",
+    "preset": {
+      "linear": "원본",
+      "s-curve": "S 커브",
+      "fade": "페이드",
+      "lift-black": "검정 올리기",
+      "crush-black": "검정 당기기",
+      "lower-white": "흰색 내리기",
+      "clip-white": "흰색 당기기",
+      "add-yellow": "R+G 올리기",
+      "cut-blue": "B 내리기",
+      "teal-orange": "틸 & 오렌지",
+      "cross-process": "파랑 끝점"
+    },
+    "scene": "해 질 녘 호수 풍경. 왼쪽 절반은 원본, 오른쪽 절반은 커브를 적용한 결과",
+    "original": "원본",
+    "adjusted": "커브 적용",
+    "point": "입력 밝기 {input}% 지점",
+    "value": "출력 밝기 {output}%",
+    "axes": "가로는 원본 밝기, 세로는 보정 후 밝기.",
+    "drag": "점을 위아래로 끌어 보세요.",
+    "dragEnds": "양 끝점을 상하좌우로 끌어 보세요.",
+    "blackPoint": "검정 끝점",
+    "whitePoint": "흰색 끝점",
+    "pointValue": "입력 밝기 {input}%, 출력 밝기 {output}%",
+    "channels": "함께 움직일 채널",
+    "channel": {
+      "red": "빨강",
+      "green": "초록",
+      "blue": "파랑"
+    },
+    "grayResult": "위는 원래 회색, 아래는 커브를 지난 색",
+    "dragChannels": "고른 채널의 점이 함께 움직입니다."
+  },
+  "histogram": {
+    "scene": "해 질 녘 호수 풍경에 노출을 적용한 결과",
+    "graph": "밝기 분포 그래프",
+    "black": "검정",
+    "white": "흰색",
+    "clipped": "검정으로 뭉갬 {shadows}% · 하얗게 날아감 {highlights}%",
+    "exposure": "노출",
+    "stops": "{stops} stop",
+    "showClipping": "잘린 곳 표시"
   }
 }

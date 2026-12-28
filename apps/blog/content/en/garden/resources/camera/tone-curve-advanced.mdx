@@ -1,0 +1,116 @@
+---
+title: 'Advanced Tone Curve: Moving Endpoints and Mixing RGB Channels'
+created: '2026-12-28'
+status: 'seedling'
+parent: 'color-and-dynamic-range'
+tags: ['camera', 'lightroom', 'tone-curve', 'color-grading', 'rgb-curve']
+---
+
+[[tone-curve]] built contrast with the middle points. This note moves the **endpoints** and the **channels**. Endpoints redefine the black and white of a photo; channels put a different color into each brightness range.
+
+> In one line: **move an endpoint vertically and black or white changes brightness; move it horizontally and everything beyond it is cut off. Raise two channels together and you get the mix of both lights; lower one and you get its opposite.**
+
+## What happens when an endpoint moves
+
+The left end answers "how bright should the original black come out?" The right end answers the same for the original white. In Lightroom, switch the Tone Curve panel to **Point Curve** to reach the endpoints and channels.
+
+<CurveEndpoints preset="crush-black">
+  The left end is pulled in by 15%. Original brightness from 0 to 15% all becomes black.
+</CurveEndpoints>
+
+| Move              | What the curve does                | What you see                           | Suits                      |
+| ----------------- | ---------------------------------- | -------------------------------------- | -------------------------- |
+| Left end up       | Outputs black as dark gray         | Shadows turn hazy                      | Film look, fade            |
+| Left end inwards  | Ties a whole dark range to black   | Deeper blacks, lost shadow detail      | Silhouettes, hard contrast |
+| Right end down    | Outputs white as light gray        | Calmer highlights                      | Matte paper, overcast days |
+| Right end inwards | Ties a whole bright range to white | Airy and bright, lost highlight detail | High key, white background |
+
+### Vertical and horizontal change contrast in opposite ways
+
+- **Vertical (output)**: the usable brightness range shrinks → the line flattens → **less contrast**
+- **Horizontal (input)**: part of the original is dropped and the rest stretched to full range → the line steepens → **more contrast**
+
+Pulling an end inwards is clipping on purpose, the same clipping shown in the [[histogram]]. If a flat photo leaves both ends of the histogram empty, pull only as far as the empty part and you gain contrast without losing detail.
+
+## Why raising R and G at the same point gives yellow
+
+Screens make color by adding light. Equal amounts of red and green light make yellow. So raising the R and G curves by **the same amount** at **the same point** adds yellow to that brightness range only.
+
+<RgbCurve preset="add-yellow">
+  The middle of R and G goes from 50% to 60% together. In the gray strip under the graph, the midtones turn yellow.
+</RgbCurve>
+
+Lightroom edits one channel at a time, so place a point on G at the same position as on R and match its height. If the heights differ, a higher R leans orange and a higher G leans lime.
+
+| Channels moved together | Raise                        | Lower                      |
+| ----------------------- | ---------------------------- | -------------------------- |
+| R                       | Red                          | Cyan                       |
+| G                       | Green                        | Magenta                    |
+| B                       | Blue                         | Yellow                     |
+| R + G                   | Yellow                       | Blue                       |
+| R + B                   | Magenta                      | Green                      |
+| G + B                   | Cyan                         | Red                        |
+| R + G + B               | Grays brighten, stay neutral | Grays darken, stay neutral |
+
+Only **three opposite pairs** need memorizing: red–cyan, green–magenta, blue–yellow. Take one away and the other appears.
+
+## Raising R+G or lowering B: the same yellow?
+
+Both add yellow, but **brightness** moves differently, because the eye sees green and red as bright and blue as dark.
+
+<RgbCurve preset="cut-blue">
+  The middle of B goes from 50% to 40%. The yellow is similar to the figure above, but the photo does not get brighter.
+</RgbCurve>
+
+| Starting from 50% gray     | Color  | Brightness      |
+| -------------------------- | ------ | --------------- |
+| Raise R and G by 10 points | Yellow | 50% → about 59% |
+| Lower B by 10 points       | Yellow | 50% → about 49% |
+
+Brightness here is calculated with weights of R 21%, G 72%, B 7% (Rec. 709).
+
+- **Bright and warm, like sunlight** → raise R+G
+- **Warmer color, same brightness** → lower B
+
+## Channel endpoints tint black and white
+
+This combines the two techniques above. On the B curve alone, raise the left end and blue stays in the blacks; lower the right end and the whites lose blue and turn yellow.
+
+<RgbCurve preset="cross-process">
+  The left end of B is raised to 15% and the right end lowered to 85%. Shadows are blue, highlights yellow.
+</RgbCurve>
+
+This is where the look of cross-processed film and faded prints comes from. The two ends of one channel move in opposite directions, so shadows and highlights split into complementary colors.
+
+### Each end only goes one way
+
+The left end is already at 0% and cannot go lower; the right end is already at 100% and cannot go higher. To add those colors, **pull sideways**.
+
+- Remove blue from the shadows → move the left end of B **to the right**
+- Add red to the highlights → move the right end of R **to the left**, or raise R at 75%
+
+## Reading teal & orange again
+
+Teal shadows, orange highlights. The two are nearly opposite, so skin stands out from the background.
+
+<RgbCurve preset="teal-orange">
+  In the shadows, R is removed and B added. In the highlights, R is added and B removed.
+</RgbCurve>
+
+- **R**: a gentle S-curve. Less in the shadows, more in the highlights.
+- **G**: almost untouched. Large moves here push skin toward green or magenta.
+- **B**: the opposite shape to R. Left end up, right end down.
+
+## When trying it yourself
+
+- Finish brightness and contrast **first**, then move to channels. In the other order the colors keep shifting.
+- Start channels at **around 5 points**. The figures above exaggerate so the effect is visible.
+- Put **anchor points** on the diagonal where you do not want any tint.
+- If the color is too strong, try lowering saturation in [[hsl-and-color-mixer|HSL]] before undoing the curve.
+- If the whole photo leans toward one color, fix it with [[white-balance]], not curves.
+
+## Related
+
+- [[tone-curve]] — Reading the graph, the S-curve
+- [[histogram]] — Shows how far an endpoint can be pulled
+- [[color-and-dynamic-range]] — Parent note

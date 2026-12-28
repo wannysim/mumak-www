@@ -1,6 +1,7 @@
 ---
 title: 'Tone Curve'
 created: '2026-04-30'
+updated: '2026-12-28'
 status: 'seedling'
 parent: 'color-and-dynamic-range'
 tags: ['camera', 'lightroom', 'tone-curve', 'color-grading']
@@ -10,20 +11,7 @@ A graph that maps **input brightness to output brightness**. The core tool for *
 
 ## Reading the graph
 
-```
-output
-↑ 1.0  ┌────────┐
-       │       ╱
-       │      ╱   ← how you bend this line is everything
-       │     ╱
-  0.5  │    ╱
-       │   ╱
-       │  ╱
-       │ ╱
-  0.0  └─────────→ input
-       0    0.5   1.0
-       (dark)   (bright)
-```
+<ToneCurve>How you bend this line is everything.</ToneCurve>
 
 - **X-axis (input)**: brightness in the original image
 - **Y-axis (output)**: brightness after editing
@@ -33,30 +21,20 @@ Pull a point upward → the input brightness at that x position **becomes bright
 
 ## Thinking in four regions
 
-Lightroom's tone curve splits into named zones:
+Lightroom's **Parametric Curve** splits into four named regions by default:
 
-```
-0 ──── 25 ──── 50 ──── 75 ──── 100
- Blacks   Shadows   Lights   Highlights
-   ↑        ↑        ↑          ↑
- black-end  dark    bright    white-end
-            mids    mids
-```
+| Input brightness | Region     | Tones it covers |
+| ---------------- | ---------- | --------------- |
+| 0–25%            | Shadows    | the black end   |
+| 25–50%           | Darks      | dark midtones   |
+| 50–75%           | Lights     | bright midtones |
+| 75–100%          | Highlights | the white end   |
 
-Almost the same as the slider set Blacks/Shadows/Highlights/Whites, but **with the curve you choose where the boundaries fall**.
+Similar to the Basic sliders Blacks/Shadows/Highlights/Whites, but the names and ranges differ, and **with the curve you choose where the boundaries fall**.
 
 ## The S-curve — the one you reach for often
 
-```
-output
-↑ 1.0  ┌──────╱─┐
-       │     ╱ ←─── brights pushed brighter
-       │   ╱
-  0.5  │ ╱   ← midtones unchanged
-       │╱
-       ╱   ←─── darks pushed darker
-  0.0  └─────────→ input
-```
+<ToneCurve preset="s-curve">Darks pushed darker, brights pushed brighter, midtones unchanged.</ToneCurve>
 
 - Lower the dark end, raise the bright end → **contrast up**.
 - This is the move you reach for when you say "make it pop."
@@ -73,15 +51,7 @@ If you don't want that:
 
 ## The faded look (lifted blacks)
 
-```
-output
-↑ 1.0  ┌────────┐
-       │      ╱
-       │    ╱
-       │  ╱
-  0.2  │╱     ←─── black starting point lifted from 0 to 0.2
-  0.0  └─────────→ input
-```
+<ToneCurve preset="fade">Black now starts at 0.2 instead of 0.</ToneCurve>
 
 Lifting the black output value from 0 to ~0.15–0.25 turns black into a **muted gray** for that **filmic feel**. Signature look of early Instagram filters.
 
@@ -103,6 +73,8 @@ Pulling per-channel curves lets you **inject color into specific tonal regions**
 - Blue curve, dark end ↑ (blue/cyan in shadows)
 - Red curve, bright end ↑ (orange in highlights)
 
+[[tone-curve-advanced]] continues with moving endpoints and raising two channels together to mix colors.
+
 ## Difference from the Color Grading panel
 
 Lightroom's newer **Color Grading** panel (formerly Split Toning) gives you a GUI for part of what RGB curves can do. Faster, but RGB curves have higher precision.
@@ -117,6 +89,7 @@ Lightroom's newer **Color Grading** panel (formerly Split Toning) gives you a GU
 
 ## Related
 
+- [[tone-curve-advanced]] — Moving endpoints, mixing RGB channels
 - [[color-and-dynamic-range]] — Parent note
 - [[dynamic-range]] — Compared to the slider four
 - [[hsl-and-color-mixer]]
