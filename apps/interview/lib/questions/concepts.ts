@@ -14,6 +14,20 @@ export const conceptQuestions: Question[] = [
     explanation: '동기 코드 A와 D가 끝나면 Promise의 C가 마이크로태스크로 먼저 실행되고, 그다음 타이머의 B가 실행돼요.',
   },
   {
+    id: 'await-order',
+    topic: 'JavaScript',
+    title: 'await 다음 줄은 언제 실행될까?',
+    minutes: 4,
+    prompt: '아래 코드는 콘솔에 어떤 순서로 출력할까요?',
+    code: "async function load() {\n  console.log('1');\n  await save();\n  console.log('2');\n}\nasync function save() {\n  console.log('3');\n}\nsetTimeout(() => console.log('4'), 0);\nload();\nPromise.resolve().then(() => console.log('5'));\nconsole.log('6');",
+    choices: ['6 1 2 3 5 4', '1 3 2 6 5 4', '1 3 6 2 5 4', '1 6 3 2 5 4'],
+    answer: 2,
+    explanation:
+      'async 함수도 호출하면 바로 실행돼요. await save()는 save()를 먼저 호출하므로 1 다음에 3이 나오고, 미뤄지는 것은 await 다음 줄인 2뿐이에요. save()가 이미 끝났어도 await는 load를 빠져나가기 때문에 호출한 쪽의 다음 줄인 6이 2보다 먼저예요. 그다음 마이크로태스크 2와 5를 줄 선 순서대로, 마지막으로 타이머 4를 실행해요.',
+    followup:
+      'save에서 3을 출력한 뒤 await null을 하고 7을 출력하면 순서가 어떻게 바뀌나요? load의 나머지가 언제 줄을 서는지 설명해 보세요.',
+  },
+  {
     id: 'state-snapshot',
     topic: 'React',
     title: '세 번 눌렀는데, 왜 하나만?',

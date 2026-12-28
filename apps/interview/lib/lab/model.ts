@@ -2,7 +2,6 @@ import { principles } from '@/lib/principles';
 
 import { algorithms } from './algorithms';
 import { concepts } from './concepts';
-import { eventProgram } from './event-loop';
 import type { LabRecord } from './history';
 import { practice } from './practice';
 import { check, type Lab, type Step } from './scenario';
@@ -92,8 +91,8 @@ export function present(session: Session) {
         apply: () => ({ ...start(id, input.replace(/^-?\d+/, answer)), initial: session.initial ?? count }),
       });
   }
-  const events = id === 'event-loop' && !error ? eventProgram(input).lines : undefined;
-  if (events && input.length < 77) {
+  const events = error ? undefined : lab.code?.(input);
+  if (id === 'event-loop' && events && input.length < 77) {
     const next = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find(c => !input.includes(c));
     if (next) {
       change('s', '동기 ' + next + ' 추가', input + ' ' + next);

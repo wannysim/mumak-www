@@ -12,7 +12,7 @@ it('filters the lab browser and restores the query and selection after opening a
   const close = vi.fn();
   const app = createTestApp({ ...createLabBrowser(close), columns: 96, rows: 24 });
   app.type('react');
-  expect(app.find('4 / 46')).not.toBeNull();
+  expect(app.find('4 / 47')).not.toBeNull();
   expect(app.find('한 번 클릭한 뒤')).not.toBeNull();
   app.press('down');
   expect(app.find('마지막으로 보이는 검색 결과는?')).not.toBeNull();
@@ -24,7 +24,7 @@ it('filters the lab browser and restores the query and selection after opening a
   app.type('zzz');
   expect(app.find('검색 결과가 없어요')).not.toBeNull();
   app.press('enter');
-  expect(app.find('0 / 46')).not.toBeNull();
+  expect(app.find('0 / 47')).not.toBeNull();
   app.press('escape');
   app.type('state-snapshot');
   const item = app.find('세 번 눌렀는데')!;

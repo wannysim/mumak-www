@@ -1,4 +1,4 @@
-import { check, type Lab } from './scenario';
+import { check, type Lab, type Step } from './scenario';
 
 type Call = {
   kind: 'sync' | 'promise' | 'timer';
@@ -7,18 +7,41 @@ type Call = {
   nested?: Call;
 };
 
-function log(value: string) {
+export function logCall(value: string) {
   return `console.log('${value}')`;
 }
 
+/** One moment of the runtime, as text and as the lanes both surfaces draw. */
+export function queueFrame(stack: string[], micro: string[], tasks: string[], output: string[]) {
+  const state =
+    '스택 ' +
+    (stack.join(' → ') || '[]') +
+    ' · 마이크로 [' +
+    micro +
+    '] · 태스크 [' +
+    tasks +
+    '] · 콘솔 ' +
+    output.join(' ');
+  const diagram: Step['diagram'] = {
+    kind: 'lanes',
+    lanes: [
+      ['콜 스택', stack],
+      ['마이크로태스크', micro],
+      ['타이머', tasks],
+      ['콘솔', [...output]],
+    ],
+  };
+  return { state, diagram };
+}
+
 // Emit the displayed source and its line references together, even for repeated labels.
-export function eventProgram(input: string) {
+function eventProgram(input: string) {
   const lines: string[] = [];
   function call(token: string, inner?: string, indent = ''): Call {
     const value = token.at(-1)!;
     const line = lines.length + 1;
     if (token.length === 1) {
-      lines.push(log(value) + '; // 동기 출력');
+      lines.push(logCall(value) + '; // 동기 출력');
       return { kind: 'sync', value, line };
     }
     const promise = token[0] === 'p';
@@ -27,10 +50,10 @@ export function eventProgram(input: string) {
     const close = promise ? ');' : ', 0);';
     const comment = promise ? ' // 마이크로태스크 등록' : ' // 타이머 등록';
     if (!inner) {
-      lines.push(indent + open + log(value) + close + comment);
+      lines.push(indent + open + logCall(value) + close + comment);
       return { kind, value, line };
     }
-    lines.push(open + '{' + comment, '  ' + log(value) + ';');
+    lines.push(open + '{' + comment, '  ' + logCall(value) + ';');
     const nested = call(inner, undefined, '  ');
     lines.push('}' + close);
     return { kind, value, line, nested };
@@ -58,25 +81,20 @@ export const eventLoop: Lab = {
     '두 중첩 함께 보기',
   ],
   prompt: '콘솔에 어떤 순서로 출력될까요?',
+  code: input => eventProgram(input).lines,
   run(input, emit) {
     const { lines, script } = eventProgram(input);
     const micro: Call[] = [],
       timers: Call[] = [],
       output: string[] = [];
-    function record(action: string, stack: string, why: string, line?: number) {
-      const pending = micro.map(item => item.value);
-      const tasks = timers.map(item => item.value);
-      const state =
-        '스택 ' + stack + ' · 마이크로 [' + pending + '] · 태스크 [' + tasks + '] · 콘솔 ' + output.join(' ');
-      emit(action, state, why, line, {
-        kind: 'lanes',
-        lanes: [
-          ['콜 스택', stack === '[]' ? [] : [stack]],
-          ['마이크로태스크', pending],
-          ['타이머', tasks],
-          ['콘솔', [...output]],
-        ],
-      });
+    function record(action: string, stack: string[], why: string, line?: number) {
+      const { state, diagram } = queueFrame(
+        stack,
+        micro.map(item => item.value),
+        timers.map(item => item.value),
+        output
+      );
+      emit(action, state, why, line, diagram);
     }
     function register(item: Call, parent?: string) {
       const { kind, value, line, nested } = item;
@@ -101,10 +119,10 @@ export const eventLoop: Lab = {
           else why += '지연이 0이어도 현재 콜백과 남은 마이크로태스크가 끝나야 실행할 수 있어요.';
         }
       }
-      record(lines[line - 1]!.trimStart(), parent ?? 'script', why, line);
+      record(lines[line - 1]!.trimStart(), [parent ?? 'script'], why, line);
     }
     for (const item of script) register(item);
-    record('스크립트 종료', '[]', '스택이 비면 마이크로태스크를 먼저 비워요.');
+    record('스크립트 종료', [], '스택이 비면 마이크로태스크를 먼저 비워요.');
     while (micro.length || timers.length) {
       const promise = !!micro.length;
       const { value, line, nested } = (promise ? micro : timers).shift()!;
@@ -114,8 +132,8 @@ export const eventLoop: Lab = {
         : '대기 중인 마이크로태스크가 없어 다음 타이머를 처리해요.';
       if (nested) why += ' ' + value + '를 출력했지만 콜백 안에 아직 실행할 코드가 남아 있어요.';
       record(
-        log(value) + (promise ? '; // Promise 콜백 실행' : '; // 타이머 콜백 실행'),
-        value,
+        logCall(value) + (promise ? '; // Promise 콜백 실행' : '; // 타이머 콜백 실행'),
+        [value],
         why,
         nested ? line + 1 : line
       );

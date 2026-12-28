@@ -11,6 +11,8 @@ export type Lab = {
   samples: string[];
   sampleLabels?: string[];
   prompt: string;
+  /** The program these inputs describe. Both surfaces show it and highlight each step's `line` in it. */
+  code?: (input: string) => string[];
   run: (input: string, emit: Emit) => string | number;
 };
 

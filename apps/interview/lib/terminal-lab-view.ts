@@ -141,9 +141,10 @@ export function drawLab(
   }
   function events(col: typeof body, active?: number) {
     if (!compact) col.add('실행 코드', 'muted');
+    const digits = String(model.events?.length ?? 0).length;
     model.events?.forEach((event, i) => {
       const on = i + 1 === active;
-      const prefix = col.width < 36 ? '' : (on ? '▸ ' : '  ') + (i + 1) + '  ';
+      const prefix = col.width < 36 ? '' : (on ? '▸ ' : '  ') + String(i + 1).padStart(digits) + '  ';
       for (const line of eventLines(event, col.width, prefix)) {
         col.add(line, line.trimStart().startsWith('//') ? 'muted' : on ? 'review' : 'text', undefined, on);
       }
