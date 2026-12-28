@@ -4,9 +4,14 @@ import { NextIntlClientProvider } from 'next-intl';
 import en from '@/messages/en.json';
 import ko from '@/messages/ko.json';
 import { LabThemeContext } from '@/stories/lab-theme';
+import labEn from '@/stories/messages/en.json';
+import labKo from '@/stories/messages/ko.json';
 
 import '@mumak/ui/globals.css';
 import './preview.css';
+
+// 실습 문구는 제품 번들에 실리지 않도록 stories/messages에 따로 두고 여기서만 합친다.
+const messages = { ko: { ...ko, ...labKo }, en: { ...en, ...labEn } };
 
 const preview: Preview = {
   globalTypes: {
@@ -46,7 +51,7 @@ const preview: Preview = {
       const locale = context.globals.locale === 'en' ? 'en' : 'ko';
       const theme = context.globals.theme === 'dark' ? 'dark' : 'light';
       return (
-        <NextIntlClientProvider locale={locale} messages={locale === 'ko' ? ko : en} timeZone="Asia/Seoul">
+        <NextIntlClientProvider locale={locale} messages={messages[locale]} timeZone="Asia/Seoul">
           <LabThemeContext value={theme}>
             <div lang={locale} className={theme === 'dark' ? 'dark' : undefined} style={{ colorScheme: theme }}>
               <Story />
