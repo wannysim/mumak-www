@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 import { expectFocusIndicator } from '@/e2e/helpers/focus';
-import en from '@/messages/en.json' with { type: 'json' };
-import ko from '@/messages/ko.json' with { type: 'json' };
+import en from '@/stories/messages/en.json' with { type: 'json' };
+import ko from '@/stories/messages/ko.json' with { type: 'json' };
 
 for (const [locale, messages] of Object.entries({ ko, en })) {
   for (const theme of ['light', 'dark']) {

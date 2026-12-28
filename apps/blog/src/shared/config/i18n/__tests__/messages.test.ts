@@ -1,7 +1,12 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
 // request.ts가 로드하는 것과 동일한 정적 import 경로를 그대로 쓴다.
 // 로케일 간 키 누락은 런타임에 MISSING_MESSAGE로만 드러나므로 여기서 구조 불변식으로 고정한다.
 import en from '@/messages/en.json';
 import ko from '@/messages/ko.json';
+import labEn from '@/stories/messages/en.json';
+import labKo from '@/stories/messages/ko.json';
 
 type Leaf = { path: string; value: unknown };
 
@@ -21,12 +26,15 @@ function placeholderNames(value: unknown): string[] {
   return Array.from(new Set(matches.map(match => match.replace(/[{\s]/g, '')))).toSorted();
 }
 
-const koLeaves = flattenLeaves(ko);
-const enLeaves = flattenLeaves(en);
-const koPaths = koLeaves.map(leaf => leaf.path);
-const enPaths = enLeaves.map(leaf => leaf.path);
+describe.each([
+  { dir: 'messages', ko, en },
+  { dir: 'stories/messages', ko: labKo, en: labEn },
+])('$dir/{ko,en}.json parity', ({ ko, en }) => {
+  const koLeaves = flattenLeaves(ko);
+  const enLeaves = flattenLeaves(en);
+  const koPaths = koLeaves.map(leaf => leaf.path);
+  const enPaths = enLeaves.map(leaf => leaf.path);
 
-describe('messages/{ko,en}.json parity', () => {
   it('should expose the identical set of leaf key paths', () => {
     const enPathSet = new Set(enPaths);
     const koPathSet = new Set(koPaths);
@@ -66,5 +74,26 @@ describe('messages/{ko,en}.json parity', () => {
       .filter(entry => entry.ko.join(',') !== entry.en.join(','));
 
     expect(mismatched).toEqual([]);
+  });
+});
+
+// [locale]/layout.tsx가 messages 전체를 클라이언트로 넘기므로, 여기 있는 문구는 모든 페이지의 HTML에 실린다.
+// Storybook에서만 쓰는 문구는 stories/messages에 둔다.
+describe('messages/{ko,en}.json namespaces', () => {
+  const blogRoot = path.resolve(import.meta.dirname, '../../../../..');
+  const productSource = ['app', 'src']
+    .flatMap(dir =>
+      readdirSync(path.join(blogRoot, dir), { recursive: true, encoding: 'utf8' })
+        .filter(file => /\.tsx?$/.test(file) && !file.includes('__tests__'))
+        .map(file => readFileSync(path.join(blogRoot, dir, file), 'utf8'))
+    )
+    .join('\n');
+
+  it('should only contain namespaces that product code reads', () => {
+    const unused = Object.keys(ko).filter(
+      namespace => !new RegExp(`(?:Translations\\(|namespace:)\\s*['"]${namespace}['".]`).test(productSource)
+    );
+
+    expect(unused).toEqual([]);
   });
 });
