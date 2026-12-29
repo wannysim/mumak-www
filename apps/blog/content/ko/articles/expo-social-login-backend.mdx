@@ -1,12 +1,15 @@
 ---
 title: 'Expo 소셜 로그인 (3/3) — 백엔드 연동: OIDC, nonce, 그리고 Apple Code 1000'
 date: '2026-06-15'
+updated: '2026-12-29'
 description: '토큰을 백엔드에 붙이며 겪은 개념(OIDC·nonce)과 빌드 내부(entitlement)의 삽질. Apple Code 1000의 진짜 범인도 여기서 밝혀진다'
 tags: ['react-native', 'expo', 'auth', 'mobile', 'troubleshooting']
 series: 'Expo 소셜 로그인'
 part: 3
 draft: false
 ---
+
+> **2026-12-29 업데이트** — 14장에서 카카오의 nonce 검증을 생략한 것은, 당시 `@react-native-kakao/user`의 네이티브 `login()`이 nonce를 받지 않아 네이티브를 직접 패치해야 했기 때문이다. 2026년 7월에 나온 2.4.6부터는 네이티브 `login()`도 nonce를 받는다. 당시 결정은 기록으로 남겨 두고, 지금 붙인다면 어떻게 할지를 14장 끝에 덧붙였다.
 
 [2부](/ko/blog/articles/expo-social-login-build)에서 네이티브 SDK로 토큰을 얻는 데까지 왔다(Phase A).
 
@@ -109,11 +112,21 @@ return kakaoToken.accessToken; // 폴백 경로도 코드에 보존
 
 다만 nonce는 카카오에 한해 검증하지 않기로 했다. 이유가 둘이다.
 
-`@react-native-kakao/user`의 네이티브 `login()`은 nonce를 노출하지 않는다. nonce 파라미터는 web 변형에만 있고, 업스트림에 관련 이슈/PR도 없다. 카카오에서 nonce를 쓰려면 `patch-package`로 네이티브를 패치하는 수밖에 없었다.
+당시 `@react-native-kakao/user`의 네이티브 `login()`은 nonce를 노출하지 않았다. nonce 파라미터는 web 변형에만 있었고, 업스트림에 관련 이슈/PR도 없었다. 카카오에서 nonce를 쓰려면 `patch-package`로 네이티브를 패치하는 수밖에 없었다.
 그 비용을 감수할 가치가 낮다고 보고, 카카오 idToken은 서명 + iss/aud/exp만 검증하고 nonce(replay 방어)는 생략하기로 백엔드와 합의했다.
 
 이 결정의 근거는 `kakaoProvider` 주석에 명시해 뒀다.
 "왜 안 했나"를 코드 옆에 남기는 게 중요하다. 안 그러면 다음 사람이 "nonce 빠졌네, 버그?"라고 오해한다.
+
+지금은 사정이 다르다. 2026년 7월에 나온 `@react-native-kakao/user` 2.4.6부터는 네이티브 `login()`도 `nonce`를 받아 iOS와 Android의 카카오 SDK에 넘긴다.
+패치할 필요가 없어졌으니, 지금 붙인다면 카카오도 nonce를 켜고 백엔드에서 검증하는 편이 낫다.
+
+```typescript
+const kakaoToken = await login({ nonce }); // nonce는 백엔드가 발급한 값
+```
+
+13장에서 nonce는 클라이언트가 만든다고 했는데, 여기서 그 역할은 앱이 아니라 백엔드가 맡는다. 검증하는 쪽이 백엔드이니 nonce도 백엔드가 만들어 저장해 두고, 앱은 그 값을 전달만 한다.
+[카카오 문서](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api)에 따르면 nonce에는 정해진 형식이 없고, 보낸 값이 idToken의 `nonce` claim에 그대로 들어온다. 백엔드는 서명 + iss/aud/exp에 더해, 그 값이 자기가 발급했고 아직 쓰지 않은 nonce인지 확인하면 된다.
 
 ## 15. Apple 시뮬레이터, 이번엔 됐다 — Code 1000의 진짜 범인은 entitlement였다
 
