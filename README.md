@@ -36,8 +36,8 @@
 
 ### 필수 요구사항
 
-- Node.js 24.23.0+ (24.x)
-- pnpm
+- Node.js 26.15.1+ (26.x)
+- pnpm (Node 26에는 corepack이 없으므로 `npm install -g pnpm`으로 설치한다. 저장소가 지정한 버전은 pnpm이 알아서 받는다)
 
 ### 설치
 

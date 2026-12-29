@@ -13,7 +13,7 @@
 
 ## 실행과 비공개 설정
 
-`pnpm --filter interview setup:local`은 기존 설정을 덮어쓰지 않고 `.env.local`과 `.local-access-key`(권한 600)를 만든다. 두 파일은 Git에서 제외된다. 새 로컬 설정은 SQLite를 사용하며 첫 로그인 후 앱 디렉터리의 `.interview-data/progress.sqlite`에 연습 기록을 저장한다. Node 24에서 별도 DB 설치 없이 사용할 수 있다. 이전 로컬 설정에 Redis 연결이 없다면 기존 키를 유지한 채 `.env.local`에 `INTERVIEW_LOCAL_STORE=sqlite`를 추가한다. 기존 Redis 기록은 SQLite로 복사되지 않는다. 기본 주소는 `http://localhost:3008`이다. `pnpm --filter interview build` 후 `pnpm --filter interview start`로 실행하고 키 파일의 내용으로 로그인한다. 개발 주소를 쓰려면 생성 시 `INTERVIEW_ORIGIN=http://interview.mumak.localhost:1355`를 지정한다.
+`pnpm --filter interview setup:local`은 기존 설정을 덮어쓰지 않고 `.env.local`과 `.local-access-key`(권한 600)를 만든다. 두 파일은 Git에서 제외된다. 새 로컬 설정은 SQLite를 사용하며 첫 로그인 후 앱 디렉터리의 `.interview-data/progress.sqlite`에 연습 기록을 저장한다. Node 26에서 별도 DB 설치 없이 사용할 수 있다. 이전 로컬 설정에 Redis 연결이 없다면 기존 키를 유지한 채 `.env.local`에 `INTERVIEW_LOCAL_STORE=sqlite`를 추가한다. 기존 Redis 기록은 SQLite로 복사되지 않는다. 기본 주소는 `http://localhost:3008`이다. `pnpm --filter interview build` 후 `pnpm --filter interview start`로 실행하고 키 파일의 내용으로 로그인한다. 개발 주소를 쓰려면 생성 시 `INTERVIEW_ORIGIN=http://interview.mumak.localhost:1355`를 지정한다.
 
 배포 환경에는 다음 서버 전용 값을 직접 설정한다. `NEXT_PUBLIC_` 접두사는 사용하지 않는다.
 
@@ -25,7 +25,7 @@
 | `INTERVIEW_STORE_KEY`                  | 환경별 고유 Redis key. 운영·개발·테스트 분리                           |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis 서버 전용 REST 주소·토큰 (`UPSTASH_REDIS_REST_*`도 지원) |
 
-설정이 없거나 잘못되면 접근을 차단한다. 7일간 HttpOnly 세션을 유지하며 로그아웃하면 쿠키를 삭제한다. 키/비밀값 회전 시 기존 세션은 무효다. 공개 링크를 숨기거나 robots.txt만으로 비공개를 보장하지 않는다. 외부 공개 시 HTTPS 및 호스팅 측 요청 제한을 함께 설정한다. Vercel 프로젝트 `mumak-www-interview`의 Root Directory는 `apps/interview`, Node.js는 24.x다. 설치는 `pnpm install --filter interview... --frozen-lockfile`, 빌드는 `cd ../.. && pnpm turbo run build --filter=interview`를 사용한다. `.vercelignore`로 로컬 비밀 파일을 배포 업로드에서도 제외한다.
+설정이 없거나 잘못되면 접근을 차단한다. 7일간 HttpOnly 세션을 유지하며 로그아웃하면 쿠키를 삭제한다. 키/비밀값 회전 시 기존 세션은 무효다. 공개 링크를 숨기거나 robots.txt만으로 비공개를 보장하지 않는다. 외부 공개 시 HTTPS 및 호스팅 측 요청 제한을 함께 설정한다. Vercel 프로젝트 `mumak-www-interview`의 Root Directory는 `apps/interview`, Node.js는 `apps/interview/package.json`의 `engines.node`(26.x)를 따른다. 설치는 `pnpm install --filter interview... --frozen-lockfile`, 빌드는 `cd ../.. && pnpm turbo run build --filter=interview`를 사용한다. `.vercelignore`로 로컬 비밀 파일을 배포 업로드에서도 제외한다.
 
 한 줄 요약을 사용하려면 서버에 `OPENAI_API_KEY`를 설정한다. ‘내 이야기’에서 요약을 요청할 때 현재 이야기의 작성 내용만 OpenAI에 전달하고, 사용자가 저장을 누른 문장을 학습 기록에 보관한다.
 
@@ -169,7 +169,7 @@ vercel deploy --prod --yes --archive=tgz --local-config apps/interview/vercel.js
 
 ### 터미널에서 연습
 
-Node 24와 워크스페이스 의존성을 설치한 뒤 저장소에서 실행한다. 첫 로그인에는 웹과 같은 접속 키를 입력한다.
+Node 26과 워크스페이스 의존성을 설치한 뒤 저장소에서 실행한다. 첫 로그인에는 웹과 같은 접속 키를 입력한다.
 
 ```sh
 pnpm --filter interview tui

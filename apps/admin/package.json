@@ -47,5 +47,8 @@
     "jsdom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "26.x"
   }
 }

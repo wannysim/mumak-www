@@ -22,7 +22,7 @@ Expo + expo-router 기반 모바일 앱.
 
 ## 개발 환경
 
-- Node.js 24.23.0+ (24.x)
+- Node.js 26.15.1+ (26.x)
 - pnpm
 - iOS: Xcode 16+
 - Android: Android Studio + JDK 17+

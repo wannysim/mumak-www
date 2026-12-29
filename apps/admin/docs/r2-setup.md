@@ -23,7 +23,7 @@ mumak-www-private                   Standard / APAC
 ```
 
 - 공개 도메인: `https://img.wannysim.com`, 최소 TLS 1.2.
-- admin 프로젝트: `mumak-www-admin`, root `apps/admin`, Node.js 24.x.
+- admin 프로젝트: `mumak-www-admin`, root `apps/admin`, Node.js 26.x(`apps/admin/package.json`의 `engines.node`가 대시보드 설정보다 우선한다).
 - admin origin: `https://admin.wannysim.com`.
 - 도메인 등록은 Vercel, 권한 DNS는 Cloudflare다. `admin` CNAME은 Vercel 프로젝트의
   지정 대상에 DNS only로 연결한다. 기존 `mumak-www-admin.vercel.app` 주소는 경로와 쿼리를
