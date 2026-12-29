@@ -428,5 +428,83 @@
       "loss": "In 2, the image and JS arrive but are held for the lost CSS packet. In 3, only the CSS is late. In 1.1, the other connections keep going."
     },
     "model": "A simple model, not a measurement. One packet arrives per slot. Slow CSS starts {slow} slots in, and a lost packet comes back {resend} slots later. “Late” means later than with no problem."
+  },
+  "shutterAngle": {
+    "disc": "Shutter disc with a {angle}° opening",
+    "ratio": "Share of time open",
+    "turn": "One full turn is one frame.",
+    "blur": "Motion blur",
+    "scale": "1 cell = 1 frame, 1 row = 1/{part}s",
+    "speed": "1/{denominator}s shutter",
+    "angle": "Shutter angle",
+    "look": {
+      "short": "The gaps are longer than the blur. Smaller angles look crisper but choppier.",
+      "half": "Higher fps means shorter blur. Yet in all four rows it fills exactly half of each cell.",
+      "long": "The blur is longer than the gaps. Bigger angles look softer and more smeared.",
+      "full": "Each blur starts where the last one ended. The shutter can't stay open longer than a frame."
+    },
+    "model": "Calculated, not measured. The light is a point moving at a constant speed, and shutter speeds are rounded."
+  },
+  "rawVsJpeg": {
+    "jpeg": "8-bit JPEG",
+    "raw": "14-bit RAW",
+    "steps": "saved in {used} of {total, number} steps",
+    "scene": "A dark sky saved as {format}",
+    "lift": "Lift shadows",
+    "stops": "{stops, plural, =0 {0 stops} one {+# stop} other {+# stops}}",
+    "same": "They look identical for now. Drag the slider to the right.",
+    "holds": "Still close. Keep lifting.",
+    "banded": "Stripes stand out in the JPEG. Its few steps get stretched far apart."
+  },
+  "whiteBalance": {
+    "light": "Light on the scene",
+    "lamp": "Light bulb",
+    "noon": "Noon sun",
+    "shade": "Shade",
+    "scene": "A table with a white mug, a lemon, and a potted plant",
+    "before": "Before",
+    "after": "After",
+    "verdict": {
+      "neutral": "This matches the actual light. Its color cancels out, so the white mug looks white.",
+      "warm": "Too high. Lightroom assumes bluer light than there was, so the photo turns orange.",
+      "cool": "Too low. Lightroom assumes more orange light than there was, so the photo turns blue."
+    },
+    "entered": "Value entered in Lightroom",
+    "actual": "Actual light",
+    "addBlue": "Adds blue",
+    "addOrange": "Adds orange"
+  },
+  "depthOfField": {
+    "photo": "A photo of a person standing in front of distant lights",
+    "blur": "Background blur",
+    "ofWidth": "{value} of width",
+    "ruler": "Side view. The camera is {distance}m from the person",
+    "tick": "1m per tick",
+    "sharp": "Sharp range",
+    "reference": "{value} at {focal}mm",
+    "focal": "Focal length",
+    "aperture": "Aperture",
+    "keepSize": "Same-size person",
+    "samePlace": "From the same spot, a longer lens gives a thinner sharp range and a bigger person.",
+    "sameSize": "With the person the same size, a longer lens adds blur but barely changes the sharp range.",
+    "endless": "Everything beyond {near} is sharp, however far. Even the distant lights barely spread."
+  },
+  "subjectDistance": {
+    "photo": "A photo of a person with a building behind them",
+    "ratio": "Building height in the photo: {ratio}× the person",
+    "topView": "Top view",
+    "person": "Person {distance}m",
+    "building": "Building {distance}m",
+    "method": "How to make the person bigger",
+    "zoom": "Zoom in place",
+    "walk": "Walk closer",
+    "size": "Person size",
+    "shot": "Focal length {focalLength}mm, person {distance}m away",
+    "why": {
+      "start": "Both ways start from the same photo. Drag the slider to the right.",
+      "zoom": "Changing only the focal length enlarges both equally. The ratio stays {ratio}×.",
+      "walk": "Getting closer enlarges the person far more, so the building looks far away."
+    },
+    "model": "Pinhole model with full-frame focal lengths. The building is 10m behind the person and twice as tall."
   }
 }

@@ -10,7 +10,17 @@ import {
   RenderPipeline,
   ListKeys,
 } from '@/src/features/code-figures';
-import { CurveEndpoints, Histogram, RgbCurve, ToneCurve } from '@/src/features/photo-figures';
+import {
+  CurveEndpoints,
+  Histogram,
+  RgbCurve,
+  ToneCurve,
+  WhiteBalance,
+  RawVsJpeg,
+  ShutterAngle,
+  SubjectDistance,
+  DepthOfField,
+} from '@/src/features/photo-figures';
 import { Link } from '@/src/shared/config/i18n';
 import { EXTERNAL_LINK_REL, isExternalHref, isInAppHref, normalizeMdxInAppHref } from '@/src/shared/lib/url';
 import { normalizeHeadingToAnchor } from '@/src/shared/lib/wikilink';
@@ -148,6 +158,11 @@ export const mdxComponents: MDXComponents = {
   SocialLinks,
   StateQueue,
   ToneCurve,
+  WhiteBalance,
+  RawVsJpeg,
+  ShutterAngle,
+  SubjectDistance,
+  DepthOfField,
   // Garden wikilink components
   WikiLink,
   BrokenWikiLink,

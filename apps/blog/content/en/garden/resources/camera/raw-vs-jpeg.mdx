@@ -36,15 +36,12 @@ By the numbers, 8-bit sounds like plenty. For viewing a photo as shot, it is. Th
 
 Lift the shadows and **the steps that sat in a narrow band get spread over a much wider range of brightness**. With few steps to begin with, neighboring ones drift apart, and stripes appear where a sky or wall should be smooth. That is banding.
 
-Calculating how many steps sit in the part being lifted:
+<RawVsJpeg>
+  One dark sky, saved in both formats. Even its brightest part is 5 stops below white. This is a simple model without
+  noise, which can hide some of the banding in a real photo.
+</RawVsJpeg>
 
-| Lifted by | JPEG 8-bit | RAW 14-bit |
-| --------- | ---------- | ---------- |
-| +2 stops  | about 140  | 4096       |
-| +3 stops  | about 100  | 2048       |
-| +4 stops  | about 70   | 1024       |
-
-JPEG packs its 256 steps more densely toward the dark end (gamma). That's why it survives a light edit, but push hard and it crumbles.
+JPEG packs its 256 steps more densely toward the dark end (gamma). That's why it survives a light edit, but push hard and it crumbles. The part you lift by 2 stops holds about 140 steps in JPEG and 4,096 in RAW. At 4 stops it is about 70 against 1,024.
 
 The bright end fails for a different reason. A blown-out sky in a JPEG won't come back, not because it lacks steps but because it was **cut off at white and holds no information** (clipping). Darken it and you just get gray. The RAW from the same moment often still has that part.
 
