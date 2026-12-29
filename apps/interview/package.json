@@ -1,6 +1,6 @@
 {
   "name": "interview",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -29,7 +29,7 @@
   "dependencies": {
     "@mumak/session": "workspace:*",
     "@mumak/ui": "workspace:*",
-    "acorn": "8.19.0",
+    "acorn": "8.19.2",
     "acorn-walk": "8.3.5",
     "lucide-react": "catalog:",
     "next": "catalog:",
@@ -50,5 +50,8 @@
     "tui": "0.5.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "26.x"
   }
 }

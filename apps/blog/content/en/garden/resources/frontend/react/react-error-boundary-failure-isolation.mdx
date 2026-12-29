@@ -1,6 +1,7 @@
 ---
 title: 'Error Boundaries: Keeping One Failed Widget from Taking Down the App'
 created: '2026-06-06'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'error-handling', 'resilience']
@@ -14,7 +15,7 @@ When several client-side features look broken at once, separate two cases first.
 The first case is a framework or dev server problem. Error Boundaries cannot fix it because app code has not reached the normal render path yet.
 The second case is inside the React tree. That is where an **Error Boundary** belongs.
 
-> One-line summary: **An Error Boundary isolates render/lifecycle/constructor failures by subtree and replaces only the crashed area with fallback UI.**
+> One-line summary: **An Error Boundary isolates, by subtree, the errors thrown while React renders components and runs their effects, and replaces only the crashed area with fallback UI.**
 
 ## Why Error Boundaries, Not try/catch
 
@@ -30,33 +31,48 @@ function Parent() {
 }
 ```
 
-This looks plausible, but it is not the reliable way to catch child render errors.
-React's official lint docs explain that errors thrown in render methods or hooks bubble through the component tree, and only Error Boundaries can catch them.
+This looks plausible, but it **never catches** an error that `BrokenWidget` throws during render. `Parent` only returns a description that says "please draw this widget," and then it's done. React calls `BrokenWidget` after that, so the error goes past the `catch` to an Error Boundary further out.
 
 In React, the unit of render error handling is not the JavaScript call stack. It is the **component tree**.
 So instead of "try this JSX," you declare, "if this subtree fails, stop it here."
 
-## What Error Boundaries Catch
+## What Error Boundaries Catch and What They Don't
 
-Error Boundaries catch these errors:
+The test is **whether React was the one calling that code**.
 
-- errors during render in child components
-- errors in class component lifecycle methods
-- errors in class component constructors
-- the same kinds of errors from deeply nested descendants
+| Where the error happened                                    | Caught?               |
+| ----------------------------------------------------------- | --------------------- |
+| rendering a child                                           | yes                   |
+| thrown directly inside `useEffect`                          | yes                   |
+| a failed Promise read with `use(promise)`                   | yes                   |
+| a function passed to `startTransition` from `useTransition` | yes                   |
+| an event handler, such as a click                           | no                    |
+| a `setTimeout` callback                                     | no                    |
+| the boundary itself                                         | goes to the one above |
 
-They are not a universal error handler.
+Handle an uncaught error on the spot with `try/catch`, and if the screen needs to show it, put it in state and render it. Data requests work the same way. If a `fetch` called inside `useEffect` fails, the failure doesn't reach the boundary.
 
-| Not caught                           | Why                                             | Typical handling                                     |
-| ------------------------------------ | ----------------------------------------------- | ---------------------------------------------------- |
-| errors inside event handlers         | they run outside the render call stack          | handle directly in the handler or reflect in state   |
-| async errors such as `setTimeout`    | they run later, outside React render            | handle promise rejection, state transitions, logging |
-| server-side rendering errors         | they happen before the client boundary hydrates | use framework route/page error handling              |
-| errors thrown by the boundary itself | a boundary cannot catch itself                  | an ancestor boundary must catch it                   |
+`startTransition` comes with one catch. Errors from a function passed to the `startTransition` that `useTransition` returns go to the boundary, whether the function is sync or async. The `startTransition` you import directly from `react` doesn't do that.
 
-For interviews, a concise answer is:
+```tsx
+function SaveButton() {
+  const [isPending, startTransition] = useTransition();
 
-> Error Boundaries catch errors that happen while React is rendering a subtree. Event handlers and async callbacks are outside that render flow, so they are not caught by the boundary. Those errors need direct handling or state that causes an error UI to render.
+  function handleClick() {
+    startTransition(async () => {
+      await save(); // if this fails, the nearest Error Boundary catches it
+    });
+  }
+
+  return (
+    <button disabled={isPending} onClick={handleClick}>
+      Save
+    </button>
+  );
+}
+```
+
+An error during server rendering takes a different path. React sends the nearest Suspense fallback as HTML and tries rendering that component again on the client. If it fails there too, the Error Boundary catches it. With no Suspense around it, React can't produce the page's HTML at all, and what happens next is up to the framework's error handling.
 
 ## Basic Implementation
 
@@ -107,6 +123,34 @@ The two methods have different jobs.
 One decides **what the user sees**.
 The other decides **what the developer records**.
 
+## Coming Back from the Fallback
+
+In the implementation above, nothing sets `hasError` back once it becomes `true`. The fallback stays even when the parent re-renders. To offer a "Try again" button, you need a way to reset the error state.
+
+- **Change the `key`.** The boundary is replaced by a new instance, so `hasError` starts at `false` again. To reset automatically when a search term or an id changes, pass that value as the `key`.
+- **Use `react-error-boundary`.** Connect the `resetErrorBoundary` that the fallback receives to a button, or list values in `resetKeys` and it resets when they change.
+- **In Next.js, use `retry()` from `error.js`.** It fetches the data for that segment again and re-renders it. For something smaller than a page, `catchError` from `next/error` creates a boundary with the same ability.
+
+Using a `key` looks like this.
+
+```tsx
+function PlayerSection() {
+  const [attempt, setAttempt] = useState(0);
+
+  return (
+    <ClientErrorBoundary
+      key={attempt}
+      name="Player"
+      fallback={<button onClick={() => setAttempt(n => n + 1)}>Try again</button>}
+    >
+      <Player />
+    </ClientErrorBoundary>
+  );
+}
+```
+
+If the cause is still there after a reset, it fails again. If a failed response is sitting in a cache, clear that as well.
+
 ## Where to Put the Boundary
 
 A single root Error Boundary can prevent a blank page. But it does not give much isolation. One small failed widget can still drop the entire page into the root fallback.
@@ -145,8 +189,8 @@ So optional widgets were wrapped with smaller boundaries.
   <SpotifyVinylClientContent />
 </ClientErrorBoundary>
 
-<ClientErrorBoundary name="BlogSearch">
-  <BlogSearchContent />
+<ClientErrorBoundary name="SiteSearch">
+  <SiteSearchContent />
 </ClientErrorBoundary>
 
 <ClientErrorBoundary name="ThemeSwitcher">
@@ -158,7 +202,7 @@ So optional widgets were wrapped with smaller boundaries.
 </ClientErrorBoundary>
 ```
 
-Now if the Spotify widget fails, only the skeleton remains. If the search palette fails, search disappears without taking down the rest.
+Now if the Spotify widget fails, only that spot changes. If the search palette fails, search disappears without taking down the rest.
 Theme and locale switchers are also isolated from each other.
 
 The point is not "errors never happen."
@@ -168,61 +212,42 @@ Errors will happen. The important question is **how far they spread**.
 
 Fallback UI does not always need to be a large error box.
 
-| Feature type                    | Reasonable fallback                     |
-| ------------------------------- | --------------------------------------- |
-| critical business flow          | clear error state + retry               |
-| optional decorative/data widget | skeleton, null, small placeholder       |
-| navigation                      | keep at least minimal links alive       |
-| mutation such as payment/save   | do not hide failure; explain it clearly |
+| Feature type                    | Reasonable fallback                           |
+| ------------------------------- | --------------------------------------------- |
+| critical business flow          | clear error state + retry                     |
+| optional decorative/data widget | a skeleton, a short fixed message, or nothing |
+| navigation                      | keep at least minimal links alive             |
+| mutation such as payment/save   | do not hide failure; explain it clearly       |
 
-A Spotify now-playing widget is not required for reading an article.
-A skeleton is enough.
+The Spotify widget in the case above isn't required for reading an article, so I judged a skeleton to be enough when it fails. A skeleton can also be read as "loading," though. If a widget needs to tell users that it failed, use a message that doesn't move, such as "Couldn't load what's playing right now."
 
 Checkout, save, and authentication are different.
-They should not silently disappear. The user needs a message and a way to decide what to do next.
+They should not silently disappear. The user needs a message and a way to retry so they can decide what to do next.
 
 ## Suspense and Error Boundaries Are Different
 
 Both show fallback UI, but they mean different things.
 
-| Tool           | What it handles                               | Fallback means                |
-| -------------- | --------------------------------------------- | ----------------------------- |
-| Suspense       | data or code that is not ready                | "waiting"                     |
-| Error Boundary | a component subtree that failed during render | "failed; show replacement UI" |
+| Tool           | What it handles                 | Fallback means                |
+| -------------- | ------------------------------- | ----------------------------- |
+| Suspense       | data or code that is not ready  | "waiting"                     |
+| Error Boundary | a component subtree that failed | "failed; show replacement UI" |
 
 Loading is not failure.
 Failure is not loading.
 
-For interviews:
-
-> Suspense models pending state as a UI boundary. Error Boundary models thrown errors as a UI boundary. Both are boundaries, but one handles waiting and the other handles failure.
+With `use(promise)`, the two work as a pair. The Suspense fallback shows while the Promise is pending, and the Error Boundary fallback shows if it fails.
 
 ## Interview Answer Template
 
-Short version:
-
-> An Error Boundary catches render-time errors in a React component subtree and renders fallback UI for that subtree. try/catch is not the reliable way to catch child component render errors, and event handler or async callback errors are not caught by boundaries. A single root boundary prevents a blank page but gives weak isolation, so boundaries should also be placed around independently failing units like widgets, route sections, or third-party integrations.
-
-More practical version:
-
-> I treat the root boundary as the last safety net and add smaller boundaries around optional client widgets. If a Spotify widget fails, it shows a skeleton. If a search palette fails, only search is disabled. That way one widget error does not take down the header or article body. `componentDidCatch` is where I report the error, and the fallback is chosen based on feature importance: retry, skeleton, or null.
-
-## Common Misconceptions
-
-- **Misconception**: one root Error Boundary is enough. → **Reality**: it prevents a blank page, but isolation is weak. Independent features need smaller boundaries.
-- **Misconception**: wrapping JSX in try/catch catches render errors. → **Reality**: React render errors bubble through the component tree; Error Boundaries are the official mechanism.
-- **Misconception**: Error Boundaries automatically catch API request failures. → **Reality**: promise rejections and event handler errors need direct handling. You can turn them into state and render fallback UI.
-- **Misconception**: fallback always means a big "Something went wrong" box. → **Reality**: optional widgets often need only null, skeleton, or a small placeholder. Critical flows need clear messaging and retry.
-- **Misconception**: Error Boundaries fix errors. → **Reality**: they isolate errors. They preserve UX and give logging enough context to debug.
+> An Error Boundary catches errors thrown during render or in effects within a React component subtree and shows fallback UI for that subtree. Wrapping JSX in try/catch doesn't catch a child's render error. Errors in click handlers and setTimeout callbacks aren't covered, so I handle them directly and show them through state. Two exceptions do reach the boundary: errors inside the `startTransition` from `useTransition`, and a failed Promise read with `use`. I keep the root boundary as the last safety net and put a smaller boundary around each widget that can fail independently.
 
 ## Check Yourself
 
-- Can you distinguish what Error Boundaries catch and what they do not catch?
+- An error in a click handler isn't caught. What happens to an error inside the `startTransition` from `useTransition` that the same handler calls?
 - Why is `try/catch` around JSX not the right mental model in React?
-- Can you explain root boundaries and widget boundaries in terms of failure isolation?
-- Can you explain the difference between Suspense fallback and Error Boundary fallback?
-- Which features should use skeleton fallback, and which should show a retry button?
-- Can you place boundaries in a component tree so that one failed widget does not take down the rest?
+- After the fallback appears, what has to be reset for "Try again" to work?
+- If you use a skeleton as the failure fallback, what might users misunderstand?
 
 ## Related Notes
 
@@ -234,4 +259,6 @@ More practical version:
 
 - [Catching rendering errors with an Error Boundary - react.dev](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary)
 - [error-boundaries lint - react.dev](https://react.dev/reference/eslint-plugin-react-hooks/lints/error-boundaries)
+- [error.js - Next.js](https://nextjs.org/docs/app/api-reference/file-conventions/error)
+- [catchError - Next.js](https://nextjs.org/docs/app/api-reference/functions/catchError)
 - [react-error-boundary - GitHub](https://github.com/bvaughn/react-error-boundary)

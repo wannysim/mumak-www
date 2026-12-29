@@ -2,6 +2,7 @@ import { ArrowUpRight, Bookmark, CheckCircle2, Code2, Search } from 'lucide-reac
 import { useState } from 'react';
 
 import { LearningLab } from '@/components/learning-lab';
+import { StudyNotes } from '@/components/study-notes';
 import { EmptyState, SectionTitle } from '@/components/ui';
 import { codeProblems, questions } from '@/lib/curriculum';
 import { filters, filterExercises } from '@/lib/exercise-filters';
@@ -86,6 +87,7 @@ export function ExerciseLibrary({
           ‘맞힘’·‘통과’는 마지막 풀이 결과일 뿐, 이 표시와는 별개예요.
         </p>
       </div>
+      <StudyNotes />
       <details className="mb-5 rounded-2xl border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">추천 순서 · 윈도우와 연결 리스트 집중 훈련</summary>
         <div className="mt-4 space-y-2 text-xs leading-6 text-muted-foreground">

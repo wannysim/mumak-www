@@ -25,6 +25,7 @@
 | `.cursor/hooks.json`, `.cursor/hooks/*.mjs` | edit-reminder / shell-guard 훅 (Cursor 전용 기능, 대응 표준 없음) | Cursor                        |
 | `.cursor/mcp.json`                          | Cursor MCP 서버 설정                                              | Cursor                        |
 | `.mcp.json`                                 | Claude Code 프로젝트 MCP 서버 설정 (PC마다 첫 세션에서 승인)      | Claude Code                   |
+| `.claude/settings.json`                     | Claude Code 프로젝트 설정 — Vercel 플러그인 활성화                | Claude Code                   |
 | `.codex/config.toml`                        | Codex 프로젝트 MCP 서버 설정 (신뢰한 프로젝트에서만 로드)         | Codex                         |
 | `~/.ai-skills/{skills,agents}`              | 개발자 개인 user-level 자산 (전 프로젝트 공통)                    | Cursor · Codex · Claude Code  |
 
@@ -45,7 +46,7 @@
 - `react-component-generator` — 새 컴포넌트 스캐폴딩
 - `release` — Git Flow 기반 버전 관리
 - `emil-design-eng` — 애니메이션·UI 폴리시 구현 가이드 (easing/duration/GPU/a11y, [emilkowalski/skills](https://github.com/emilkowalski/skills) 벤더링. 이 저장소에 모션 라이브러리가 없어 Framer Motion 절은 제거됨)
-- `reverse-engineer-anything` — 배포된 바이너리·JS 번들·앱을 REA MCP(`rea`)로 분석 ([morluto/rea](https://github.com/morluto/rea), `rea-agents` npm 패키지의 skill 벤더링). 버전을 올릴 때는 skill, `.mcp.json`, `.codex/config.toml`의 `rea-agents@<version>`과 `skills-lock.json`을 함께 바꾼다. Node `^24.22.1` 이상이 필요하다(`.nvmrc` 충족)
+- `reverse-engineer-anything` — 배포된 바이너리·JS 번들·앱을 REA MCP(`rea`)로 분석 ([morluto/rea](https://github.com/morluto/rea), `rea-agents` npm 패키지의 skill 벤더링). 버전을 올릴 때는 skill, `.mcp.json`, `.codex/config.toml`의 `rea-agents@<version>`과 `skills-lock.json`을 함께 바꾼다. Node `^24.22.1` 또는 `>=26.12.1`이 필요하다(`.nvmrc` 충족)
 
 테스트 작성 규칙은 이 파일의 "테스트 작성 규칙" 절이 정본이다. 모션 코드 리뷰(`review-animations`)·리팩토링(`frontend-refactor`)·성능 진단은 user-level `~/.ai-skills` 스킬을 쓴다 (2026-09-22 프로젝트 사본 정리).
 
@@ -155,6 +156,7 @@ Turborepo 기반 모노레포. 공유 패키지는 `packages/`, 앱은 `apps/`�
 - `apps/blog` E2E는 `output: standalone` 기준으로 실행한다. CI에서는 standalone 산출물이 없을 때 fail-fast 처리한다.
 - E2E workflow는 `test:e2e` 태스크의 `dependsOn: ["build"]`를 신뢰하고, 별도 중복 빌드 step은 지양한다.
 - 영향 앱 판정은 `.github/actions/detect-scopes`가 한다. `package.json`·lockfile·`pnpm-workspace.yaml`·`turbo.json`·`.nvmrc`·`scripts/`·`.github` CI 파일 변경은 전 앱을 띄운다. `.oxlintrc.json`·`.oxfmtrc.jsonc`만 바뀌면 앱 매트릭스와 E2E 없이 `Quality (root only)` job이 전 워크스페이스 lint/format만 돈다. 그 밖에 `apps/`·`packages/` 바깥 파일(`.ai/skills`, `skills-lock.json`, `AGENTS.md` 등)만 바뀌어도 앱 매트릭스와 E2E 없이 `Quality (root only)`가 root lint/format과 `validate:skills`·`validate:repo`를 돈다.
+- Vercel 함수의 Node 버전은 앱 `package.json`의 `engines.node`(메이저만)로 정한다. 루트 `engines`는 Vercel이 읽지 않고, 앱에 없으면 대시보드 설정을 따른다. Node 메이저를 올릴 때는 `.nvmrc`, 루트 `engines`, Vercel 배포 앱 5개의 `engines`를 함께 바꾼다.
 - 앱을 추가·삭제하면 `pnpm validate:repo`로 앱 목록·E2E 포트를 반복해 적은 곳(apps.yml, 이 파일, README, codecov, 스킬·서브에이전트)이 모두 맞는지 확인한다.
 
 ## Portless 로컬 개발

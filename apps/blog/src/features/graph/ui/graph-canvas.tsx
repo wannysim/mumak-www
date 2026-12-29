@@ -9,6 +9,7 @@ import { Skeleton } from '@mumak/ui/components/skeleton';
 import { FORCE_CONFIG, getBackgroundColor, getLinkColor, getNodeSize, resolveNodeColor } from '../lib/graph-config';
 import { useElementSize } from '../lib/use-element-size';
 import { useForceGraphLibs } from '../lib/use-force-graph-libs';
+import { useIdleRenderLoop } from '../lib/use-idle-render-loop';
 import type { GraphData, GraphNode } from '../model/types';
 
 interface UnsupportedLabels {
@@ -49,6 +50,8 @@ type ForceGraphInstance = {
   controls: () => { dispose: () => void; handleResize: () => void } | undefined;
   renderer: () => { dispose: () => void } | undefined;
   scene: () => { traverse: (cb: (obj: { dispose?: () => void }) => void) => void } | undefined;
+  pauseAnimation: () => void;
+  resumeAnimation: () => void;
 };
 
 type ForceGraphNode = GraphNode & { x?: number; y?: number; z?: number };
@@ -67,6 +70,12 @@ function GraphCanvas({
   const [containerRef, dimensions] = useElementSize({ width: 800, height: 600 });
   const { isSupported, libs } = useForceGraphLibs();
   const isReady = isSupported && libs !== null;
+  const keepAwake = useIdleRenderLoop(fgRef);
+
+  // 데이터·테마·크기·강조 중 무엇이 바뀌든 다시 그려야 하므로 의존성 없이 매 렌더 뒤에 깨운다.
+  useEffect(() => {
+    keepAwake();
+  });
 
   useEffect(() => {
     onReadyChange?.(isReady);
@@ -172,7 +181,16 @@ function GraphCanvas({
   }
 
   return (
-    <div ref={containerRef} className="w-full h-full">
+    // 버블 단계에서 받아야 한다. 라이브러리가 포인터 좌표를 먼저 갱신한 뒤 루프를 깨워야
+    // 멈춰 있던 그래프의 첫 탭에서도 그 자리의 노드가 잡힌다.
+    <div
+      ref={containerRef}
+      className="w-full h-full"
+      onPointerDown={keepAwake}
+      onPointerMove={keepAwake}
+      onPointerUp={keepAwake}
+      onWheel={keepAwake}
+    >
       <libs.ForceGraph
         ref={fgRef}
         width={dimensions.width}
@@ -189,6 +207,7 @@ function GraphCanvas({
         linkWidth={0.5}
         backgroundColor={getBackgroundColor(isDark)}
         onNodeClick={handleNodeClick}
+        onEngineTick={keepAwake}
         enableNodeDrag={true}
         enableNavigationControls={true}
         showNavInfo={false}

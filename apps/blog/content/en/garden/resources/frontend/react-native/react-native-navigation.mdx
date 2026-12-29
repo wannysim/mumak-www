@@ -1,66 +1,106 @@
 ---
 title: 'React Native navigation — expo-router and React Navigation'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'mobile', 'navigation', 'expo-router']
 ---
 
-How to bring your `react-router` (or Next.js file-based routing) instincts over to RN.
+How to bring your `react-router` or Next.js file-based routing instincts over to RN.
 
-> Read [[react-native-basics-for-react-devs|RN basics]] first if you're new.
+> Read [[react-native-basics-for-react-devs|RN basics]] first. This note is based on Expo SDK 58.
 
-## The big picture — two choices
+## The biggest difference from the web — the previous screen stays
 
-| Library                       | Mental model              | Web analogue       |
-| ----------------------------- | ------------------------- | ------------------ |
-| **React Navigation**          | Define navigators in code | react-router       |
-| **expo-router** (built on it) | File-based routing        | Next.js App Router |
+On the web, moving to another page usually unmounts the previous page component. In an app, the new screen **stacks on top of** the previous one. The previous screen is just out of sight and still alive.
 
-`expo-router` is a layer on top of React Navigation — same behavior expressed two different ways (code vs file structure). **This repo (`apps/mumak-native`) uses expo-router.**
+| Move                  | The screen you left            | `useEffect` cleanup |
+| --------------------- | ------------------------------ | ------------------- |
+| Enter with `push`     | Stays underneath, state intact | Doesn't run         |
+| Switch to another tab | Stays, state intact            | Doesn't run         |
+| Leave with `back`     | Unmounted                      | Runs                |
+| Swap with `replace`   | Unmounted                      | Runs                |
+
+Two surprises come out of this.
+
+- Go from a list into a detail and back, and the list's `useEffect` doesn't run again. **The data stays old.**
+- If you opened a camera or location subscription in `useEffect`, it **keeps running** even when another screen covers it.
+
+### Run when the screen shows — useFocusEffect
+
+`useFocusEffect` runs every time the screen comes to the front, and its cleanup runs when the screen gets covered.
+
+```tsx
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+
+useFocusEffect(
+  useCallback(() => {
+    refetch(); // get fresh data on return
+    const subscription = startTracking();
+
+    return () => subscription.remove(); // clean up when covered
+  }, [refetch])
+);
+```
+
+It also runs once when the screen first opens. If you don't want it to overlap with the first request, skip the first run. The TanStack Query docs have a hook that does that.
+
+### Coming back to the app is handled separately
+
+Going to another app and returning is not a screen transition. TanStack Query's `refetchOnWindowFocus` doesn't work by itself in RN either. RN has no browser window focus, so you connect `AppState` yourself.
+
+```tsx
+import { focusManager } from '@tanstack/react-query';
+import { AppState, Platform } from 'react-native';
+
+useEffect(() => {
+  const subscription = AppState.addEventListener('change', status => {
+    if (Platform.OS !== 'web') {
+      focusManager.setFocused(status === 'active');
+    }
+  });
+  return () => subscription.remove();
+}, []);
+```
+
+Even with this connected, it only reacts **when the app comes back to the front**. For moving between screens, use `useFocusEffect` above.
+
+### Putting covered screens to rest
+
+expo-router 58 has an experimental option called `activityEnabled`. Turn it on and a covered screen keeps its state while only its effects are cleaned up. It's off by default, so the table above is the default behavior.
+
+## Two choices
+
+| Library              | Mental model              | Web analogue       |
+| -------------------- | ------------------------- | ------------------ |
+| **React Navigation** | Define navigators in code | react-router       |
+| **expo-router**      | File-based routing        | Next.js App Router |
+
+expo-router expresses the same behavior as React Navigation through file structure. In SDK 58 it carries that code inside its own package, so you don't install `@react-navigation/*` separately. Import the APIs you need from `expo-router/react-navigation`. **This repo (`apps/mumak-native`) uses expo-router.**
 
 ## Three navigators
 
-There are only three basic patterns for screen transitions.
+- **Stack** — stacks new screens and goes back. It's what slides in from the right when you tap an item in iPhone Settings.
+- **Tab** — switches with a bottom tab bar. Scroll in the Home tab, go to Profile, come back, and you're where you left off.
+- **Drawer** — a menu that slides in from the left. It's a pattern used less and less on mobile.
 
-### 1. Stack — push new screens, pop back
-
-The most common. Tap an item in iPhone Settings and the next screen slides in from the right.
-
-```
-[Home] → push → [Detail] → push → [Edit]
-                       ← back ← back
-```
-
-### 2. Tab — switch via a bottom tab bar
-
-The big difference from Stack: **state is preserved.** Scroll inside the Home tab, switch to Profile, switch back — you're where you left off.
-
-### 3. Drawer — side menu sliding from the left
-
-The hamburger menu pattern. Increasingly out of fashion on mobile.
-
-You typically **nest** these. Example: root is Tabs, each tab contains a Stack.
+You build an app by **nesting** these three. Example: the root is a Stack, inside it Tabs, and inside each tab another Stack.
 
 ## Getting started with expo-router
 
-Your file structure _is_ the route tree. Almost identical to Next.js App Router.
+The file structure itself becomes the routes. It's almost the same as Next.js App Router.
 
-```
-app/
-├── _layout.tsx              ← root layout (Stack)
-├── index.tsx                ← /
-├── login.tsx                ← /login
-├── (tabs)/                  ← group: doesn't appear in URL
-│   ├── _layout.tsx          ← tabs layout
-│   ├── home.tsx             ← /home
-│   ├── profile.tsx          ← /profile
-│   └── settings.tsx         ← /settings
-├── posts/
-│   ├── index.tsx            ← /posts
-│   └── [id].tsx             ← /posts/123 (dynamic)
-└── +not-found.tsx           ← 404
-```
+| File under `app/`    | Path or role                               |
+| -------------------- | ------------------------------------------ |
+| `_layout.tsx`        | Root layout (Stack)                        |
+| `login.tsx`          | `/login`                                   |
+| `(tabs)/_layout.tsx` | Tab layout                                 |
+| `(tabs)/index.tsx`   | `/` (parentheses are left out of the path) |
+| `(tabs)/profile.tsx` | `/profile`                                 |
+| `posts/[id].tsx`     | `/posts/123`                               |
+| `+not-found.tsx`     | Paths that don't exist                     |
 
 ### Root layout
 
@@ -78,26 +118,46 @@ export default function RootLayout() {
 }
 ```
 
-### Tabs layout
+### Tab layout
+
+To use the OS tab bar as is, choose native tabs. SDK 58 dropped `unstable-` from the path.
 
 ```tsx
 // app/(tabs)/_layout.tsx
-import { Tabs } from 'expo-router';
+import { NativeTabs } from 'expo-router/native-tabs';
 
 export default function TabsLayout() {
   return (
-    <Tabs>
-      <Tabs.Screen name="home" options={{ title: 'Home' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
-      <Tabs.Screen name="settings" options={{ title: 'Settings' }} />
-    </Tabs>
+    <NativeTabs>
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
+        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="profile">
+        <NativeTabs.Trigger.Icon sf="person.fill" md="person" />
+        <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 }
 ```
 
+To style the tab bar yourself, use the tabs drawn in JS.
+
+```tsx
+import { Tabs } from 'expo-router/js-tabs';
+
+<Tabs>
+  <Tabs.Screen name="index" options={{ title: 'Home' }} />
+  <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+</Tabs>;
+```
+
+`import { Tabs } from 'expo-router'` is deprecated in SDK 58. The two also differ in when they build screens. JS tabs build a screen the first time you press its tab, while native tabs build all the tab screens at startup.
+
 ### Navigating between screens
 
-Practically identical to Next.js `<Link>` / `useRouter()`.
+Almost the same as Next.js `<Link>` or `useRouter()`.
 
 ```tsx
 import { Link, useRouter } from 'expo-router';
@@ -108,9 +168,9 @@ import { Link, useRouter } from 'expo-router';
 // Imperative
 const router = useRouter();
 router.push('/posts/123');
-router.replace('/login'); // replace the current screen
-router.back(); // pop
-router.dismiss(); // dismiss modal
+router.replace('/login'); // swap the current screen in the stack
+router.back(); // go back
+router.dismiss(); // close a modal
 ```
 
 ### URL parameters
@@ -118,6 +178,7 @@ router.dismiss(); // dismiss modal
 ```tsx
 // app/posts/[id].tsx
 import { useLocalSearchParams } from 'expo-router';
+import { Text } from 'react-native';
 
 export default function PostDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -125,11 +186,17 @@ export default function PostDetail() {
 }
 ```
 
-Query strings come through the same object. `/posts/123?ref=feed` works just like on the web.
+Query strings come in through the same object. For `/posts/123?ref=feed`, take `ref` out along with it.
+
+### Deep links
+
+Write `"scheme": "myapp"` in the app config and `myapp://posts/123` opens the app. File paths map directly, so `app/posts/[id].tsx` opens.
+
+To accept `https://` links as well (Universal Links / App Links), you need separate domain verification on iOS and Android.
 
 ## Getting started with React Navigation
 
-If you're not using `expo-router`, you wire React Navigation directly.
+In an RN project that doesn't use `expo-router`, you use React Navigation directly.
 
 ```tsx
 import { NavigationContainer } from '@react-navigation/native';
@@ -149,100 +216,38 @@ function App() {
 }
 ```
 
-Navigate via `useNavigation`:
+To move, call `navigation.navigate('Profile', { userId: 123 })` on the object from `useNavigation()`.
+
+`@react-navigation/native-stack` uses the real `UINavigationController` on iOS and `Fragment` on Android. **Performance and motion are native to the OS**, so prefer it when you can.
+
+## Modals and headers
+
+To show a screen as a modal, the clean way is navigation's `presentation: 'modal'` option, not the core `<Modal>`. The modal becomes a route too, so going back and deep links work the same as on any other screen. The `login` screen above is an example.
+
+Render `Stack.Screen` inside a screen and you can change the header to match the data.
 
 ```tsx
-const navigation = useNavigation();
-navigation.navigate('Profile', { userId: 123 });
-```
-
-`@react-navigation/native-stack` uses the real `UINavigationController` on iOS and `Fragment` on Android — **performance and motion match the OS**. Prefer it over the JS-based stack.
-
-## Showing a modal
-
-Don't use the core `<Modal>` for screen-level modals — use the navigation `presentation` option instead.
-
-```tsx
-// expo-router
-<Stack.Screen name="new-post" options={{ presentation: 'modal' }} />
-```
-
-```tsx
-// React Navigation
-<Stack.Screen name="NewPost" component={NewPostScreen} options={{ presentation: 'modal' }} />
-```
-
-You get back gestures, swipe-to-dismiss, and the dimmed background for free.
-
-## Customizing the header
-
-```tsx
-<Stack.Screen
-  name="profile"
-  options={{
-    title: 'Profile',
-    headerStyle: { backgroundColor: '#000' },
-    headerTintColor: '#fff',
-    headerBackTitle: 'Back',
-    headerRight: () => <Button title="Save" onPress={...} />,
-  }}
-/>
-```
-
-To change it dynamically from within a screen:
-
-```tsx
-// expo-router
 import { Stack } from 'expo-router';
 
-<Stack.Screen options={{ title: title }} />;
+<Stack.Screen
+  options={{
+    title: post.title,
+    headerRight: () => <SaveButton />,
+  }}
+/>;
 ```
-
-## Deep linking
-
-Open the app at a specific screen via a URL like `myapp://posts/123`.
-
-```jsonc
-// app.json (Expo)
-{
-  "expo": {
-    "scheme": "myapp",
-  },
-}
-```
-
-In `expo-router`, file paths map to deep link paths automatically — `app/posts/[id].tsx` ↔ `myapp://posts/123`. Almost zero config.
-
-To accept `https://` URLs as well (Universal Links / App Links), you need separate domain verification on iOS/Android.
 
 ## Common confusions
 
-### "Why does my screen keep remounting?"
+### "My tab loses state when I switch"
 
-A screen pushed onto a Stack isn't unmounted — it's just sitting underneath. Pushing again creates a new instance. Tabs preserve mount state by default.
+The default is to preserve it. If it disappears, check whether `popToTopOnBlur` is on. That option returns the Stack inside a tab to its first screen when you leave the tab, so the state of the screens stacked on top goes with it.
 
-If you want to refresh data when a screen becomes visible again, use `useFocusEffect` or React Query's `refetchOnWindowFocus`:
+The `unmountOnBlur` in older posts is gone from React Navigation 7 and from `Tabs` in expo-router. It remains only in `expo-router/ui`, the custom tabs. To fully unmount a tab you left, stop rendering it yourself with `useIsFocused()`.
 
-```tsx
-import { useFocusEffect } from 'expo-router';
+### "The Android back button doesn't work"
 
-useFocusEffect(
-  useCallback(() => {
-    refresh();
-    return () => {
-      // cleanup when leaving
-    };
-  }, [refresh])
-);
-```
-
-### "Why does my tab lose state on switch?"
-
-Default is preserve. If you've turned on `unmountOnBlur` (or similar), state will be lost. Check options if you didn't mean it.
-
-### "Android back button doesn't do what I want"
-
-Most cases are handled, but you can intercept it:
+Most cases are handled automatically, but sometimes you need to intercept the back button for a sheet you built yourself or for an input state.
 
 ```tsx
 import { BackHandler } from 'react-native';
@@ -253,32 +258,26 @@ useEffect(() => {
       close();
       return true; // we handled it
     }
-    return false; // let default behavior win
+    return false; // default behavior
   });
   return () => handler.remove();
 }, [isOpen, close]);
 ```
 
-### "Two headers showing"
+### "The header is drawn twice"
 
-Both parent (Stack) and child (Stack) are rendering a header. Disable one with `headerShown: false`.
-
-## Mental model recap
-
-- For `expo-router`: **think Next.js App Router**
-- Screen-level modals: use `presentation: 'modal'`, not the core `<Modal>`
-- Nest Stack / Tab / Drawer to build the app shape
-- Refresh on focus via `useFocusEffect` or React Query
+The parent Stack and the child Stack both show a header. Turn one off with `headerShown: false`.
 
 ## Related notes
 
 - [[react-native-basics-for-react-devs|RN basics]]
 - [[react-native-core-components|RN core components]]
 - [[react-native-conventions|RN conventions and pitfalls]]
-- [[frontend]]
 
 ## References
 
 - [Expo Router docs](https://docs.expo.dev/router/introduction/)
+- [Native tabs - Expo Router](https://docs.expo.dev/router/advanced/native-tabs/)
+- [Manage inactive routes with React Activity - Expo Router](https://docs.expo.dev/router/advanced/react-activity/)
+- [React Native - TanStack Query](https://tanstack.com/query/latest/docs/framework/react/react-native)
 - [React Navigation docs](https://reactnavigation.org/)
-- [Navigation — React Native (official)](https://reactnative.dev/docs/navigation)

@@ -1,82 +1,51 @@
 ---
 title: 'Dynamic Range'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'color-and-dynamic-range'
 tags: ['camera', 'lightroom', 'dynamic-range', 'sensor']
 ---
 
-The **brightness range a scene contains, from darkest to brightest**. Measured in [[exposure-triangle|stops]].
+The **brightness range between the darkest and the brightest part**. Measured in [[exposure-triangle|stops]].
 
-## Analogy: tonal zones
+There are two of these ranges: **the one the scene has** and **the one the camera can hold in a single shot**. If the scene's is wider, whatever spills over loses its detail. The dark side goes solid black, the bright side solid white. It is why a view you saw with your own eyes so often falls short in the photo.
 
-Imagine slicing a scene from black to white into 11 zones.
+Each stop doubles the light, so the range grows fast. 10 stops is about 1,000×, 15 stops about 30,000×. Full-frame sensors are usually said to hold 12–15 stops.
 
-```
-0    1    2    3    4    5    6    7    8    9    10
-██   ██   ██   █▓   ▓▓   ▓░   ░░   ░░   ▓░   ██   ██
-black  ─────── middle (18% gray) ─────── white
-```
+## Backlit portrait: choosing what to lose
 
-- **0**: pure black, no detail
-- **5**: 18% gray (the metering reference)
-- **10**: pure white, no detail
+The face is in shade and the sky behind it is very bright. Say the scene spans 15 stops and the camera holds 12. Three stops spill over no matter what.
 
-> **Wide dynamic range = many zones between 0 and 10 captured without losing detail.**
+| Exposed for       | Result                                |
+| ----------------- | ------------------------------------- |
+| The sky           | Sky survives, face sinks into black   |
+| The face          | Face survives, sky blows out to white |
+| Somewhere between | Both ends get clipped a little        |
 
-The human eye spans about 20 stops, full-frame sensors 12–15 stops, JPEG output 6–8 stops. That gap is why **what your eye saw often feels diminished in the photo**.
+Exposure doesn't widen the range. **It chooses what to give up.** To keep both, the range itself has to change.
 
-## The backlit portrait scenario
+- **Narrow the scene's range**: add light to the face with a lamp or reflector.
+- **Use more of the range you hold**: shoot RAW. Expose dark enough to keep the sky, then lift the face in post.
 
-The classic "subject is silhouetted against a bright sky":
+The second option doesn't work well with JPEG. When the camera makes a JPEG it applies a tone curve and has already thrown away both ends. The details are in [[raw-vs-jpeg]].
 
-- Background sky: 9–10 (very bright)
-- Face in shadow: 1–2
-- What a single frame captures: ~12 stops
+## Shadows vs. Blacks, Highlights vs. Whites
 
-→ To save both, **JPEG won't recover it**, but **RAW gives you about ±2–3 stops of recovery latitude**. That's the strength of RAW.
+Four Lightroom sliders work on the range you brought home, and they get confused in pairs. **Shadows and Highlights move broad regions**; **Blacks and Whites move the end-points**.
 
-## Lightroom's four tone sliders — what each one touches
+| What you want                               | Slider       |
+| ------------------------------------------- | ------------ |
+| Rescue a face that fell into shade          | Shadows +    |
+| Lift black to gray (the faded look)         | Blacks +     |
+| Recover detail in a bright sky, white shirt | Highlights - |
+| Make white whiter, the photo punchier       | Whites +     |
 
-| Slider         | Region of effect                | When to reach for it                          |
-| -------------- | ------------------------------- | --------------------------------------------- |
-| **Blacks**     | The darkest end-point           | Depth of black, faded looks                   |
-| **Shadows**    | The dark band as a whole        | Lifting a face that fell into shadow          |
-| **Exposure**   | Whole image around the midtones | Image generally dark or generally bright      |
-| **Highlights** | The bright band as a whole      | Saving sky, taming face hot-spots             |
-| **Whites**     | The brightest end-point         | White intensity, pushing right up to clipping |
-
-```
-┌────────────────────────────────────────────────────┐
-│ Blacks │ Shadows │ Exposure │ Highlights │ Whites  │
-│  0–1   │   1–3   │   3–7    │    7–9     │  9–10   │
-└────────────────────────────────────────────────────┘
-   darkest ─────────────────────────────── brightest
-```
-
-Key distinctions:
-
-- **Shadows ≠ Blacks**: Shadows is **broad**, Blacks is **only the end-point**. For a faded look (lifting black to gray), use Blacks +. For shadow detail recovery, use Shadows +.
-- **Highlights ≠ Whites**: Same idea. To recover detail in a clipped white shirt, Highlights -. To intensify the white point of the image, Whites +.
-
-## Workflow tip
-
-You said you start with darks → shadows. A more general progression:
-
-1. **Exposure first** for midtones (so the histogram isn't lopsided)
-2. **Highlights / Shadows** to pull both ends back (detail recovery)
-3. **Whites / Blacks** to set the end-points (push the histogram all the way to the edges)
-4. **Tone Curve** for fine-tuning if needed — see [[tone-curve]].
-
-Going out of order means each slider undoes a bit of the previous one — twice the work.
-
-## Why RAW gives you so much room
-
-When DR exceeds what a single image can hold, **RAW preserves the full 12–14 stops the sensor recorded** for you to pull from in post. JPEG is already compressed to about 8 stops — once it's gone, it's gone. See [[raw-vs-jpeg]].
+Which band of brightness each slider covers is in [[histogram]], and what order to use them in is in [[color-and-dynamic-range]].
 
 ## The video equivalent — Log
 
-Log profiles in video (S-Log3, V-Log, C-Log, etc.) play the same role RAW plays for stills. They record a flat, gray-looking signal so color can be applied later. Only meaningful when paired with sufficient bit depth (10-bit or higher).
+Log profiles in video (S-Log3, V-Log, C-Log, etc.) play a role similar to RAW for stills. They squeeze a wide range into a flat, gray-looking image so color can be applied later. Only meaningful when paired with sufficient bit depth (10-bit or higher).
 
 ## Related
 

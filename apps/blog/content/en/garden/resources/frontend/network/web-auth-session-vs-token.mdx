@@ -1,6 +1,7 @@
 ---
 title: 'Web Authentication: How Sessions and Tokens Solve the Same Problem Differently'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['frontend', 'network', 'security', 'auth', 'jwt', 'session']
@@ -16,12 +17,10 @@ Every HTTP request stands on its own. Even if you just logged in, to the server 
 
 So "login" isn't a single action; it refers to this **whole** flow.
 
-```
-1. Authenticate  prove once, with a password, that "I really am OOO"
-2. Issue         the server hands you a ticket in return
-3. Attach        from then on, attach the ticket to every request → the server restores "ah, it's OOO" from the ticket alone
-4. Authorize     OOO, sure — but do you have the right to do this action?
-```
+1. **Authenticate**: prove once, with a password, that "I really am OOO."
+2. **Issue**: the server hands you a ticket in return.
+3. **Attach**: from then on, attach the ticket to every request. The server restores "ah, it's OOO" from the ticket alone.
+4. **Authorize**: OOO, sure, but do you have the right to do this action?
 
 You could send the password on every request, but that's risky and inefficient, so nobody does. Hence the structure **"authenticate once → issue a ticket → travel with the ticket,"** and **"what shall the ticket be made of?"** is where every fork begins.
 
@@ -40,11 +39,9 @@ The ticket is the product of authentication, and authorization is a separate ste
 
 Even after you've issued a ticket, it only matters if it rides along automatically on every request. The most basic answer is the **cookie**. Plant a cookie once and the browser attaches it to every request going to that domain on its own.
 
-```
-1. The server plants a cookie via Set-Cookie in the response
-2. The browser stores it
-3. From then on, for every request to that domain → the browser auto-attaches it in the Cookie header
-```
+1. The server plants a cookie with the `Set-Cookie` header in its response.
+2. The browser stores it.
+3. From then on, the browser attaches it automatically in the `Cookie` header of every request to that domain.
 
 Why this "auto-attach" is a double-edged sword, and how a cookie differs from other storage (localStorage, memory), is covered in depth in [[browser-storage]]; the mechanism by which auto-attach gets abused into CSRF is covered in [[web-security-xss-csrf]]. Here it's enough to carry forward just this: **the most common vehicle for a ticket is the cookie.**
 
@@ -102,7 +99,8 @@ app.post('/login', async (req, res) => {
 
 function auth(req, res, next) {
   try {
-    const payload = jwt.verify(req.cookies.token, process.env.JWT_SECRET); // ← verify the signature only
+    // ← verify the signature only
+    const payload = jwt.verify(req.cookies.token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     req.userId = payload.userId;
     next();
   } catch {
@@ -115,35 +113,34 @@ Put it side by side with the session code and the difference is sharp. The sessi
 
 ### JWT Structure
 
-A JWT is three chunks separated by dots: `xxxxx.yyyyy.zzzzz`
+A JWT is three chunks separated by dots: `header.payload.signature`
 
-```
-eyJhbGciOiJIUzI1NiJ9 . eyJ1c2VySWQiOjQyfQ . dBjftJeZ4CVP-mB92K27uhbUJU1p1r
-   └─ Header              └─ Payload           └─ Signature
-```
-
-| Part      | Contents                              | Example                                         |
-| --------- | ------------------------------------- | ----------------------------------------------- |
-| Header    | signing algorithm info                | `{"alg":"HS256","typ":"JWT"}`                   |
-| Payload   | the actual data (claims)              | `{"userId":42,"role":"admin","exp":1699999999}` |
-| Signature | Header+Payload signed with the secret | for tamper protection                           |
+| Part      | What's in it                                               |
+| --------- | ---------------------------------------------------------- |
+| Header    | signing algorithm info, e.g. `{"alg":"HS256"}`             |
+| Payload   | the actual data (claims), e.g. `{"userId":42}`             |
+| Signature | Header and Payload signed with the secret, to stop forgery |
 
 Claims come in standard claims (`sub` subject, `exp` expiry, `iat` issued-at, `iss` issuer) and custom claims you add yourself (`userId`, `role`).
 
 ### The Most Common Misconception — a JWT Is Not Encryption
 
-**A JWT is not encryption; it's just base64 encoding.** Anyone can decode and read the payload without the secret.
+**The signed JWT people commonly use is not encryption; it's base64url encoding.** Anyone can decode and read the payload without the secret.
 
 ```js
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOjQyfQ.xxx';
-JSON.parse(atob(token.split('.')[1]));
+
+// turn base64url into the base64 atob understands, then read it as UTF-8 so non-ASCII text survives
+const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+JSON.parse(new TextDecoder().decode(bytes));
 // → { userId: 42 }   ← readable without the secret
 ```
 
 Two things follow.
 
 - **Don't put sensitive data in it** — passwords, national IDs, personal info. Assume the payload is fully visible.
-- **Forgery is impossible** — change a single character and the signature no longer matches, so `jwt.verify` throws. Without the secret you can't re-sign.
+- **Changes get caught** — change a single character and the signature no longer matches, so `jwt.verify` throws. Without the secret you can't re-sign. But if the secret is an easy-to-guess string, someone can find it by trying candidates. Use a long random value, and pin the algorithms you accept with `algorithms`, as in the code above (RFC 8725).
 
 > What a JWT guarantees isn't "secrecy (confidentiality)" but **"untampered (integrity)."** Miss this one line and you slide into the dangerous illusion that "it's safe because I put it in a token."
 
@@ -156,14 +153,14 @@ The essence of the difference is exactly one thing: **whether the information li
 | Info location | server storage                       | inside the token                           |
 | Verification  | storage lookup (DB/Redis round-trip) | signature computation only (no round-trip) |
 | Invalidation  | **instant** (delete the record)      | **impossible until expiry**                |
-| Scalability   | multiple servers need shared storage | just share the secret                      |
+| Scalability   | multiple servers need shared storage | each server verifies with just a key       |
 | Size          | small (~32B)                         | large (hundreds of B), sent every request  |
 | Info exposure | none (only the tag is visible)       | the whole payload is visible               |
 
 The two decisive axes are invalidation and scalability.
 
 - **Invalidation**: "log this person out right now" → for a session, delete the record and done. A JWT has no way to recall a token already issued (valid until expiry). That's why JWT keeps the access token's lifetime short (15 min). If you absolutely need instant revocation, you have to keep a blacklist on the server — and the moment you do, JWT's advantage of "the server stores nothing" disappears (a contradiction). This is JWT's fundamental weakness.
-- **Scalability**: 10 servers → for sessions, all 10 must look at the same storage (Redis). For JWT, just share the secret and each verifies independently. So at large scale / in microservices, JWT wins.
+- **Scalability**: 10 servers → for sessions, all 10 must look at the same storage (Redis). For JWT, each server verifies independently as long as it has the key. So at large scale / in microservices, JWT wins. But if every server shares the same secret, any of them can also **create** tokens. With several services, let only the auth server sign with a private key and have the rest only verify with the public key.
 
 > It's not a question of superiority but of situation. Single-to-mid scale + instant logout matters → session. Large-scale distributed + want stateless → JWT. And many real services blend the two (the access(JWT) + refresh pattern covered in [[access-refresh-token-pattern]] is exactly that compromise).
 
@@ -176,22 +173,20 @@ The most important insight, and the one that breaks a common misconception.
 So **"tokens are safer" is wrong.** The difference is only in _how you respond once it's stolen_.
 
 - Session ID stolen → delete the session on the server and it's **instantly neutralized**
-- JWT stolen → **nothing you can do until it expires** (hence the short access token lifetime)
+- JWT stolen → unless the server keeps some state, **nothing you can do until it expires** (hence the short access token lifetime)
 
 Real security is **"making it un-stealable in the first place,"** and that defense is three-tiered.
 
-```
-1. Can't steal it       httpOnly (XSS can't read it), secure (blocks HTTPS eavesdropping)
-2. Can't use it even if stolen   sameSite (blocks CSRF)
-3. Quickly neutralized even if stolen   short expiry, session deletion, re-auth on suspicious device/IP change
-```
+1. **Can't steal it**: `httpOnly` (XSS can't read it), `secure` (never sent over unencrypted HTTP, so it can't be eavesdropped)
+2. **Can't use it even if stolen**: tie the ticket to a private key that stays on the device. Copying the value alone isn't enough to use it. DPoP and DBSC work this way, but they aren't yet a default that works everywhere. As of December 2026, DBSC works only in Chromium-based browsers such as Chrome and Edge on Windows and macOS.
+3. **Quickly neutralized even if stolen**: short expiry, session deletion, re-auth on suspicious device/IP change
 
-What each cookie option in tiers 1 and 2 (httpOnly, secure, sameSite) blocks is covered concretely in [[web-security-xss-csrf]]. The one sentence to carry away here is: **a ticket is over once stolen, and security is multi-layered defense before, during, and after the theft.**
+`sameSite` doesn't belong in these three tiers. Someone who stole the ticket can send it as-is from their own tools, and `sameSite` can't stop that. What `sameSite` reduces is **an attack that steals nothing and makes the victim's browser send the ticket instead**: CSRF. What each cookie option blocks is covered concretely in [[web-security-xss-csrf]].
+
+The one sentence to carry away here is: **a ticket is over once stolen, and security is layered defense before and after the theft.**
 
 ## Common Misconceptions
 
-- **Misconception**: "Tokens are safer than sessions." → **Reality**: a ticket, session ID or JWT, is equally over once stolen. If anything, sessions allow instant invalidation, so after-the-fact response is better. It's a trade-off, not a hierarchy.
-- **Misconception**: "A JWT is encrypted, so it's fine to put info in the payload." → **Reality**: a JWT is encoding, not encryption. One line of `atob` reads it all. No sensitive data.
 - **Misconception**: "A JWT is invalidated immediately on logout." → **Reality**: a JWT already issued can't be recalled before expiry. If you need instant invalidation you need a server-side blacklist, and the moment you do, the stateless advantage collapses.
 - **Misconception**: "A session ID is short and meaningless, so it's fine if it leaks." → **Reality**: the session ID is the locker key. Meaningless or not, holding it opens the locker (session hijacking). You have to prevent the leak itself.
 
@@ -215,6 +210,9 @@ What each cookie option in tiers 1 and 2 (httpOnly, secure, sameSite) blocks is 
 ## References
 
 - [RFC 7519 — JSON Web Token (JWT)](https://datatracker.ietf.org/doc/html/rfc7519)
+- [RFC 8725 — JSON Web Token Best Current Practices](https://datatracker.ietf.org/doc/html/rfc8725)
+- [RFC 9449 — OAuth 2.0 Demonstrating Proof of Possession (DPoP)](https://datatracker.ietf.org/doc/html/rfc9449)
+- [Device Bound Session Credentials - W3C](https://www.w3.org/TR/dbsc/)
 - [Introduction to JSON Web Tokens - jwt.io](https://jwt.io/introduction)
 - [HTTP cookies - MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies)
 - [Session hijacking - OWASP](https://owasp.org/www-community/attacks/Session_hijacking_attack)

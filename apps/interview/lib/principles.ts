@@ -24,6 +24,27 @@ export const chapters = [
         answer: 'A D C E B. 큐를 비우는 도중 추가한 E도 다음 타이머보다 앞서요.',
       },
       {
+        id: 'await-order',
+        title: 'await에서 나뉘는 함수',
+        steps: [
+          {
+            label: '바로 호출',
+            state: '1 → 3',
+          },
+          {
+            label: '호출한 쪽으로',
+            state: '6',
+          },
+          {
+            label: '나머지 재개',
+            state: '2 → 5 → 4',
+          },
+        ],
+        rule: 'async 함수도 첫 await까지는 바로 실행돼요. await는 오른쪽 함수를 먼저 호출하고, 결과가 이미 준비됐어도 지금 함수를 빠져나가요. 기다리던 Promise가 끝나면 await 다음 줄부터 마이크로태스크로 줄을 서요.',
+        prompt: 'load에서 save() 앞의 await를 지우면?',
+        answer: '1 3 2 6 5 4. load가 멈추지 않으니 2까지 출력한 뒤에야 호출한 쪽의 6으로 돌아가요.',
+      },
+      {
         id: 'closures',
         title: '함수가 읽는 변수',
         steps: [

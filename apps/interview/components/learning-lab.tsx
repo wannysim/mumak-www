@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Button } from '@mumak/ui/components/button';
 
 import { labDetail } from '@/lib/lab/history';
-import { move, present, resumeLab, start } from '@/lib/lab/model';
+import { labs, move, present, resumeLab, start } from '@/lib/lab/model';
 import type { Step } from '@/lib/lab/scenario';
 import { saveLab, useProgress } from '@/lib/progress-store';
 
@@ -70,7 +70,7 @@ export function LearningLab({ id }: { id: string }) {
           </button>
         )}
       </div>
-      {id === 'event-loop' && (
+      {labs.get(id)?.code && (
         <label>
           예제 비교
           <select

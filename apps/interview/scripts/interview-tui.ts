@@ -19,7 +19,7 @@ import {
   terminalOrigin,
 } from '@/lib/terminal-progress';
 import { shortcutKey } from '@/lib/terminal-shortcuts';
-import { runTerminalWorkspace, sameSession, type PracticeDestination } from '@/lib/terminal-workspace';
+import { runStudyNotes, runTerminalWorkspace, sameSession, type PracticeDestination } from '@/lib/terminal-workspace';
 
 function ask<T>(create: (finish: (result: T) => void) => AppOptions) {
   return new Promise<T>(resolve => {
@@ -100,12 +100,15 @@ async function writeCookie(origin: string, cookie: string) {
 }
 
 export async function main(args: string[]) {
-  const help = 'pnpm --filter interview tui [--menu | --answer | --lab | --logout]';
+  const help = 'pnpm --filter interview tui [--menu | --answer | --lab | --notes | --logout]';
   if (args.length === 1 && args[0] === '--help') {
     console.log(help);
     return;
   }
-  if (args.length > 1 || (args.length === 1 && !['--menu', '--answer', '--logout', '--lab'].includes(args[0]!)))
+  if (
+    args.length > 1 ||
+    (args.length === 1 && !['--menu', '--answer', '--logout', '--lab', '--notes'].includes(args[0]!))
+  )
     throw new Error(help);
   const origin = terminalOrigin(process.env.INTERVIEW_TUI_ORIGIN);
   const { file } = sessionPath(origin);
@@ -117,6 +120,7 @@ export async function main(args: string[]) {
     return;
   }
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('터미널에서 실행해 주세요.');
+  if (args[0] === '--notes') return runStudyNotes();
   const cookie = await readCookie(file, origin);
   const lifetime = new AbortController();
   const client = createTerminalClient(origin, cookie, lifetime.signal);

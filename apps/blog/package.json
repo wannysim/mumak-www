@@ -1,6 +1,6 @@
 {
   "name": "blog",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -36,23 +36,23 @@
   },
   "dependencies": {
     "@mumak/ui": "workspace:*",
-    "@sentry/nextjs": "^11.20.0",
+    "@sentry/nextjs": "^11.29.0",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/speed-insights": "^2.1.0",
+    "@vercel/speed-insights": "^2.1.1",
     "gray-matter": "^4.0.3",
     "lucide-react": "catalog:",
-    "marked": "^18.3.0",
+    "marked": "^18.4.4",
     "next": "catalog:",
-    "next-intl": "^4.16.2",
+    "next-intl": "^4.17.5",
     "next-mdx-remote-client": "^2.1.12",
     "next-themes": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-force-graph-3d": "^1.29.2",
+    "react-force-graph-3d": "^1.30.0",
     "rehype-prism-plus": "^2.0.2",
     "remark-gfm": "^4.0.1",
     "swr": "^2.5.1",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "three-spritetext": "^1.10.0",
     "zod": "catalog:"
   },
@@ -60,7 +60,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@mumak/playwright-config": "workspace:*",
     "@mumak/typescript-config": "workspace:*",
-    "@next/bundle-analyzer": "^16.4.6",
+    "@next/bundle-analyzer": "^16.5.3",
     "@playwright/test": "catalog:",
     "@storybook/addon-a11y": "10.6.8",
     "@storybook/addon-vitest": "10.6.8",
@@ -77,10 +77,13 @@
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "catalog:",
     "jsdom": "^26.1.0",
-    "playwright": "1.63.0",
+    "playwright": "1.66.1",
     "storybook": "10.6.8",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "26.x"
   }
 }

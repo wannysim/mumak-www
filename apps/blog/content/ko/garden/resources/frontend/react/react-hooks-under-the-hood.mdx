@@ -1,6 +1,7 @@
 ---
 title: '훅의 동작 원리: 왜 조건문 안에서 쓰면 안 되는가'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'hooks', 'closure']
@@ -21,21 +22,21 @@ function Counter() {
 }
 ```
 
-핵심은 **값이 컴포넌트 함수 안에 저장되는 게 아니라는 것**이다. 함수는 매번 비워지고 다시 채워지는 일회용 양식지일 뿐이다. 실제 데이터는 React 바깥의 다른 곳에 보관되고, 렌더링 때마다 그 곳에서 "이 컴포넌트의 첫 번째 상태"를 꺼내 양식지에 다시 적어 넣는다.
+핵심은 **값이 컴포넌트 함수 안에 저장되는 게 아니라는 것**이다. 함수는 매번 비워지고 다시 채워지는 일회용 양식지일 뿐이다. 실제 데이터는 함수 바깥의 다른 곳에 보관되고, 렌더링 때마다 그곳에서 "이 컴포넌트의 첫 번째 상태"를 꺼내 양식지에 다시 적어 넣는다.
 
 그 "다른 곳"이 바로 fiber 노드다.
 
 ## 상태의 진짜 위치: fiber 노드의 훅 리스트
 
-React는 각 컴포넌트 인스턴스마다 fiber라는 내부 객체를 하나씩 갖고 있다. 상태는 컴포넌트 함수가 아니라 이 fiber에 매달린 **연결 리스트(linked list)**에 저장된다. fiber 구조 자체는 [[react-fiber-architecture]]에서 더 다루고, 여기서는 "훅이 어디 사는가"만 본다.
+React는 각 컴포넌트 인스턴스마다 fiber라는 내부 객체를 하나씩 갖고 있다. 상태는 컴포넌트 함수가 아니라 이 fiber에 매달린 **연결 리스트**(linked list)에 저장된다. fiber 구조 자체는 [[react-fiber-architecture]]에서 더 다루고, 여기서는 "훅이 어디 사는가"만 본다.
 
-```
-Counter의 fiber
-  └─ memoizedState ─▶ [hook0] ─▶ [hook1] ─▶ [hook2] ─▶ null
-                       useState   useEffect  useRef
-```
+어떤 컴포넌트가 `useState`, `useEffect`, `useRef`를 차례로 부르면 fiber에는 이 순서로 칸이 이어진다.
 
-훅을 호출할 때마다 React는 이 리스트에서 노드를 하나씩 순서대로 가져온다. `useState`를 처음 호출하면 `hook0`, 그다음 훅 호출은 `hook1`, 이런 식이다. 양식지(함수)는 매번 새로 그려지지만, 칸에 채울 값은 이 리스트에서 순서대로 읽어 온다.
+1. hook0: `useState`의 값
+2. hook1: `useEffect`의 정보
+3. hook2: `useRef`의 상자
+
+다음 렌더에서도 React는 이 리스트에서 칸을 하나씩 순서대로 가져온다. 첫 번째로 부른 훅은 hook0, 그다음 훅은 hook1, 이런 식이다. 양식지(함수)는 매번 새로 그려지지만, 칸에 채울 값은 이 리스트에서 순서대로 읽어 온다.
 
 여기서 결정적인 사실이 하나 나온다. **React는 훅에 이름을 붙이지 않는다.** `useState`를 `count`라는 이름으로 받았든 `total`로 받았든 React는 모른다. React가 아는 건 오직 "이번 렌더에서 몇 번째로 호출된 훅인가"뿐이다.
 
@@ -68,11 +69,41 @@ function Form({ isLoggedIn }) {
 | index 1   | email 상태          | theme 상태           |
 | index 2   | theme 상태          | (없음)               |
 
-2번째 렌더에서 `email`을 호출했는데 React는 index 0을 돌려주고, 그 자리엔 1번째 렌더 때 `name`이 차지하던 칸이 있다. `email`이라는 이름으로 받았지만 안에 든 값은 옛 `name`이다. 모든 상태가 한 칸씩 밀린다. 그래서 React는 아예 `Rendered fewer hooks than expected` 같은 에러를 던지며 막는다. 순서가 곧 정체성이라, 순서가 흔들리는 순간 어느 값이 누구 것인지 알 수 없게 되는 것이다.
+2번째 렌더에서 `email`을 호출했는데 React는 index 0을 돌려주고, 그 자리엔 1번째 렌더 때 `name`이 차지하던 칸이 있다. `email`이라는 이름으로 받았지만 안에 든 값은 옛 `name`이다. 모든 상태가 한 칸씩 밀린다.
 
-이래서 조건은 훅 바깥에 둬야 한다. 훅은 항상 부르고, 조건은 훅이 돌려준 값으로 처리한다.
+그래서 React는 아예 에러를 던지며 막는다. `true`에서 `false`로 바뀌면 `Rendered fewer hooks than expected`, `false`에서 `true`로 바뀌면 `Rendered more hooks than during the previous render`가 뜬다.
 
-## 미니 구현: useState를 30줄로 흉내 내기
+훅은 조건문 밖에서 항상 부르고, 조건은 훅이 돌려준 값에 건다.
+
+```jsx
+function Form({ isLoggedIn }) {
+  const [name, setName] = useState(''); // 항상 부른다
+  const [email, setEmail] = useState('');
+
+  return (
+    <form>
+      {isLoggedIn && <input value={name} onChange={e => setName(e.target.value)} />}
+      <input value={email} onChange={e => setEmail(e.target.value)} />
+    </form>
+  );
+}
+```
+
+### 예외처럼 보이는 use
+
+React 19의 `use`는 조건문과 반복문 안에서도 부를 수 있다. 이름은 비슷하지만 훅이 아니기 때문이다. 훅 리스트에 칸을 만들지 않으므로 뒤따르는 `useState`의 순서가 밀리지 않는다.
+
+```jsx
+function Notice({ isOpen }) {
+  if (!isOpen) return null;
+  const theme = use(ThemeContext); // 조건부로 불러도 된다
+  return <p className={theme}>공지</p>;
+}
+```
+
+아무 데서나 부를 수 있는 것은 아니다. `use`도 컴포넌트나 훅 안에서만 부른다.
+
+## 미니 구현: useState를 배열로 흉내 내기
 
 멘탈 모델을 굳히는 가장 빠른 길은 직접 만들어 보는 것이다. 배열 하나와 인덱스 하나면 `useState`의 뼈대가 나온다.
 
@@ -82,9 +113,10 @@ let cursor = 0; // 이번 렌더에서 몇 번째 훅인지
 
 function useState(initial) {
   const i = cursor; // 이 훅이 쓸 칸을 순서로 확정
-  hooks[i] = hooks[i] ?? initial; // 첫 렌더면 초기값, 아니면 기존 값 유지
+  if (!(i in hooks)) hooks[i] = initial; // 첫 렌더에만 초기값을 넣는다
   const setState = next => {
-    hooks[i] = next; // 닫아둔 i 덕분에 자기 칸만 갱신
+    // 함수를 넘기면 이전 값을 받아 계산한다
+    hooks[i] = typeof next === 'function' ? next(hooks[i]) : next;
     render(); // 다시 그리기 트리거
   };
   cursor++; // 다음 훅을 위해 커서 전진
@@ -98,6 +130,8 @@ function render() {
 ```
 
 `render`가 매번 `cursor`를 0으로 되돌리고 컴포넌트를 다시 실행한다는 점이 핵심이다. 훅이 같은 순서로 호출되기만 하면 `cursor`가 같은 칸을 정확히 다시 가리킨다. 조건문으로 호출을 건너뛰면 그 순간부터 `cursor`가 틀어지고, 위 표처럼 칸이 어긋난다. `setState` 안에서 `i`가 살아 있는 이유는 클로저 덕분인데, 이건 바로 다음 주제로 이어진다.
+
+실제 React는 `setState`를 부를 때마다 바로 그리지 않고 모아서 처리한다. 그 차이는 [[react-state-batching-and-rerender]]에서 다룬다.
 
 ## 매 렌더는 새로운 클로저
 
@@ -126,26 +160,39 @@ function Timer() {
       setCount(count + 1); // 이 count는 영원히 0 (첫 렌더의 스냅샷)
     }, 1000);
     return () => clearInterval(id);
-  }, []); // 빈 배열: effect는 첫 렌더 때 딱 한 번만 실행
+  }, []); // 빈 배열: count가 바뀌어도 effect를 다시 실행하지 않는다
   return <p>{count}</p>;
 }
 ```
 
-빈 의존성 배열 때문에 effect는 첫 렌더에서 한 번만 돈다. 그 안의 콜백은 첫 렌더의 클로저라 `count`가 영원히 0이다. 매초 `setCount(0 + 1)`을 부르니 화면은 0에서 1로 한 번 갔다가 멈춘다.
+빈 의존성 배열 때문에 타이머는 첫 렌더의 클로저를 계속 쓴다. 매초 `setCount(0 + 1)`을 부르니 화면은 0에서 1로 한 번 갔다가 멈춘다. 해결책은 무엇이 필요한지에 따라 둘로 나뉜다.
 
-해결책은 두 가지다.
+**이전 값으로 다음 값을 만들 때는 함수형 업데이트를 쓴다.** 클로저에 갇힌 값을 아예 읽지 않고, "이전 값에서 1을 더해 달라"는 명령만 React에 넘긴다.
 
 ```jsx
-// 1) 함수형 업데이트: 클로저의 count 대신 React가 쥔 최신 값을 받는다
 setCount(prev => prev + 1);
-
-// 2) ref로 최신 값을 들고 다닌다 (effect 재실행 없이)
-const countRef = useRef(0);
-countRef.current = count; // 매 렌더 최신값 동기화
-// 콜백 안에서 countRef.current를 읽으면 항상 최신
 ```
 
-함수형 업데이트는 클로저에 갇힌 값을 아예 참조하지 않고, "이전 값에서 1을 더해 달라"는 명령만 React에 넘긴다. 그래서 클로저가 낡았어도 결과는 항상 맞는다. 이 갱신이 모여 어떻게 리렌더로 이어지는지는 [[react-state-batching-and-rerender]]에서 다룬다.
+**effect 안에서 다른 최신 값을 읽어야 할 때는 `useEffectEvent`를 쓴다.** 예를 들어 한 번에 더할 양인 `step`이 바뀌어도 타이머를 다시 시작하고 싶지 않은 경우다.
+
+```jsx
+function Timer({ step }) {
+  const [count, setCount] = useState(0);
+
+  const onTick = useEffectEvent(() => {
+    setCount(prev => prev + step); // 항상 최신 step을 본다
+  });
+
+  useEffect(() => {
+    const id = setInterval(() => onTick(), 1000);
+    return () => clearInterval(id);
+  }, []); // onTick은 의존성에 넣지 않는다
+
+  return <p>{count}</p>;
+}
+```
+
+`useEffectEvent`가 돌려준 함수는 effect 안에서만 부른다. 이 훅이 없는 React 19.1 이하에서는 ref에 최신 값을 담아 쓴다. 이때 `ref.current = step`은 렌더 중이 아니라 effect 안에서 한다. 렌더는 도중에 버려질 수 있어서, 렌더 중에 ref를 바꾸면 화면에 나오지 않은 값이 남을 수 있다.
 
 ## useRef는 왜 리렌더를 일으키지 않는가
 
@@ -153,35 +200,24 @@ countRef.current = count; // 매 렌더 최신값 동기화
 
 ```jsx
 const ref = useRef(0);
-ref.current = 5; // 상자 내용물만 바꿈, 상자 자체는 그대로
+
+function handleClick() {
+  ref.current = 5; // 상자 내용물만 바꿈, 상자 자체는 그대로
+}
 ```
 
-`current`를 바꿔도 React는 그 변경을 추적하지 않는다. 상태가 아니라 그냥 가변 상자이기 때문이다. 그래서 리렌더 없이 값을 들고 다니기에 적합하다. 반대로 `setState`는 호출될 때마다 React에게 "새 값이니 다시 그려라"라고 알린다.
+`current`를 바꿔도 React는 그 변경을 추적하지 않는다. 상태가 아니라 그냥 가변 상자이기 때문이다. 그래서 리렌더 없이 값을 들고 다니기에 적합하다.
 
-리렌더를 일으킬지 말지를 가르는 비교 기준도 알아둘 만하다. `useEffect`의 의존성 배열은 이전 값과 새 값을 **`Object.is`로 비교**한다. 원시값은 값으로 같으면 같다고 보지만, 객체나 배열은 **참조가 다르면 다른 것으로 본다**. 그래서 매 렌더 새로 만든 객체를 의존성에 넣으면 effect가 매번 다시 돈다. 이 함정을 피하는 메모이제이션 전략은 [[react-memoization-strategy]]로 이어진다.
+반대로 `setState`는 React에 새 값을 알린다. React는 이전 값과 **`Object.is`로 비교**해서 다를 때만 다시 그린다. 같은 값이면 자식을 다시 그리지 않고 effect도 실행하지 않는다. 다만 이를 확인하려고 그 컴포넌트 함수를 한 번 더 부르는 경우는 있다.
 
-## 흔한 오해
-
-**오해: 상태는 컴포넌트 함수 안에 저장된다.**
-실제: 함수는 매 렌더 비워진다. 상태는 fiber 노드의 훅 리스트에 산다. 함수는 그걸 꺼내 쓰는 양식지일 뿐이다.
-
-**오해: React는 변수 이름으로 훅을 구별한다.**
-실제: 이름은 전혀 보지 않는다. 오직 호출 순서(인덱스)로만 매칭한다. 그래서 순서가 흔들리면 안 된다.
-
-**오해: 조건부 훅 금지는 그냥 lint가 잡는 스타일 규칙이다.**
-실제: 인덱스 매칭이 깨지면 상태가 한 칸씩 밀려 다른 훅의 값을 받는다. 동작이 실제로 망가지는 근본 제약이다.
-
-**오해: stale closure는 React 버그다.**
-실제: 매 렌더가 자기 스냅샷을 본다는 정상 동작의 부작용이다. 함수형 업데이트나 ref로 의도적으로 최신값을 가져와야 한다.
+`useEffect`의 의존성 배열도 `Object.is`로 비교한다. 원시값은 값이 같으면 같다고 보지만, 객체나 배열은 **참조가 다르면 다른 것으로 본다**. 그래서 매 렌더 새로 만든 객체를 의존성에 넣으면 effect가 렌더마다 다시 돈다. 이 함정을 피하는 메모이제이션 전략은 [[react-memoization-strategy]]로 이어진다.
 
 ## 스스로 점검하기
 
-- 함수 컴포넌트가 매 렌더 다시 실행되는데도 `useState` 값이 유지되는 이유는 무엇인가
-- React가 훅을 구별하는 유일한 기준은 무엇이고, 그래서 어떤 규칙이 강제되는가
-- 조건문 안에서 훅을 호출하면 1번째와 2번째 렌더 사이에서 정확히 무엇이 어긋나는가
-- 배열과 인덱스만으로 `useState`를 흉내 낼 때 `cursor`를 매 렌더 0으로 리셋해야 하는 이유는 무엇인가
-- `setInterval` 안에서 `count`가 0에 멈추는 stale closure는 왜 생기고, 두 가지 해결책은 각각 무엇을 다르게 하는가
-- `useRef`가 리렌더를 일으키지 않는 이유와, `useEffect` 의존성 배열이 객체를 매번 다르다고 보는 이유는 무엇인가
+- 함수 컴포넌트가 매 렌더 다시 실행되는데도 `useState` 값이 유지되는 이유는 무엇인가?
+- 조건문 안에서 훅을 호출하면 1번째와 2번째 렌더 사이에서 정확히 무엇이 어긋나는가? `use`는 왜 괜찮은가?
+- 미니 구현에서 `cursor`를 매 렌더 0으로 리셋해야 하는 이유는 무엇인가?
+- `setInterval` 안에서 `count`가 1에 멈추는 이유는 무엇인가? 함수형 업데이트와 `useEffectEvent`는 각각 언제 쓰는가?
 
 ## 함께 보기
 
@@ -194,5 +230,7 @@ ref.current = 5; // 상자 내용물만 바꿈, 상자 자체는 그대로
 
 - [React Docs - State: A Component's Memory](https://react.dev/learn/state-a-components-memory)
 - [React Docs - Rules of Hooks](https://react.dev/reference/rules/rules-of-hooks)
+- [React Docs - use](https://react.dev/reference/react/use)
+- [React Docs - useEffectEvent](https://react.dev/reference/react/useEffectEvent)
 - [React as a UI Runtime - Dan Abramov](https://overreacted.io/react-as-a-ui-runtime/)
 - [MDN - Closures](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Closures)

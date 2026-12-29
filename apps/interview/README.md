@@ -13,7 +13,7 @@
 
 ## 실행과 비공개 설정
 
-`pnpm --filter interview setup:local`은 기존 설정을 덮어쓰지 않고 `.env.local`과 `.local-access-key`(권한 600)를 만든다. 두 파일은 Git에서 제외된다. 새 로컬 설정은 SQLite를 사용하며 첫 로그인 후 앱 디렉터리의 `.interview-data/progress.sqlite`에 연습 기록을 저장한다. Node 24에서 별도 DB 설치 없이 사용할 수 있다. 이전 로컬 설정에 Redis 연결이 없다면 기존 키를 유지한 채 `.env.local`에 `INTERVIEW_LOCAL_STORE=sqlite`를 추가한다. 기존 Redis 기록은 SQLite로 복사되지 않는다. 기본 주소는 `http://localhost:3008`이다. `pnpm --filter interview build` 후 `pnpm --filter interview start`로 실행하고 키 파일의 내용으로 로그인한다. 개발 주소를 쓰려면 생성 시 `INTERVIEW_ORIGIN=http://interview.mumak.localhost:1355`를 지정한다.
+`pnpm --filter interview setup:local`은 기존 설정을 덮어쓰지 않고 `.env.local`과 `.local-access-key`(권한 600)를 만든다. 두 파일은 Git에서 제외된다. 새 로컬 설정은 SQLite를 사용하며 첫 로그인 후 앱 디렉터리의 `.interview-data/progress.sqlite`에 연습 기록을 저장한다. Node 26에서 별도 DB 설치 없이 사용할 수 있다. 이전 로컬 설정에 Redis 연결이 없다면 기존 키를 유지한 채 `.env.local`에 `INTERVIEW_LOCAL_STORE=sqlite`를 추가한다. 기존 Redis 기록은 SQLite로 복사되지 않는다. 기본 주소는 `http://localhost:3008`이다. `pnpm --filter interview build` 후 `pnpm --filter interview start`로 실행하고 키 파일의 내용으로 로그인한다. 개발 주소를 쓰려면 생성 시 `INTERVIEW_ORIGIN=http://interview.mumak.localhost:1355`를 지정한다.
 
 배포 환경에는 다음 서버 전용 값을 직접 설정한다. `NEXT_PUBLIC_` 접두사는 사용하지 않는다.
 
@@ -25,7 +25,7 @@
 | `INTERVIEW_STORE_KEY`                  | 환경별 고유 Redis key. 운영·개발·테스트 분리                           |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis 서버 전용 REST 주소·토큰 (`UPSTASH_REDIS_REST_*`도 지원) |
 
-설정이 없거나 잘못되면 접근을 차단한다. 7일간 HttpOnly 세션을 유지하며 로그아웃하면 쿠키를 삭제한다. 키/비밀값 회전 시 기존 세션은 무효다. 공개 링크를 숨기거나 robots.txt만으로 비공개를 보장하지 않는다. 외부 공개 시 HTTPS 및 호스팅 측 요청 제한을 함께 설정한다. Vercel 프로젝트 `mumak-www-interview`의 Root Directory는 `apps/interview`, Node.js는 24.x다. 설치는 `pnpm install --filter interview... --frozen-lockfile`, 빌드는 `cd ../.. && pnpm turbo run build --filter=interview`를 사용한다. `.vercelignore`로 로컬 비밀 파일을 배포 업로드에서도 제외한다.
+설정이 없거나 잘못되면 접근을 차단한다. 7일간 HttpOnly 세션을 유지하며 로그아웃하면 쿠키를 삭제한다. 키/비밀값 회전 시 기존 세션은 무효다. 공개 링크를 숨기거나 robots.txt만으로 비공개를 보장하지 않는다. 외부 공개 시 HTTPS 및 호스팅 측 요청 제한을 함께 설정한다. Vercel 프로젝트 `mumak-www-interview`의 Root Directory는 `apps/interview`, Node.js는 `apps/interview/package.json`의 `engines.node`(26.x)를 따른다. 설치는 `pnpm install --filter interview... --frozen-lockfile`, 빌드는 `cd ../.. && pnpm turbo run build --filter=interview`를 사용한다. `.vercelignore`로 로컬 비밀 파일을 배포 업로드에서도 제외한다.
 
 한 줄 요약을 사용하려면 서버에 `OPENAI_API_KEY`를 설정한다. ‘내 이야기’에서 요약을 요청할 때 현재 이야기의 작성 내용만 OpenAI에 전달하고, 사용자가 저장을 누른 문장을 학습 기록에 보관한다.
 
@@ -77,13 +77,13 @@
 
 ### 직접 실험과 면접 답변
 
-웹에서 문제의 ‘그림으로 보는 원리’를 연다. 선택형은 채점 후에 열린다. ‘원리 요약으로 복습’은 별도로 펼칠 수 있다. 먼저 결과를 예측하거나 바로 실험을 시작한다. 단계별로 현재 값과 직전 값, 변화의 이유를 확인한다. 마지막에 조건을 바꾸거나 응용 질문에 답한 뒤 예시와 비교한다. 예측은 앞뒤 공백을 뺀 텍스트로 비교한다. 문제 탭에서 46개 실험의 진행 상황을 보고 채점 없이 이전 실험을 다시 열 수 있다.
+웹에서 문제의 ‘그림으로 보는 원리’를 연다. 선택형은 채점 후에 열린다. ‘원리 요약으로 복습’은 별도로 펼칠 수 있다. 먼저 결과를 예측하거나 바로 실험을 시작한다. 단계별로 현재 값과 직전 값, 변화의 이유를 확인한다. 마지막에 조건을 바꾸거나 응용 질문에 답한 뒤 예시와 비교한다. 예측은 앞뒤 공백을 뺀 텍스트로 비교한다. 문제 탭에서 47개 실험의 진행 상황을 보고 채점 없이 이전 실험을 다시 열 수 있다.
 
-실험 상태는 ‘실험 전 → 실험 중 → 실험 완료’ 순서다. 조건이나 예측만 입력한 실험은 ‘실험 전’으로 남고, 한 단계라도 넘기면 ‘실험 중’이 된다. 실험을 마지막 단계까지 진행하면 ‘실험 완료’가 되고 횟수가 1회 늘어난다. 이전 단계로 갔다 돌아오면 횟수는 그대로다. ‘이해했어요’는 실험을 끝낸 문제에 학습자가 직접 붙이는 표시이고, 목록과 요약에도 같은 이름(‘이해했어요 n/46’)으로 보인다. 선택형·코드 문제의 ‘맞힘’·‘통과’는 마지막 채점 결과에서 자동으로 정해지는 별개의 표시다. 복습일이 되었거나 다시 보기에 담은 문제는 문제 목록에서 ‘맞힘’ 대신 ‘복습할 때’(TUI는 ‘[복습]’)로 보이고, 오늘 화면의 주제별 수에는 ‘복습할 때 n’이 함께 붙는다. 웹에서는 버튼, TUI에서는 U(ㅕ)나 클릭으로 켜고 끈다. 표시한 뒤에도 ‘다시 실험’이나 Enter로 몇 번이든 복습할 수 있다. 조건 변경이나 초기화로 표시와 누적 횟수가 사라지지 않는다. 실험 기록은 채점, 다시 보기 목록, 백지 복습 일정에 영향을 주지 않는다.
+실험 상태는 ‘실험 전 → 실험 중 → 실험 완료’ 순서다. 조건이나 예측만 입력한 실험은 ‘실험 전’으로 남고, 한 단계라도 넘기면 ‘실험 중’이 된다. 실험을 마지막 단계까지 진행하면 ‘실험 완료’가 되고 횟수가 1회 늘어난다. 이전 단계로 갔다 돌아오면 횟수는 그대로다. ‘이해했어요’는 실험을 끝낸 문제에 학습자가 직접 붙이는 표시이고, 목록과 요약에도 같은 이름(‘이해했어요 n/47’)으로 보인다. 선택형·코드 문제의 ‘맞힘’·‘통과’는 마지막 채점 결과에서 자동으로 정해지는 별개의 표시다. 복습일이 되었거나 다시 보기에 담은 문제는 문제 목록에서 ‘맞힘’ 대신 ‘복습할 때’(TUI는 ‘[복습]’)로 보이고, 오늘 화면의 주제별 수에는 ‘복습할 때 n’이 함께 붙는다. 웹에서는 버튼, TUI에서는 U(ㅕ)나 클릭으로 켜고 끈다. 표시한 뒤에도 ‘다시 실험’이나 Enter로 몇 번이든 복습할 수 있다. 조건 변경이나 초기화로 표시와 누적 횟수가 사라지지 않는다. 실험 기록은 채점, 다시 보기 목록, 백지 복습 일정에 영향을 주지 않는다.
 
 문제마다 현재 조건과 단계, 예측, 마지막 결과와 직접 작성한 답변, 횟수, 마지막 학습일을 저장한다. 모든 회차의 로그를 보관하지는 않는다. 자유 실험의 실행 기록과 예시 공개 여부는 저장하지 않는다. 웹에서는 기존 백업과 동기화에 포함된다. 기기에서 동시에 같은 실험을 바꾸면 최근 수정 시각 기준으로 이어갈 단계를 정하고 ‘이해했어요’ 표시와 메모는 각각 최근 변경을 사용한다. 기기별 완료 횟수는 합산한다.
 
-터미널에서 `pnpm --filter interview tui --lab`을 실행하면 서버 로그인, AI 키, 브라우저 설치 없이 46개 실험을 열 수 있다. 기존 연습에서도 선택형 채점 후 L 또는 코드 문제 메뉴의 ‘직접 실험’으로 들어간다. P로 보던 요약에서도 L을 쓸 수 있다.
+터미널에서 `pnpm --filter interview tui --lab`을 실행하면 서버 로그인, AI 키, 브라우저 설치 없이 47개 실험을 열 수 있다. 기존 연습에서도 선택형 채점 후 L 또는 코드 문제 메뉴의 ‘직접 실험’으로 들어간다. P로 보던 요약에서도 L을 쓸 수 있다.
 
 TUI는 서버 주소별로 세션과 같은 디렉터리의 별도 파일(`*.labs.sqlite`, 권한 600)에 즉시 저장한다. 목록에서 저장 상태를 확인한다. 같은 주소에 `pnpm --filter interview tui --menu`로 로그인하면 보류한 기록을 전송한다. 이후 `--lab`도 유효한 세션으로 자동 동기화한다. 오프라인이면 실행 중 30초마다, 또는 다음 실행 때 재시도한다. 서버가 실험 기록을 지원하기 전에는 기기에만 남는다. `--logout`은 동기화가 끝난 실험의 로컬 사본을 지우고 미전송 기록을 보존한다. 새 기능 적용 전의 실험은 소급해서 복구할 수 없다.
 
@@ -123,9 +123,13 @@ TUI는 서버 주소별로 세션과 같은 디렉터리의 별도 파일(`*.lab
 [Python Tutor의 실행 기록](https://pg.ucsd.edu/publications/Python-Tutor-scalable-sustainable-research-software_UIST-2021.pdf)처럼 실행과 재생을 분리했다. [Presentation Model](https://martinfowler.com/eaaDev/PresentationModel.html)과 [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture)를 참고해 `lib/lab/model.ts`가 입력, 단계, 공개 시점, 재시작을 관리한다. Web과 TUI는 같은 모델을 렌더링하고 입력만 전달한다. 앱 내부 순수 함수와 기존 실행기로 두 화면을 지원하므로 별도 패키지, 전역 저장소, 서버 실행기는 추가하지 않았다.
 
 1. 아래 문제 세트 규칙에 따라 카탈로그와 `lib/principles.ts`에 같은 ID를 등록한다.
-2. `lib/lab/`의 해당 주제 객체에 그 ID로 `Lab` 하나를 추가한다. `label`에는 입력 형식, `prompt`에는 예측 질문, `samples`에는 결과가 다른 입력을 두 개 이상 둔다. 첫 입력이 기본 조건이다.
+2. `lib/lab/`의 해당 주제 객체에 그 ID로 `Lab` 하나를 추가한다. `label`에는 입력 형식, `prompt`에는 예측 질문, `samples`에는 결과가 다른 입력을 두 개 이상 둔다. 첫 입력이 기본 조건이다. 입력이 하나의 프로그램을 뜻하면 `code`로 그 소스 줄을 돌려준다. 두 화면이 코드와 예제 선택을 보여 주고 각 단계의 `line`을 강조한다.
 3. `run(input, emit)`에서 입력 범위를 먼저 검증하고 상태가 변할 때마다 `emit(동작, 상태, 이유)`을 호출한다. 마지막에 예측과 대조할 결과를 반환한다. 작은 입력에 한정하고 외부 요청이나 사용자 문자열 실행을 넣지 않는다.
 4. `lib/__tests__/lab.test.ts`에 대표 전이와 실패 사례를 추가한다. 카탈로그 누락, 중복 ID, 예제별 결과, 정답 공개 시점은 공통 검사가 맡는다. 일반 실험은 양쪽 UI에 추가 등록할 필요가 없다.
+
+### 요약노트
+
+면접 직전에 훑어보는 한 장짜리 정리다. 웹은 문제 탭 위쪽의 ‘요약노트’, 터미널은 메뉴의 ‘요약노트’에서 연다. `pnpm --filter interview tui --notes`는 로그인 없이 바로 연다. 내용은 `lib/study-notes.ts`에만 두고 양쪽이 함께 읽는다. 노트를 더하려면 `studyNotes`에 항목을 추가한다. 읽은 여부는 기록하지 않는다.
 
 ### 문제 세트 추가
 
@@ -169,12 +173,13 @@ vercel deploy --prod --yes --archive=tgz --local-config apps/interview/vercel.js
 
 ### 터미널에서 연습
 
-Node 24와 워크스페이스 의존성을 설치한 뒤 저장소에서 실행한다. 첫 로그인에는 웹과 같은 접속 키를 입력한다.
+Node 26과 워크스페이스 의존성을 설치한 뒤 저장소에서 실행한다. 첫 로그인에는 웹과 같은 접속 키를 입력한다.
 
 ```sh
 pnpm --filter interview tui
 pnpm --filter interview tui --menu
 pnpm --filter interview tui --answer
+pnpm --filter interview tui --notes
 pnpm --filter interview tui --logout
 ```
 

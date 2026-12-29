@@ -1,6 +1,7 @@
 ---
 title: 'Color and Dynamic Range'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'camera-and-video'
 tags: ['camera', 'photography', 'lightroom', 'color', 'dynamic-range']
@@ -12,14 +13,15 @@ Half of photography is pressing the shutter; the other half is **how to interpre
 
 ### Tools for working with color
 
-- [[white-balance]] — Temperature/Tint, the trap of the Kelvin slider
+- [[white-balance]] — Temperature/Tint, what the K slider actually states
 - [[hsl-and-color-mixer]] — Hue/Saturation/Luminance, color split into 8 channels
 
 ### Tools for working with tone (brightness distribution)
 
-- [[dynamic-range]] — Differences between Highlights, Shadows, Whites, Blacks
+- [[dynamic-range]] — The scene's range vs. the camera's, and Highlights, Shadows, Whites, Blacks
 - [[histogram]] — The diagnostic tool, expose to the right
 - [[tone-curve]] — Fine control beyond what sliders give you
+- [[tone-curve-advanced]] — Moving endpoints, mixing RGB channels
 
 ### The format underneath everything
 
@@ -27,7 +29,7 @@ Half of photography is pressing the shutter; the other half is **how to interpre
 
 ## A general Lightroom edit order
 
-You said you start from "darks → shadows," but the broader pattern goes **macro → micro**.
+Go **from big decisions to small ones**. The other editing notes follow this order too.
 
 1. **WB (Temperature / Tint)** — set the color baseline
 2. **Exposure** — overall brightness
@@ -37,13 +39,13 @@ You said you start from "darks → shadows," but the broader pattern goes **macr
 6. **Sharpening / Noise Reduction** — detail
 7. **Crop / Spot Removal** — final cleanup
 
-> **Principle**: big decisions first, small ones later. If WB is off and you start tweaking HSL, everything will need redoing.
+Swap the order and you undo what you already set. If you tweak HSL while WB is off, for example, fixing WB later means redoing HSL.
 
 ## Easy points of confusion
 
-- **Lightroom's K slider runs opposite to physical Kelvin.** See [[white-balance]].
+- **Lightroom's K states the temperature of the light source.** Enter a value higher than the real one and the photo gets warmer. See [[white-balance]].
 - **Highlights and Whites are not the same thing.** See [[dynamic-range]].
-- **JPEG's editing limit is set by bit depth.** See [[raw-vs-jpeg]].
+- **JPEG has two editing limits.** In the darks, 8 bits run out of steps; in the brights, detail was already cut off at white. See [[raw-vs-jpeg]].
 - **An S-curve also raises saturation, not just contrast.** See [[tone-curve]].
 
 ## Related

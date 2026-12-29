@@ -215,6 +215,7 @@ Blog와 Garden은 같은 사이트의 sibling 섹션이다. 두 섹션의 대응
 ### i18n / 접근성
 
 - 사용자에게 보이는 문구는 `messages/{locale}.json`에서 가져온다.
+  - 이 파일은 통째로 클라이언트에 넘어가 모든 페이지 HTML에 실린다. Storybook 전용 문구는 `stories/messages/{locale}.json`에 둔다.
   - 예외: Garden sidebar의 `PARA_CATEGORIES` label은 PARA 용어를 영어로 유지하는 의도된 하드코딩이다. 이 정책을 바꾸려면 먼저 문서화한다.
 - 활성 nav 항목은 `aria-current="page"`로 표시한다(`ContentSegmentNav`가 처리).
 - nav/dialog/article landmark와 heading 흐름을 유지한다.

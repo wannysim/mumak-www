@@ -1,6 +1,7 @@
 ---
 title: 'How JavaScript Works'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend'
 tags: ['frontend', 'javascript']
@@ -16,12 +17,16 @@ and why `this` keeps changing from one moment to the next.
 
 - [[js-event-loop|The Event Loop: How Single-Threaded JS Does Many Things at Once]]
 - [[js-closure-and-scope|Closures and Lexical Scope: Why Functions Have Memory]]
-- [[js-prototype-and-this|Prototypes and this: The Two Pillars of JavaScript's Object System]]
+- [[js-prototype-and-this|Prototypes and this: The Two Pillars of the JavaScript Object System]]
 - [[js-promise-and-async-await|Promise and async/await: How Asynchronous Code Looks Synchronous]]
-- [[js-v8-under-the-hood|Inside the V8 Engine: JIT, Hidden Classes, and Garbage Collection]]
+- [[js-async-await-cheatsheet|async/await Cheat Sheet: Which Lines Run Now, Which Run Later]]
+- [[js-v8-under-the-hood|Under the Hood of the V8 Engine: JIT, Hidden Classes, Garbage Collection]]
 - [[typescript-compiler-as-a-library|The Two Faces of the typescript Package: Compiler and Library]]
 
 ## Suggested Reading Order
 
 Reading them in the order event loop → closures → prototypes and this → Promise → V8
 flows naturally as "execution model → memory model → object model → asynchronous model → engine internals."
+
+The other two can be read at any point. Pull out the async/await cheat sheet after the Promise note, whenever the execution order gets confusing.
+The typescript note covers how calling the compiler from code changed across 6.0, 7.0, and 7.1.

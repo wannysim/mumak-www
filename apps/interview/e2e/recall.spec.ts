@@ -82,7 +82,7 @@ test('hides the diagram, grades missed parts and schedules the next visit on a p
   expect(await fits(page)).toBe(true);
   await page.getByRole('button', { name: '1곳 놓침 · 기록하고 다음' }).click();
 
-  await expect(page.getByRole('heading', { name: '함수가 읽는 변수' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'await에서 나뉘는 함수' })).toBeFocused();
   await expect(page.getByLabel('진행')).toHaveText('2 / 3');
   // Each card starts blank again: no typed draft, no cue left over from the previous one.
   await expect(page.getByLabel(/적어 보기/)).toHaveValue('');
@@ -92,18 +92,18 @@ test('hides the diagram, grades missed parts and schedules the next visit on a p
   await expect(page.getByText('내가 적은 것')).toHaveCount(0);
   await page.getByRole('button', { name: '4곳 놓침 · 기록하고 다음' }).click();
 
-  await expect(page.getByRole('heading', { name: '교체와 누적' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '함수가 읽는 변수' })).toBeVisible();
   await compare(page).click();
   await recallAll(page);
 
   await expect(page.getByRole('heading', { name: '1장 떠올리고, 2장은 다시 만나요.' })).toBeFocused();
-  await expect(page.getByRole('listitem').filter({ hasText: '교체와 누적' })).toContainText('내일 다시 만나요.');
+  await expect(page.getByRole('listitem').filter({ hasText: '함수가 읽는 변수' })).toContainText('내일 다시 만나요.');
   await expect(page.getByRole('listitem').filter({ hasText: '작업 큐의 우선순위' })).toContainText('오늘 다시 만나요.');
   await expect(page.getByLabel('동기화 상태')).toHaveText('서버 저장 완료');
   expect(cloud.document.progress.recalls?.map(({ id, correct }) => [id, correct])).toEqual([
     ['event-loop', false],
-    ['closures', false],
-    ['state-snapshot', true],
+    ['await-order', false],
+    ['closures', true],
   ]);
   // Missed cards can be retried at once, and only those.
   await page.getByRole('button', { name: '놓친 2장 다시 떠올리기' }).click();
@@ -146,7 +146,7 @@ test('due diagrams come first, longest overdue first, and each pass climbs the l
   await markAll(page);
   await expect(nextVisit(page, '3일 뒤 다시 만나요.')).toBeVisible();
   await page.getByRole('button', { name: '다 떠올렸어요 · 다음' }).click();
-  await expect(page.getByRole('heading', { name: '원본과 파생 값' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'await에서 나뉘는 함수' })).toBeVisible();
   await expect(page.getByLabel('진행')).toHaveText('3 / 5');
   // Leaving in the middle keeps what was graded and nothing else.
   await page.getByRole('button', { name: '오늘', exact: true }).first().click();

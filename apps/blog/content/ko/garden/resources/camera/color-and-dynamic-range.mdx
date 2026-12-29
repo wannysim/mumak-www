@@ -1,6 +1,7 @@
 ---
 title: '색과 다이내믹 레인지'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'camera-and-video'
 tags: ['camera', 'photography', 'lightroom', 'color', 'dynamic-range']
@@ -12,14 +13,15 @@ tags: ['camera', 'photography', 'lightroom', 'color', 'dynamic-range']
 
 ### 색을 다루는 도구
 
-- [[white-balance|화이트밸런스와 색온도]] — Temperature/Tint, 캘빈 슬라이더의 함정
+- [[white-balance|화이트밸런스와 색온도]] — Temperature/Tint, K 슬라이더가 뜻하는 것
 - [[hsl-and-color-mixer|HSL과 색 믹서]] — Hue/Saturation/Luminance로 색을 분리해서 만지기
 
 ### 톤(밝기 분포)을 다루는 도구
 
-- [[dynamic-range|다이내믹 레인지]] — 하이라이트·섀도우·화이트·블랙의 차이
+- [[dynamic-range|다이내믹 레인지]] — 장면의 폭과 카메라의 폭, 하이라이트·섀도우·화이트·블랙의 차이
 - [[histogram|히스토그램]] — 보정의 진단 도구, Expose to the Right
 - [[tone-curve|톤 커브]] — 슬라이더로 안 되는 미세 조정
+- [[tone-curve-advanced|톤 커브 고급]] — 끝점 당기기, RGB 채널 섞기
 
 ### 토대가 되는 파일 형식
 
@@ -27,7 +29,7 @@ tags: ['camera', 'photography', 'lightroom', 'color', 'dynamic-range']
 
 ## Lightroom 보정 순서 — 일반적인 흐름
 
-본인은 "어두운 영역 → 그림자" 순으로 시작한다고 했지만, 전체적으로는 **거시 → 미시** 흐름을 권한다.
+**큰 결정부터 작은 결정으로** 내려간다. 다른 보정 노트들도 이 순서를 따른다.
 
 1. **WB (Temperature / Tint)** — 색의 기준점 잡기
 2. **Exposure** — 전체 밝기
@@ -37,13 +39,13 @@ tags: ['camera', 'photography', 'lightroom', 'color', 'dynamic-range']
 6. **Sharpening / Noise Reduction** — 디테일
 7. **Crop / Spot Removal** — 마무리
 
-> **원칙**: 큰 결정을 먼저, 작은 결정을 나중에. WB가 안 맞은 상태에서 HSL을 만지면 다시 다 흔들린다.
+순서를 바꾸면 앞에서 맞춘 것이 다시 흔들린다. 예를 들어 WB가 안 맞은 상태에서 HSL을 만지면, 나중에 WB를 고칠 때 HSL도 다시 해야 한다.
 
 ## 자주 헷갈리는 지점
 
-- **Lightroom의 K 슬라이더는 물리 캘빈과 반대로 움직인다.** [[white-balance]] 참조.
+- **Lightroom의 K는 광원의 색온도를 적는 값이다.** 실제보다 높게 적으면 사진이 따뜻해진다. [[white-balance]] 참조.
 - **하이라이트와 화이트는 다르다.** [[dynamic-range]] 참조.
-- **JPEG의 보정 한계는 비트뎁스가 정한다.** [[raw-vs-jpeg]] 참조.
+- **JPEG의 보정 한계는 두 가지다.** 어두운 쪽은 8bit라 단계가 모자라고, 밝은 쪽은 이미 흰색으로 잘려 나갔다. [[raw-vs-jpeg]] 참조.
 - **S 커브는 대비만 만드는 게 아니라 채도도 같이 올린다.** [[tone-curve]] 참조.
 
 ## 관련

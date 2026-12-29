@@ -1,10 +1,13 @@
 ---
 title: 'Benchmarking TypeScript 7 - Type Checks Got 5x Faster, So Why Not Next.js Yet?'
 date: '2026-07-10'
+updated: '2026-12-29'
 description: 'Measured the TS7 native compiler on my monorepo: 4-6x faster type checks. Then I tried to put it into next build and ended up reading Next.js internals'
 tags: ['typescript', 'tsgo', 'nextjs', 'benchmark', 'monorepo']
 draft: false
 ---
+
+> **Update, December 29, 2026:** The conclusion that you can't fully replace the `typescript` package with v7 was true in July. Today you can, even with Next.js: since [16.3](https://nextjs.org/blog/next-16-3) it type-checks by running `tsc` by default (`experimental.useTypeScriptCli`), [TS 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/) replaced `typescript/unstable/*` with an official API (`typescript/sync`, `typescript/async`), and knip hasn't depended on TypeScript since [v6](https://knip.dev/blog/knip-v6) (this repo was on v5 at the time). typescript-eslint and ts-jest, however, still need version 6 or older installed as `typescript`.
 
 TypeScript 7 is out. After reading the
 [official announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
@@ -12,10 +15,10 @@ claiming the Go-based native compiler is "10x faster", I benchmarked it on the
 monorepo this blog lives in.
 
 **TL;DR** - Type checking (`tsc --noEmit`) got a measured 4-6x faster, and I
-adopted it immediately. But fully replacing the `typescript` package with v7 is
-not possible yet. Next.js **imports typescript as a library**, not a CLI, and
-TS7 no longer ships that library. And once I broke down `next build`, it turned
-out type checking was never the bottleneck anyway.
+adopted it immediately. But as of July, fully replacing the `typescript` package
+with v7 is not possible yet. Next.js **imports typescript as a library**, not a
+CLI, and TS7 no longer ships that library. And once I broke down `next build`,
+it turned out type checking was never the bottleneck anyway.
 
 ## What actually changed in TypeScript 7
 
@@ -103,6 +106,8 @@ only get the share that stage occupies in your pipeline.** Amdahl's law.
 
 ## Why can't Next.js use it yet?
 
+> **As of December:** what follows is what I found inside `next@16.2.9` in July. Since 16.3, Next runs `tsc` by default, so `next build` works with `typescript` 7.
+
 Still, 12% is 12%, so I installed `typescript@7` for real. Instant death:
 
 ```
@@ -176,6 +181,8 @@ permanently closed on Next 14/15 - tsgo integration is not getting backported
 to maintenance-mode majors.
 
 ## Takeaways
+
+> **As of December:** on Next.js 16.3 or later, you only need the sidecar pattern if you use tools that still require TypeScript 6 or older, like typescript-eslint or ts-jest. This monorepo moved `typescript` to 7 on July 27 and is on 7.1 today, except for one app whose version is set by the Expo SDK and stays on 6.0.
 
 - Type checks: measured 4-6x. Immediate wins in `check-types` and editor responsiveness, adoptable today
 - `next build` only speeds up by the type-check share (14% in this repo). Measure where your bottleneck actually is first
