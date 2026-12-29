@@ -234,7 +234,7 @@ CI 검증 대상: `lint` · `format:check` · `check-types` · `test:ci` · `bui
 
 `metro.config.js`는 Expo 기본 설정을 사용한다. SDK 58이 pnpm 워크스페이스와 심볼릭 링크를 자동으로 해석한다.
 
-Expo가 권장하는 React 패치는 19.3.0이지만, `@mumak/shared`와 앱이 같은 React 인스턴스를 사용하도록 워크스페이스의 19.3.1을 유지한다. React Native 0.88.1의 peer 범위는 `^19.3.0`이다. Expo 설치 검사에서는 React와 React DOM의 패치 버전 비교를 제외한다.
+Expo가 권장하는 React 패치는 19.3.0이지만, `@mumak/shared`와 앱이 같은 React 인스턴스를 사용하도록 워크스페이스의 19.3.1을 유지한다. React Native 0.88.2의 peer 범위는 `^19.3.0`이다. Expo 설치 검사에서는 React와 React DOM의 패치 버전 비교를 제외한다.
 
 ---
 

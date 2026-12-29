@@ -29,7 +29,7 @@
     "clean": "rm -rf dist .turbo coverage test-results playwright-report node_modules/.cache"
   },
   "dependencies": {
-    "@dnd-kit/react": "0.5.3",
+    "@dnd-kit/react": "0.5.4",
     "@fontsource-variable/noto-serif-jp": "5.3.1",
     "@mumak/ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
@@ -54,7 +54,7 @@
     "@vitejs/plugin-react": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "@vitest/ui": "catalog:",
-    "fake-indexeddb": "^6.2.8",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

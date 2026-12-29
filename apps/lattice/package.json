@@ -27,7 +27,7 @@
     "clean": "rm -rf dist .turbo coverage test-results playwright-report node_modules/.cache"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.2.3",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@mumak/ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "lucide-react": "catalog:",
