@@ -1,0 +1,145 @@
+---
+title: 'async/await Cheat Sheet: Which Lines Run Now, Which Run Later'
+created: '2026-12-29'
+status: 'seedling'
+parent: 'frontend-javascript'
+tags: ['frontend', 'javascript', 'promise', 'async', 'event-loop']
+---
+
+A one-page note built from the spots I kept getting wrong in output-order puzzles. The reasons behind the design are in [[js-promise-and-async-await]] and [[js-event-loop]]. This page keeps only **what you need to get the order right**.
+
+> One-line summary: **`await` runs its right-hand side now, leaves the function, and runs the lines below later.**
+
+## Start with the names
+
+Order a coffee and you often get a buzzer before you get the coffee. The buzzer is the Promise, an order that hands you a buzzer is an `async` function, and waiting for the buzz to collect your coffee is `await`.
+
+```js
+async function orderCoffee() {
+  return 'coffee';
+}
+const buzzer = orderCoffee(); // Promise
+const coffee = await buzzer; // 'coffee'
+```
+
+- **A Promise is a promise.** It is an object that stands in for a result you don't have yet. It promises a value on success or a reason on failure.
+- **`async` is short for asynchronous.** It makes a function always return a Promise. It marks that the result may come later. It does not mean "run this function later."
+- **`await` means "wait for."** It waits for the Promise to settle and takes the value out. Only this function waits.
+
+There is a reason they travel together. `await` is only allowed inside an `async` function (the top level of a module is the exception). The `async` in front tells you up front that this function may pause partway through.
+
+## Now or later?
+
+| Code                                       | When it runs             |
+| ------------------------------------------ | ------------------------ |
+| Calling `pay()` (even an `async` function) | Now                      |
+| `fn` in `new Promise(fn)`                  | Now                      |
+| The right-hand side of `await`             | Now                      |
+| The lines below `await`                    | Later (microtask queue)  |
+| `fn` in `.then(fn)`                        | Later (microtask queue)  |
+| `fn` in `setTimeout(fn)`                   | After those (task queue) |
+
+"Does this line run now, or after leaving and coming back?" is an easier question to answer than "is this code asynchronous?"
+
+## When you reach an `await`
+
+1. **Call.** Run the function on the right immediately.
+2. **Leave.** Exit the function, even if there is nothing to wait for, even if the value is `null`.
+3. **Go back to the caller.** Carry on with the code that comes next there.
+4. **Return.** Once the awaited Promise settles, the lines below join the microtask queue and run when the stack is empty.
+
+If step 1 is hard to see, split the line in two.
+
+```js
+await pay();
+
+// The line above is the same as these two
+const p = pay(); // runs now
+await p; // leaves here
+```
+
+## Trace it by hand
+
+```js
+async function order() {
+  console.log('A');
+  await pay();
+  console.log('B');
+}
+async function pay() {
+  console.log('C');
+  await null;
+  console.log('D');
+}
+setTimeout(() => console.log('E'), 0);
+order();
+console.log('F');
+```
+
+It prints `A C F D B E`.
+
+| Output | Why                                                                                     |
+| ------ | --------------------------------------------------------------------------------------- |
+| `A C`  | `order` and `pay` run as soon as they are called.                                       |
+| `F`    | We leave `pay`, then leave `order` too, and finish the script.                          |
+| `D`    | The stack is empty, so the rest of `pay` runs. `B` is not in the queue yet.             |
+| `B`    | `pay` has to finish before its Promise is fulfilled. Only then does `B` join the queue. |
+| `E`    | Timers get their turn once the microtask queue is empty.                                |
+
+## Predictions I got wrong
+
+- **`await pay()` means `pay` runs later too.** → The call happens now. Only the lines below are deferred.
+- **`await null` has nothing to wait for, so it carries straight on.** → It still leaves. The remaining synchronous code goes first.
+- **After `const p = fetchUser()`, `await p` sends the request again.** → The request goes out once, when `fetchUser()` is called. `await p` only takes the result out, so using it again gives the same value.
+- **`D` and `B` are in the queue together.** → `B` joins only after `pay` finishes.
+- **A `then` registered inside a timer prints before that timer.** → The timer callback has to run before the `then` is even scheduled.
+- **Web APIs run the callback.** → They only keep time and handle the network. Callbacks run on the call stack.
+
+## When one Promise in `Promise.all` fails
+
+Say the product succeeds after 1 second and the reviews fail after 0.5 seconds.
+
+```js
+const [product, reviews] = await Promise.all([fetchProduct(), fetchReviews()]);
+```
+
+- **The whole thing fails at 0.5 seconds.** One failure is enough, and it does not wait for the rest.
+- **You don't get `product` either.** Wrapping everything in `try/catch` does not bring the value back.
+- **The product request is not cancelled.** Its response still arrives at 1 second and is thrown away. That is fine for a read, but if the request creates an order, the server may have processed it even though the screen shows an error.
+
+If the page can live without reviews, put `catch` on that Promise alone.
+
+```js
+const [product, reviews] = await Promise.all([
+  fetchProduct(), // required: on failure, show an error page from the outer try/catch
+  fetchReviews().catch(() => null), // optional: on null, show an error in this section only
+]);
+```
+
+Use `Promise.allSettled` when you need every individual outcome. To actually stop a request you need `AbortController`, and even that cannot undo work the server has already done.
+
+## Say it out loud
+
+**What is a Promise?**
+
+> An object that represents the result of work that hasn't finished yet. It starts out pending, ends up with a value on success or a reason on failure, and never changes after that.
+
+**What are `async` and `await`?**
+
+> `async` makes a function always return a Promise. `await` pauses only that function until a Promise settles, then takes out the value. Together they let asynchronous code read from top to bottom.
+
+**What order does it run in?**
+
+> `await` runs its right-hand side immediately and then leaves the function. The rest of the code joins the microtask queue once the awaited Promise settles. So the caller keeps going.
+
+## Related Notes
+
+- [[js-promise-and-async-await]]
+- [[js-event-loop]]
+- [[frontend-javascript]]
+
+## References
+
+- [MDN — await](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/await)
+- [MDN — Promise.all()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all)
+- [MDN — AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController)

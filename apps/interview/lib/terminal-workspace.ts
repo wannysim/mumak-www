@@ -16,6 +16,7 @@ import {
   type Session,
 } from '@/lib/progress';
 import { recallPlan } from '@/lib/recall';
+import { studyNotes, studyNoteText } from '@/lib/study-notes';
 import { runTerminalCode } from '@/lib/terminal-code';
 import { runTerminalApp } from '@/lib/terminal-input';
 import { createTerminalLab } from '@/lib/terminal-lab';
@@ -319,6 +320,18 @@ async function library(workspace: Workspace, initialFilter: string) {
   }
 }
 
+async function studyNoteList() {
+  while (true) {
+    const id = await choose(
+      '요약노트',
+      studyNotes.map(note => ({ value: note.id, label: note.title }))
+    );
+    const note = studyNotes.find(note => note.id === id);
+    if (!note) return;
+    await screen(note.title, studyNoteText(note));
+  }
+}
+
 async function storyNotes(workspace: Workspace) {
   const id = await choose(
     '내 이야기',
@@ -512,6 +525,7 @@ async function workspaceLoop(workspace: Workspace) {
               { value: 'today-at-work', label: '오늘 한 일로 연습' },
             ]
           : []),
+        { value: 'notes', label: '요약노트' },
         { value: 'stories', label: '내 이야기' },
         { value: 'records', label: '기록' },
         { value: 'timer', label: '시간 연습' },
@@ -520,6 +534,10 @@ async function workspaceLoop(workspace: Workspace) {
       '종료'
     );
     if (!action || action === 'exit') return;
+    if (action === 'notes') {
+      await studyNoteList();
+      continue;
+    }
     try {
       await workspace.refresh();
       if (action === 'quiz' || action === 'answer' || action === 'today-at-work') {
@@ -550,10 +568,19 @@ async function workspaceLoop(workspace: Workspace) {
   }
 }
 
-export async function runTerminalWorkspace(workspace: Workspace) {
+async function untilInterrupted(run: () => Promise<void>) {
   try {
-    await workspaceLoop(workspace);
+    await run();
   } catch (error) {
     if (!(error instanceof WorkspaceInterrupted)) throw error;
   }
+}
+
+export function runTerminalWorkspace(workspace: Workspace) {
+  return untilInterrupted(() => workspaceLoop(workspace));
+}
+
+/** Notes need no login or server, so they open straight from the command line. */
+export function runStudyNotes() {
+  return untilInterrupted(studyNoteList);
 }

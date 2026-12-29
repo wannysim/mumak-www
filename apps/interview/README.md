@@ -127,6 +127,10 @@ TUI는 서버 주소별로 세션과 같은 디렉터리의 별도 파일(`*.lab
 3. `run(input, emit)`에서 입력 범위를 먼저 검증하고 상태가 변할 때마다 `emit(동작, 상태, 이유)`을 호출한다. 마지막에 예측과 대조할 결과를 반환한다. 작은 입력에 한정하고 외부 요청이나 사용자 문자열 실행을 넣지 않는다.
 4. `lib/__tests__/lab.test.ts`에 대표 전이와 실패 사례를 추가한다. 카탈로그 누락, 중복 ID, 예제별 결과, 정답 공개 시점은 공통 검사가 맡는다. 일반 실험은 양쪽 UI에 추가 등록할 필요가 없다.
 
+### 요약노트
+
+면접 직전에 훑어보는 한 장짜리 정리다. 웹은 문제 탭 위쪽의 ‘요약노트’, 터미널은 메뉴의 ‘요약노트’에서 연다. `pnpm --filter interview tui --notes`는 로그인 없이 바로 연다. 내용은 `lib/study-notes.ts`에만 두고 양쪽이 함께 읽는다. 노트를 더하려면 `studyNotes`에 항목을 추가한다. 읽은 여부는 기록하지 않는다.
+
 ### 문제 세트 추가
 
 문제와 기록은 웹과 터미널이 함께 읽는 `lib/`에만 둔다. 화면마다 따로 등록하는 곳은 없다.
@@ -175,6 +179,7 @@ Node 26과 워크스페이스 의존성을 설치한 뒤 저장소에서 실행�
 pnpm --filter interview tui
 pnpm --filter interview tui --menu
 pnpm --filter interview tui --answer
+pnpm --filter interview tui --notes
 pnpm --filter interview tui --logout
 ```
 
