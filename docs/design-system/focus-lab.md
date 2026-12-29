@@ -67,7 +67,7 @@ macOS WebKit의 기본 Tab 탐색은 버튼·링크를 건너뛰므로 새 포�
 - 사용자의 Storybook 구축 제안에 따라 시작·규칙·버튼·카드 [실습 공간](./storybook.md)으로 확장했다(D-012). Figma Variables·상태 대응표는 후속 보류한다.
 - 다른 component의 자체 표시·제품별 theme·reduced-motion은 후속 범위에서 검토한다.
 
-도구 구성은 [Storybook Next.js Vite 문서](https://storybook.js.org/docs/get-started/frameworks/nextjs-vite)와 [접근성 addon 문서](https://storybook.js.org/docs/writing-tests/accessibility-testing)를 확인했다. 설치는 Storybook 10.6.2 기준이다. 전이 의존성 `tsconfck@3.1.6`의 TypeScript peer 범위가 `^5.0.0`이라 저장소의 TypeScript 7.0.2와 경고가 남는다. 실제 타입 검사와 Storybook 실행·빌드 결과를 별도로 확인한다.
+도구 구성은 [Storybook Next.js Vite 문서](https://storybook.js.org/docs/get-started/frameworks/nextjs-vite)와 [접근성 addon 문서](https://storybook.js.org/docs/writing-tests/accessibility-testing)를 확인했다. 설치는 Storybook 10.6.2 기준이다. 전이 의존성 `tsconfck@3.1.6`의 TypeScript peer 범위가 `^5.0.0`이라 저장소의 TypeScript 7.1.2와 경고가 남는다. 실제 타입 검사와 Storybook 실행·빌드 결과를 별도로 확인한다.
 
 ## 후속 공통 이전 — D-017
 

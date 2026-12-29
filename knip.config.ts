@@ -28,11 +28,6 @@ const config: KnipConfig = {
       // jiti loads the terminal entry at runtime.
       entry: ['scripts/*.mjs', 'scripts/interview-tui.ts'],
     },
-    'apps/mumak-native': {
-      // expo 플러그인은 app.json에 updates.enabled: false가 없으면 expo-updates를 기대한다.
-      // 이 앱은 OTA 업데이트를 쓰지 않아 expo-updates를 설치하지 않는다.
-      ignoreDependencies: ['expo-updates'],
-    },
     'packages/ui': {
       // shadcn CLI는 컴포넌트 추가 시 수동 실행한다(shadcn 스킬, packages/ui/components.json).
       // postcss-load-config는 postcss.config.mjs의 JSDoc 타입 주석에서만 참조한다.
