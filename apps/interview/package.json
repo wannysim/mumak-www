@@ -50,5 +50,8 @@
     "tui": "0.5.2",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "engines": {
+    "node": "26.x"
   }
 }
