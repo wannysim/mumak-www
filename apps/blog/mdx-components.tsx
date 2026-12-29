@@ -1,7 +1,15 @@
 import type { MDXComponents } from 'mdx/types';
 import { isValidElement, type ReactNode } from 'react';
 
-import { EventLoopSteps, StateQueue } from '@/src/features/code-figures';
+import {
+  EventLoopSteps,
+  StateQueue,
+  CorsRequest,
+  RefreshRotation,
+  HttpVersions,
+  RenderPipeline,
+  ListKeys,
+} from '@/src/features/code-figures';
 import { CurveEndpoints, Histogram, RgbCurve, ToneCurve } from '@/src/features/photo-figures';
 import { Link } from '@/src/shared/config/i18n';
 import { EXTERNAL_LINK_REL, isExternalHref, isInAppHref, normalizeMdxInAppHref } from '@/src/shared/lib/url';
@@ -129,6 +137,11 @@ export const mdxComponents: MDXComponents = {
   ContentImage,
   CurveEndpoints,
   EventLoopSteps,
+  CorsRequest,
+  RefreshRotation,
+  HttpVersions,
+  RenderPipeline,
+  ListKeys,
   Histogram,
   ImageZoom,
   RgbCurve,

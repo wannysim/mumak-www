@@ -139,16 +139,11 @@ function TodoList() {
 }
 ```
 
-Type Note A, Note B, and Note C into the three rows, then remove the first row. The notes on the remaining two rows depend on the key.
+<ListKeys>Two lists, same todos, different keys. Press a button. Does each note stay with its todo?</ListKeys>
 
-| Todo     | Original note | `key={i}`  | `key={todo.id}` |
-| -------- | ------------- | ---------- | --------------- |
-| Clean up | Note B        | **Note A** | Note B          |
-| Exercise | Note C        | **Note B** | Note C          |
+When "Buy milk" goes, its note should go with it. But with the index as key, React sees that **keys 0 and 1 are still there and only key 2 is gone.** So it removes the third row's DOM and just rewrites the todo text in the two that remain. The inputs stay where they were, so the note for "Buy milk" ends up next to "Clean up." Adding a todo at the front goes wrong the same way: the brand-new todo inherits the first row's note.
 
-"Buy milk" and Note A should disappear together. But with the index as key, React sees that **keys 0 and 1 are still there and only key 2 is gone.** So it removes the third row's DOM and just rewrites the todo text in the two that remain. The inputs stay where they were, and the notes end up on the wrong todos.
-
-Switch to `key={todo.id}` and React removes exactly the row whose id disappeared, and each note follows its owner. In lists, the difference shows up when there is reordering, insertion, or deletion.
+Switch to `key={todo.id}` and React removes exactly the row whose id disappeared. When the order changes, whole rows move, so each note follows its owner. A key should point to the item, not to its position on the screen.
 
 ## Keys Are Useful Outside Lists Too
 

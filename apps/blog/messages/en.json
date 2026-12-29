@@ -328,5 +328,105 @@
     "reset": "Start over",
     "queued": "{size} queued. While the handler runs, count stays {count} and so does the screen.",
     "rendered": "Applied in order, the queue gives {count}. A value overwrites the result so far, a function builds on it. The screen changes once."
+  },
+  "refreshRotation": {
+    "prompt": "All three requests left carrying R1. Tap them in the order they reach the server.",
+    "promptTurns": "The second tab waits for the first, then carries the new cookie. Tap them in arrival order.",
+    "tabA": "My tab A",
+    "tabB": "My tab B",
+    "attacker": "Attacker",
+    "arrival": "#{order}",
+    "loggedIn": "Logged in",
+    "stolen": "Stolen copy",
+    "intruded": "Got in",
+    "cut": "Cut off",
+    "server": "What the server knows",
+    "active": "active",
+    "retired": "retired",
+    "verdict": {
+      "empty": "No request has arrived yet.",
+      "rotated": "R{used} arrives for the first time. The server retires it and issues R{issued}.",
+      "reused": "R{used} was retired, yet it shows up again. The server can’t tell who sent it, so it cuts off every refresh token from this login."
+    },
+    "takeTurns": "Tabs take turns",
+    "reset": "Start over"
+  },
+  "renderPipeline": {
+    "main": "Main thread",
+    "mainBlocked": "Main thread blocked",
+    "compositor": "Compositor",
+    "move": "Move",
+    "block": "Block main thread for 1s",
+    "ready": "Block the main thread while the boxes are moving.",
+    "blocking": "Blocking the main thread for 1 second. Watch the boxes.",
+    "done": "The left box couldn’t run Layout, so it froze and lost a second of motion. The compositor thread kept the transform box moving."
+  },
+  "corsRequest": {
+    "request": "Request from the browser",
+    "form": "POST form",
+    "cookies": "Send cookies (credentials: 'include')",
+    "response": "Server sends",
+    "none": "none",
+    "browser": "Browser",
+    "server": "Server",
+    "noPreflight": "No OPTIONS, sent right away",
+    "notSent": "{method} never leaves",
+    "passed": "OK",
+    "blocked": "Blocked",
+    "read": "Did JS read it?",
+    "ran": "Did the server run it?",
+    "yes": "Yes",
+    "no": "No",
+    "why": {
+      "ok": "The headers match, so the browser hands the response to JS.",
+      "noOrigin": "The response has no Allow-Origin.",
+      "wildcard": "With cookies, * doesn't count.",
+      "noCredentials": "Cookies also need Allow-Credentials.",
+      "unread": "The server already did the work. The browser only hides the response.",
+      "unsent": "It stops at OPTIONS, so nothing changes on the server."
+    }
+  },
+  "listKeys": {
+    "removeFirst": "Remove first",
+    "reverse": "Reverse",
+    "reset": "Start over",
+    "memoLabel": "Note for {name}",
+    "stray": "Note for {name}",
+    "name": {
+      "milk": "Buy milk",
+      "clean": "Clean up",
+      "run": "Exercise"
+    },
+    "memo": {
+      "milk": "low-fat only",
+      "clean": "bathroom first",
+      "run": "run 30 min"
+    },
+    "why": {
+      "start": "Right now every note sits with its own todo in both lists.",
+      "removeFirst": "The first todo is gone. With index keys, React drops the bottom row and only renames the rest. With id keys, it drops that todo’s row, note and all.",
+      "reverse": "The order is reversed. With index keys, the rows stay put and only the names change. With id keys, each row moves with its note."
+    }
+  },
+  "httpVersions": {
+    "problem": "Choose a problem",
+    "none": "No problem",
+    "slow": "Slow CSS",
+    "loss": "Lost packet",
+    "image": "Image",
+    "oneOfMany": "one of several connections",
+    "late": "{count} slots late",
+    "onTime": "on time",
+    "received": "Received",
+    "waiting": "Waiting",
+    "done": "Ready",
+    "held": "Held",
+    "lost": "Lost",
+    "why": {
+      "none": "All three versions finish at the same time. 1.1 takes one file after another. 2 and 3 take turns between the files.",
+      "slow": "1.1 waits for the CSS, so the files behind it are late too. 2 and 3 fetch the image and JS in the meantime, so only the CSS is late.",
+      "loss": "In 2, the image and JS arrive but are held for the lost CSS packet. In 3, only the CSS is late. In 1.1, the other connections keep going."
+    },
+    "model": "A simple model, not a measurement. One packet arrives per slot. Slow CSS starts {slow} slots in, and a lost packet comes back {resend} slots later. “Late” means later than with no problem."
   }
 }

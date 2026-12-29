@@ -24,13 +24,11 @@ Distinguishing between these two is the whole point of this note.
 
 ## Versions at a Glance
 
-Here's the conclusion first. The sections below explain why, one version at a time.
+Here's the conclusion first. With HTTP/1.1, one slow response holds up everything behind it on that connection. HTTP/2 copes well with a slow response, but **one lost packet stalls every stream.** With HTTP/3, only the stream that has the problem is late, whichever problem it is. The sections below explain why, one version at a time.
 
-| Version  | If one response is slow                       | If one packet is lost       |
-| -------- | --------------------------------------------- | --------------------------- |
-| HTTP/1.1 | Everything behind it on that connection waits | Only that connection stalls |
-| HTTP/2   | Only that response is late                    | **Every stream stalls**     |
-| HTTP/3   | Only that response is late                    | Only that stream stalls     |
+<HttpVersions>
+  CSS, an image, and JS arrive over one connection. Pick a problem and compare which files are late in each version.
+</HttpVersions>
 
 The remaining differences, in one table.
 
