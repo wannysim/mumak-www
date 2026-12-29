@@ -9,7 +9,7 @@ tags: ['browser', 'performance', 'frontend', 'rendering']
 
 How browsers turn HTML into pixels. Every frontend developer should know this.
 
-> One-line summary: **The screen is drawn in the order Layout → Paint → Composite, and the earlier the step you touch, the more work there is. `transform` and `opacity` animations are smooth because they redo only the last step.**
+> One-line summary: **The screen is drawn in the order Layout → Paint → Composite, and the earlier the step you touch, the more work there is. `transform` and `opacity` animations are smooth because they redo only the last step, and they do it off the main thread.**
 
 ## Critical Rendering Path
 
@@ -81,8 +81,11 @@ The last row applies when the element has its own layer. During an animation, th
 
 The number of steps isn't the only reason. **A different thread does the work.**
 
-- Layout runs on the **main thread**, the same one that runs JavaScript. So while heavy JS is running, a box moving with `left` freezes.
-- Composite runs on the **compositor thread**. If a CSS animation or transition moves the box with `transform`, it keeps moving even while the main thread is busy.
+Layout runs on the **main thread**, the same one that runs JavaScript. Composite runs on the **compositor thread**. So while heavy JS is running, a `left` animation freezes, but a CSS animation or transition on `transform` keeps going.
+
+<RenderPipeline>
+  Both boxes use CSS animations. The button really blocks this page's main thread for 1 second.
+</RenderPipeline>
 
 If your JS sets `element.style.transform` on every frame, that code runs on the main thread. It skips Layout, but it still freezes when the main thread is blocked.
 

@@ -54,24 +54,23 @@ The key row is the reload. **Access dies because it's in memory, but refresh sur
 
 If the refresh token is "one long-lived master key," then once it leaks, nobody finds out until it expires. So you swap it for the next key every time it's used. That is **refresh token rotation**.
 
-1. On login, the server gives you refresh #1.
-2. You present #1 to `/auth/refresh`; the server retires #1 and gives you #2 plus a new access token.
-3. Next time you present #2 and get #3.
+1. On login, the server gives you refresh token R1.
+2. You present R1 to `/auth/refresh`; the server retires R1 and gives you R2 plus a new access token.
+3. Next time you present R2 and get R3.
 
 Used in order, the same refresh token never arrives twice. So if a retired token shows up again, something went wrong. The problem is that the server can't tell what.
 
-| What actually happened                                          | What the server sees       |
-| --------------------------------------------------------------- | -------------------------- |
-| An attacker used stolen #2 first, and later my tab presented #2 | retired #2 showed up again |
-| My tab used #2 first, and later an attacker presented stolen #2 | retired #2 showed up again |
-| No attacker; two of my tabs presented #2 at the same moment     | retired #2 showed up again |
+<RefreshRotation>
+  Two of my tabs and an attacker who stole the token all hold R1. Tap the two tabs one after the other, then turn on the
+  switch and compare how the same order plays out.
+</RefreshRotation>
 
-All three look identical. RFC 9700 also says the server cannot determine which party submitted the invalid token. So it takes the safe side: **revoke every refresh token that came from the same login and require a new login.** That group of tokens is called a token family, and this check is called **reuse detection**.
+Whether an attacker presented a stolen token or two of my own tabs collided with no attacker around, the server sees the same thing: a retired token showed up again. RFC 9700 also says the server cannot determine which party submitted the invalid token. So it takes the safe side: **revoke every refresh token that came from the same login and require a new login.** That group of tokens is called a token family, and this check is called **reuse detection**.
 
-The price is the third row: you get logged out with no attack at all. Two places share the job of keeping legitimate requests from colliding.
+The price is that you can get logged out with no attack at all. Two places share the job of keeping legitimate requests from colliding.
 
-- **Client**: put refresh requests in a single line. The frontend code below does this.
-- **Server**: accept a just-retired token again for a few seconds. Auth0 calls this setting the Rotation Overlap Period. A stolen token isn't caught during those seconds either, so keep it short.
+- **Client**: put refresh requests in a single line. That is what the switch in the figure does, and the code is in the frontend section below.
+- **Server**: accept a just-retired token again for a few seconds. Auth0 calls this setting the Rotation Overlap Period. A stolen token isn't caught during those seconds either, so keep it short. The server in the figure above has no such window.
 
 ## Backend (Express)
 

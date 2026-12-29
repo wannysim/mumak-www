@@ -9,7 +9,7 @@ tags: ['browser', 'performance', 'frontend', 'rendering']
 
 프론트엔드 개발자라면 반드시 알아야 하는 브라우저가 화면을 그리는 과정.
 
-> 한 줄 요약: **화면은 Layout → Paint → Composite 순서로 그려지고, 앞 단계를 건드릴수록 할 일이 많다. `transform`과 `opacity` 애니메이션은 마지막 단계만 다시 하므로 부드럽다.**
+> 한 줄 요약: **화면은 Layout → Paint → Composite 순서로 그려지고, 앞 단계를 건드릴수록 할 일이 많다. `transform`과 `opacity` 애니메이션은 마지막 단계만, 그것도 메인 스레드 밖에서 다시 하므로 부드럽다.**
 
 ## Critical Rendering Path
 
@@ -81,8 +81,11 @@ DOM과 CSSOM을 합쳐 **실제로 화면에 그릴 요소**만 남긴다. 위 �
 
 이유는 단계 수만이 아니다. **일하는 스레드가 다르다.**
 
-- Layout은 **메인 스레드**가 한다. JavaScript도 여기서 돈다. 그래서 무거운 JS가 도는 동안 `left`로 움직이던 상자는 멈춘다.
-- Composite는 **합성 스레드**(compositor thread)가 한다. CSS 애니메이션이나 트랜지션으로 `transform`을 움직이면, 메인 스레드가 바빠도 상자는 계속 움직인다.
+Layout은 JavaScript와 함께 **메인 스레드**에서 돌고, Composite는 **합성 스레드**(compositor thread)에서 돈다. 그래서 무거운 JS가 도는 동안 `left` 애니메이션은 멈추지만, `transform`을 움직이는 CSS 애니메이션이나 트랜지션은 계속 간다.
+
+<RenderPipeline>
+  두 상자는 CSS 애니메이션으로 왕복한다. 버튼을 누르면 이 페이지의 메인 스레드가 실제로 1초 동안 막힌다.
+</RenderPipeline>
 
 JS로 매 프레임 `element.style.transform`을 바꾸면 그 코드는 메인 스레드에서 돈다. Layout은 건너뛰지만, 메인 스레드가 막히면 함께 멈춘다.
 

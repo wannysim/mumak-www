@@ -103,13 +103,13 @@ Flip that around and you see the limit. **A form-shaped `POST` reaches the serve
 
 ## Where did my request get blocked?
 
-What happened on the server depends on where the block occurred.
+<CorsRequest>Press `POST form`, then `POST JSON`. Same server, different stopping point.</CorsRequest>
 
-- **A simple request was blocked** — the actual request arrived and was already processed. Only reading the response was blocked. If it was a `POST`, data may have changed.
-- **The preflight was rejected** — only `OPTIONS` went back and forth. The actual request never left.
-- **The preflight passed, but it was still blocked** — the actual request was processed. Its response is missing `Access-Control-Allow-Origin`. This happens when the headers were added only to the preflight response.
+**By the time a simple request is blocked, the server has already processed it. Only a request whose preflight is rejected never leaves.** So a form-shaped `POST` may have changed data even though you got a CORS error.
 
-In the DevTools network tab, check whether there's an `OPTIONS`, and whether the actual request follows it. That tells you which of the three you're in.
+The server in the figure allows every method and request header, and answers `OPTIONS` and the actual request the same way. In practice, a request can pass preflight and still be blocked. That happens when the allow headers are on the preflight response but missing from the actual one. Even then, the actual request was already processed.
+
+In the DevTools network tab, check whether there's an `OPTIONS`, and whether the actual request follows it. That tells you which case you're in.
 
 ## What the CORS response headers do
 
@@ -137,7 +137,7 @@ Access-Control-Allow-Origin: https://app.com
 Access-Control-Allow-Credentials: true
 ```
 
-There's a decisive constraint here. **In credentials mode, `Access-Control-Allow-Origin: *` doesn't work.** You must specify an exact origin.
+There's a decisive constraint here. **In credentials mode, `Access-Control-Allow-Origin: *` doesn't work.** You must specify an exact origin. In the figure above, pick `*` and turn cookies on: a request that used to pass is now blocked.
 
 Why? Go back to the bank scenario at the top. If a response fetched with cookies were open to any origin (`*`), the attack where any site reads data using your authenticated state would come right back. So the client has to say "I'll carry cookies," and the server has to say "this origin may read it."
 
