@@ -328,5 +328,105 @@
     "reset": "처음부터",
     "queued": "예약 {size}개. 핸들러가 도는 동안 count는 계속 {count}이고 화면도 그대로다.",
     "rendered": "큐를 앞에서부터 적용해 {count}. 값은 앞의 결과를 덮어쓰고, 함수는 이어받는다. 화면은 한 번만 바뀐다."
+  },
+  "refreshRotation": {
+    "prompt": "세 요청이 모두 R1을 싣고 떠났다. 서버에 도착할 순서대로 눌러 보자.",
+    "promptTurns": "두 번째 탭은 첫 탭이 끝난 다음 바뀐 쿠키를 싣고 떠난다. 도착할 순서대로 눌러 보자.",
+    "tabA": "내 탭 A",
+    "tabB": "내 탭 B",
+    "attacker": "공격자",
+    "arrival": "{order}번째",
+    "loggedIn": "로그인 유지",
+    "stolen": "훔친 토큰",
+    "intruded": "침입 성공",
+    "cut": "끊김",
+    "server": "서버가 아는 것",
+    "active": "사용 중",
+    "retired": "폐기됨",
+    "verdict": {
+      "empty": "아직 도착한 요청이 없다.",
+      "rotated": "처음 쓰는 토큰(R{used})이 왔다. 폐기하고 새 토큰(R{issued})을 내준다.",
+      "reused": "이미 폐기한 토큰(R{used})이 또 왔다. 누가 보냈는지 알 수 없어서 이 로그인에서 나온 refresh를 모두 끊는다."
+    },
+    "takeTurns": "탭끼리 줄 세우기",
+    "reset": "처음부터"
+  },
+  "renderPipeline": {
+    "main": "메인 스레드",
+    "mainBlocked": "메인 스레드 막힘",
+    "compositor": "합성 스레드",
+    "move": "움직이기",
+    "block": "메인 스레드 1초 막기",
+    "ready": "상자가 움직이는 동안 메인 스레드를 막아 보자.",
+    "blocking": "메인 스레드를 1초 동안 막는다. 두 상자를 보자.",
+    "done": "left 상자는 Layout을 할 수 없어 멈췄고, 1초치 움직임을 건너뛰었다. transform 상자는 합성 스레드가 움직이므로 멈추지 않았다."
+  },
+  "corsRequest": {
+    "request": "브라우저가 보내는 요청",
+    "form": "POST 폼",
+    "cookies": "쿠키 포함 (credentials: 'include')",
+    "response": "서버 응답",
+    "none": "없음",
+    "browser": "브라우저",
+    "server": "서버",
+    "noPreflight": "OPTIONS 없이 바로 보낸다",
+    "notSent": "{method}는 떠나지 않는다",
+    "passed": "통과",
+    "blocked": "막힘",
+    "read": "JS가 응답을 읽었나",
+    "ran": "서버에서 실행됐나",
+    "yes": "예",
+    "no": "아니요",
+    "why": {
+      "ok": "허용 헤더가 맞아서 브라우저가 응답을 JS에게 넘겼다.",
+      "noOrigin": "응답에 Allow-Origin이 없다.",
+      "wildcard": "쿠키를 실으면 *는 통하지 않는다.",
+      "noCredentials": "쿠키를 실으려면 Allow-Credentials도 있어야 한다.",
+      "unread": "요청은 이미 처리됐고, 브라우저가 응답만 가렸다.",
+      "unsent": "OPTIONS에서 멈춰서 서버의 데이터는 그대로다."
+    }
+  },
+  "listKeys": {
+    "removeFirst": "맨 앞 삭제",
+    "reverse": "뒤집기",
+    "reset": "처음부터",
+    "memoLabel": "{name} 메모",
+    "stray": "{name}의 메모",
+    "name": {
+      "milk": "우유 사기",
+      "clean": "청소",
+      "run": "운동"
+    },
+    "memo": {
+      "milk": "저지방 2팩",
+      "clean": "화장실부터",
+      "run": "30분 달리기"
+    },
+    "why": {
+      "start": "지금은 양쪽 모두 메모가 제 할 일에 붙어 있다.",
+      "removeFirst": "맨 앞 할 일을 지웠다. key가 index면 맨 아래 줄을 없애고 남은 줄의 이름만 바꾼다. id면 지운 할 일의 줄을 메모째 없앤다.",
+      "reverse": "순서를 뒤집었다. key가 index면 줄은 그대로 두고 이름만 바꾼다. id면 줄을 메모째 옮긴다."
+    }
+  },
+  "httpVersions": {
+    "problem": "문제 고르기",
+    "none": "문제 없음",
+    "slow": "느린 CSS",
+    "loss": "패킷 유실",
+    "image": "이미지",
+    "oneOfMany": "여러 연결 중 하나",
+    "late": "{count}칸 늦음",
+    "onTime": "제때",
+    "received": "받음",
+    "waiting": "기다림",
+    "done": "완료",
+    "held": "도착했지만 못 씀",
+    "lost": "유실",
+    "why": {
+      "none": "어느 버전이든 다 받는 때는 같다. 1.1은 한 파일씩 차례로 받고, 2와 3은 세 파일을 번갈아 받는다.",
+      "slow": "1.1은 CSS를 기다리느라 뒤의 두 파일도 늦는다. 2와 3은 그동안 이미지와 JS를 먼저 받아서 CSS만 늦는다.",
+      "loss": "2는 이미지와 JS가 도착해도 잃은 CSS 패킷이 다시 올 때까지 쓰지 못한다. 3은 CSS만 늦는다. 1.1은 이 연결만 멈추고 다른 연결은 계속 받는다."
+    },
+    "model": "측정값이 아니라 단순하게 만든 모델이다. 한 칸에 패킷 하나를 받는다. 느린 CSS는 {slow}칸 뒤에야 오기 시작하고, 잃은 패킷은 {resend}칸 뒤에 다시 온다. ‘늦음’은 문제가 없을 때보다 늦어진 칸 수다."
   }
 }
