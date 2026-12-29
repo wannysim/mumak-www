@@ -7,5 +7,20 @@ const LazyToneCurve = dynamic(() => import('./tone-curve').then(m => ({ default:
 const LazyCurveEndpoints = dynamic(() => import('./tone-curve').then(m => ({ default: m.CurveEndpoints })));
 const LazyRgbCurve = dynamic(() => import('./rgb-curve').then(m => ({ default: m.RgbCurve })));
 const LazyHistogram = dynamic(() => import('./histogram').then(m => ({ default: m.Histogram })));
+const LazyWhiteBalance = dynamic(() => import('./white-balance').then(m => ({ default: m.WhiteBalance })));
+const LazyRawVsJpeg = dynamic(() => import('./raw-vs-jpeg').then(m => ({ default: m.RawVsJpeg })));
+const LazyShutterAngle = dynamic(() => import('./shutter-angle').then(m => ({ default: m.ShutterAngle })));
+const LazySubjectDistance = dynamic(() => import('./subject-distance').then(m => ({ default: m.SubjectDistance })));
+const LazyDepthOfField = dynamic(() => import('./depth-of-field').then(m => ({ default: m.DepthOfField })));
 
-export { LazyCurveEndpoints, LazyHistogram, LazyRgbCurve, LazyToneCurve };
+export {
+  LazyCurveEndpoints,
+  LazyHistogram,
+  LazyRgbCurve,
+  LazyToneCurve,
+  LazyWhiteBalance,
+  LazyRawVsJpeg,
+  LazyShutterAngle,
+  LazySubjectDistance,
+  LazyDepthOfField,
+};

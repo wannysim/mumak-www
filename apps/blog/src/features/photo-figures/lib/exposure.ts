@@ -55,4 +55,4 @@ function getClipping(stops: number): { shadows: number; highlights: number } {
   return { shadows: exposed[0]! / total, highlights: exposed[BIN_COUNT - 1]! / total };
 }
 
-export { applyExposure, BIN_COUNT, exposeHistogram, getClipping, SCENE_HISTOGRAM, smoothHistogram };
+export { applyExposure, BIN_COUNT, exposeHistogram, getClipping, SCENE_HISTOGRAM, smoothHistogram, toDisplay };
