@@ -1,135 +1,143 @@
 ---
 title: 'React Native performance and debugging'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'performance', 'debugging', 'hermes']
 ---
 
-On the web, "slow" usually means "feels sluggish." In RN it shows up as visible jank — mobile demands 60fps and a frame is only 16.67ms.
+What was just "a bit slow" in web React shows up as visible jank in RN. Mobile expects 60fps, and a frame is only 16.67ms, so there is little slack. On a 120Hz screen it's 8.3ms.
 
-> Foundation in [[react-native-basics-for-react-devs|RN basics]], theory in [[react-native-platform-agnostic|how cross-platform works]].
+> Foundation in [[react-native-basics-for-react-devs|RN basics]], theory in [[react-native-platform-agnostic|how cross-platform works]]. Versions are RN 0.88 and Expo SDK 58.
 
-## Mental model — you have to watch two threads
+## Start from the symptom
 
-An RN app typically runs across two threads.
+To fix "it's slow," first work out **which thread is blocked**.
 
-| Thread        | What it does                                   | When blocked                       |
-| ------------- | ---------------------------------------------- | ---------------------------------- |
-| **JS thread** | React logic, event handlers, fetch, setState   | UI renders but interaction freezes |
-| **UI thread** | Native rendering, scrolling, native animations | Visible jank — frame drops         |
+| Symptom                                    | Suspect           | What to fix                                |
+| ------------------------------------------ | ----------------- | ------------------------------------------ |
+| Scrolling works but buttons respond late   | JS thread         | Long synchronous work, frequent re-renders |
+| Blank space in a list when you scroll fast | JS thread         | List items and `FlatList` options          |
+| Scrolling or screen transitions stutter    | UI thread         | Large images, layout animations            |
+| The app opens slowly                       | JS during startup | Imports and setup on the first screen      |
 
-Different from the web's single main-thread model. **Scrolling keeps working when JS is blocked** (it's on UI thread) — that's why "scrolling works, but buttons don't respond" is a classic RN symptom.
+Diagnose in this order.
 
-The new architecture (JSI/Fabric) blurs this a bit, but the mental model is mostly the same.
-
-## What 60fps means
-
-Display refresh is usually 16.67ms (60fps), or 8.3ms (120fps on some iPads/Androids). **If JS can't send the next frame's changes in time, that frame is dropped.**
-
-Dropped frames on the UI thread are more visible — users feel them directly.
-
-## The seven most common pitfalls
-
-### 1. Judging performance from a dev build
-
-Dev mode is intentionally slow (source maps, JSX location tracking, warning checks). Test in **release builds**.
+1. **Check whether it's slow in a release build too.** Development builds run JS much slower because of warnings and checks. If release is fine, stop here.
+2. **Go back to a development build and turn on the Perf Monitor.** See which drops first, JS FPS or UI FPS.
+3. **If it's JS FPS,** use Performance and Profiler in React Native DevTools to find long functions and re-renders.
+4. **If it's UI FPS,** look at images and animations first. If that doesn't solve it, look at the native side with Xcode Instruments or the Android Studio Profiler.
 
 ```bash
-# Expo
+# run a release build (Expo)
 npx expo run:ios --configuration Release
 npx expo run:android --variant release
 
-# Bare RN
+# without Expo
 npx react-native run-ios --mode Release
 ```
 
-It's common to see a 2–10× speedup just from this.
+## Mental model — you have to watch two threads
 
-### 2. Leaving `console.log` everywhere
+| Thread        | What it does                                       | When blocked                             |
+| ------------- | -------------------------------------------------- | ---------------------------------------- |
+| **JS thread** | React rendering, event handlers, shaping data      | The screen draws but interactions freeze |
+| **UI thread** | Drawing native views, scrolling, native animations | The screen itself stutters               |
 
-`console.log` blocks the JS thread in both dev and release. Object serialization is especially expensive. Strip it in production builds via a babel plugin.
+This differs from the web's single main thread. **Scrolling keeps working even when JS is blocked.** That's why "it scrolls, but the button won't press" is a common symptom in RN. How two movements part ways when JS is blocked for 200ms is worked through in the [[react-native-animations-and-gestures|animations and gestures]] note.
 
-```jsonc
-// babel.config.js
-{
-  "env": {
-    "production": {
-      "plugins": ["transform-remove-console"],
-    },
-  },
-}
-```
+Since RN 0.82, only the New Architecture runs. Urgent UI events can now be handled synchronously on the UI thread, rendering included, but day to day the picture above still holds.
 
-### 3. Not tuning FlatList for long lists
+## When the JS thread is blocked
 
-`FlatList` alone isn't always enough.
+### setState on every frame
+
+Call `setState` every frame in a scroll or gesture handler and React renders pile up. If there is nothing on screen to redraw, move the value to a Reanimated shared value.
 
 ```tsx
-<FlatList
-  data={items}
-  keyExtractor={keyExtractor} // stable identity
-  renderItem={renderItem} // memoized
-  getItemLayout={getItemLayout} // required if heights are fixed
-  removeClippedSubviews
-  initialNumToRender={10}
-  windowSize={5}
-  maxToRenderPerBatch={5}
-/>
-```
+// re-renders on every scroll
+<ScrollView onScroll={e => setScrollY(e.nativeEvent.contentOffset.y)} />;
 
-When that isn't enough, swap in `@shopify/flash-list`.
-
-### 4. setState every frame
-
-If scroll/input/gesture handlers call `setState` per frame, React renders pile up. Move those values into Reanimated's `useSharedValue`.
-
-```tsx
-// ❌ setState at 60fps
-onScroll={(e) => setScrollY(e.nativeEvent.contentOffset.y)}
-
-// ✅ shared value
+// updates on the UI thread without a re-render
 const scrollY = useSharedValue(0);
 const onScroll = useAnimatedScrollHandler({
-  onScroll: (e) => { scrollY.value = e.contentOffset.y; },
+  onScroll: e => {
+    scrollY.value = e.contentOffset.y;
+  },
 });
+
+<Animated.ScrollView onScroll={onScroll} />;
 ```
 
-See [[react-native-animations-and-gestures|animations note]].
+### Running long work in one go
 
-### 5. Forgetting useNativeDriver in Animated
-
-`useNativeDriver: false` (the default) sends a JS → native message every frame. JS freezes → animation freezes.
+Do heavy synchronous work right after a tap and even the pressed state shows up late. Split work that isn't urgent into small pieces and process it when the JS thread is idle.
 
 ```ts
-Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }).start();
-```
+function processWhenIdle<T>(items: T[], process: (item: T) => void) {
+  const queue = [...items];
 
-### 6. Doing heavy work synchronously in onPress
+  function work(deadline: { timeRemaining: () => number }) {
+    while (queue.length > 0 && deadline.timeRemaining() > 0) {
+      process(queue.shift()!);
+    }
+    if (queue.length > 0) requestIdleCallback(work);
+  }
 
-If a tap immediately triggers heavy synchronous work, the ripple/transition stalls. Defer one frame with `requestAnimationFrame` or `InteractionManager`.
-
-```ts
-function handlePress() {
-  requestAnimationFrame(() => {
-    doExpensiveWork();
-  });
+  requestIdleCallback(work);
 }
 ```
 
-Or:
+If all you need is for the pressed state to show first, put off the work inside `onPress` by one frame with `requestAnimationFrame`.
 
-```ts
-import { InteractionManager } from 'react-native';
+You can't use the `InteractionManager.runAfterInteractions` you see in older posts. It was removed in RN 0.87, and in a 0.88 development build it throws the moment you import and use it.
 
-InteractionManager.runAfterInteractions(() => {
-  doExpensiveWork();
-});
+### Lists
+
+Render long lists with `FlatList` (see the [[react-native-core-components|core components]] note). If it's still slow, go in this order.
+
+1. **Make items light and re-render them less.** Wrap the item in `React.memo` and pass `renderItem` as a stable reference. In a project with React Compiler on, the compiler does most of this for you.
+2. **If the height is fixed, give `getItemLayout`.** Measuring items goes away.
+3. **Adjust how much is rendered ahead.** Lowering `windowSize` (21 by default, 10 screens each way) cuts memory and rendering, but you may see more blank space when scrolling fast.
+4. If that isn't enough, switch to `@shopify/flash-list`.
+
+```tsx
+const renderItem = useCallback(({ item }: { item: Item }) => <Row item={item} onPress={handlePress} />, [handlePress]);
+
+<FlatList
+  data={items}
+  renderItem={renderItem}
+  keyExtractor={item => item.id}
+  getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+/>;
 ```
 
-### 7. Sloppy image handling
+### Leaving lots of console.log
 
-Weak caching means re-downloading the same image. Swap `Image` for `expo-image` or `react-native-fast-image`.
+`console.log` ties up the JS thread in release builds too. Install a plugin and have it strip them in production only.
+
+```bash
+pnpm add -D babel-plugin-transform-remove-console
+```
+
+```js
+// babel.config.js
+module.exports = {
+  presets: ['babel-preset-expo'],
+  env: {
+    production: {
+      plugins: ['transform-remove-console'],
+    },
+  },
+};
+```
+
+## When the UI thread is blocked
+
+- **Large images** — don't download the original size for an image you show small. For remote images, `expo-image` is convenient because it handles caching.
+- **Layout animations** — moving `width` or `top` recomputes layout on every frame. See whether `transform` and `opacity` can do it.
+- **Too many views** — check that you aren't rendering every off-screen item inside a `ScrollView`.
 
 ```tsx
 import { Image } from 'expo-image';
@@ -137,106 +145,45 @@ import { Image } from 'expo-image';
 <Image source={uri} style={{ width: 64, height: 64 }} contentFit="cover" cachePolicy="memory-disk" />;
 ```
 
-## The Hermes engine
+If the screen uses core `Animated`, check `useNativeDriver` too. It isn't an option with a default but a value you must write, and if you leave it out you get a warning and it runs on JS. Which properties work in which version is in the animations note.
 
-The default JS engine. Enabled by default since RN 0.70+. **Big impact on startup time and memory.**
+## When startup is slow or the bundle is large
 
-Check it:
+Hermes has been the default JS engine since 0.70. It turns JS into bytecode at build time, so startup is fast. On top of that, here is what you can do.
 
-```ts
-const isHermes = !!global.HermesInternal;
-console.log('Hermes:', isHermes);
-```
+- Don't import large libraries on the first screen. Push heavy setup past the first render.
+- Split screens that open later with `React.lazy` or dynamic import.
+- Shrink local PNGs to WebP, and include only the font weights you use.
+- Don't expect unused exports to drop out by themselves. Expo's tree shaking is still an experimental feature you turn on with environment variables in SDK 58. For large libraries, import only the path you need.
 
-Hermes wins:
+What you send down with EAS Update is a separate matter. Choose which assets go into an update with `updates.assetPatternsToBeBundled`.
 
-- Faster startup (precompiled bytecode)
-- Smaller memory footprint
-- Smaller app size
+## Tools
 
-Nowadays, assume it's on and just start.
+| What you want to know                           | Tool                                       |
+| ----------------------------------------------- | ------------------------------------------ |
+| Which thread is slow                            | Perf Monitor                               |
+| Logs, breakpoints, network, JS timeline, memory | React Native DevTools                      |
+| Which components re-render                      | Components and Profiler tabs in DevTools   |
+| Native CPU, memory, GPU                         | Xcode Instruments, Android Studio Profiler |
 
-## Profiling tools
+- **The dev menu** opens by shaking the device, with `Ctrl+Cmd+Z` in the iOS simulator, or with `Cmd+M` (macOS) in the Android emulator. The Perf Monitor is "Show Perf Monitor" in there.
+- **React Native DevTools** opens from "Open DevTools" in the dev menu or by pressing `j` in the terminal. React DevTools is built in, so you don't install it separately.
+- **Console logs** are in the DevTools Console. Since RN 0.77 they no longer print in the Metro terminal, and only the Expo CLI still shows them.
 
-### Performance Monitor (built-in)
-
-Open the dev menu (`Cmd+D` in simulator, shake on device) → "Perf Monitor." A small overlay appears.
-
-- **JS FPS / UI FPS** — both should hover near 60
-- **RAM** — memory usage
-
-JS FPS dropping → JS-side logic. UI FPS dropping → native rendering.
-
-### React DevTools
-
-Same as the web — component tree, props, profiler.
-
-```bash
-pnpm dlx react-devtools
-```
-
-Opens in its own window and auto-connects to the running RN app.
-
-### Flipper
-
-Meta's mobile debugger. Network inspector, layout inspector, log viewer. Official integration weakened in RN 0.73+, but many teams still use it.
-
-### Reactotron
-
-Lighter RN-specific debugger. Inspect Redux/MobX state, trace API calls, view logs.
-
-### Chrome DevTools (Hermes)
-
-Hermes can connect to Chrome DevTools. Dev menu → "Open Debugger" → visit `chrome://inspect`.
-
-### Xcode Instruments / Android Studio Profiler
-
-For deep dives — memory leaks, native CPU, GPU. When JS alone can't explain the problem (suspect: a native module), this is where you go.
-
-## Shrinking bundle size
-
-- **Tree-shaking** — ship ES-module-friendly libraries (e.g. `lodash-es`)
-- **Image optimization** — large local PNGs are silent killers. Prefer WebP
-- **Fonts** — only the weights you ship
-- **`assetBundlePatterns`** (Expo) — explicitly include only the assets you need
-- `npx expo-doctor` flags suspicious deps
-
-## Shrinking startup time
-
-- Hermes on (default)
-- Keep the first screen light — avoid importing huge libs at the root
-- Split code with dynamic `import` / `React.lazy` per screen
-- Defer heavy initialization until after first render
-
-## Diagnostic order — "where's the slowness?"
-
-1. Are you on a release build? (otherwise stop here)
-2. Perf Monitor: which FPS is dropping, JS or UI?
-3. JS FPS → React Profiler, hunt re-renders, audit useCallback/memo
-4. UI FPS → check Animated native driver, image lib, FlatList tuning
-5. Still stuck → Xcode Instruments / Android Profiler
-
-## Checklist
-
-- [ ] Tested on a release build?
-- [ ] `console.log` stripped in production?
-- [ ] Every `Animated` has `useNativeDriver: true`?
-- [ ] Long lists use FlatList (tuned) or FlashList?
-- [ ] Using an image caching library?
-- [ ] Hermes is on?
-- [ ] No handlers calling setState every frame?
+The Flipper repository mentioned in older posts was archived in October 2026. If an old project still has it, move to DevTools. Connecting through `chrome://inspect` is no longer in the docs either.
 
 ## Related notes
 
-- [[react-native-basics-for-react-devs|RN basics]]
-- [[react-native-platform-agnostic|How cross-platform works]] — Bridge/JSI/Fabric
 - [[react-native-animations-and-gestures|Animations and gestures]]
+- [[react-native-core-components|Core component map]] — choosing lists and images
+- [[react-native-platform-agnostic|How cross-platform works]] — JSI and the render phases
 - [[react-native-conventions|RN conventions and pitfalls]]
-- [[frontend]]
 
 ## References
 
-- [Performance — React Native (official)](https://reactnative.dev/docs/performance)
-- [Profiling — React Native (official)](https://reactnative.dev/docs/profiling)
-- [Hermes — React Native (official)](https://reactnative.dev/docs/hermes)
-- [FlashList — Shopify](https://shopify.github.io/flash-list/)
+- [Performance - React Native](https://reactnative.dev/docs/performance)
+- [Debugging Basics - React Native](https://reactnative.dev/docs/debugging)
+- [React Native DevTools](https://reactnative.dev/docs/react-native-devtools)
+- [Optimizing FlatList Configuration](https://reactnative.dev/docs/optimizing-flatlist-configuration)
+- [Tree shaking - Expo](https://docs.expo.dev/guides/tree-shaking/)

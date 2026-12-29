@@ -1,6 +1,7 @@
 ---
 title: 'The Event Loop: How Single-Threaded JS Does Many Things at Once'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'event-loop', 'async']
@@ -22,8 +23,9 @@ function b() {
   console.log('b');
 }
 a();
-// Stack: [a] → [a, b] → run b → [a] → []
 ```
+
+Calling `a()` takes the stack through `[a]` → `[a, b]` → `[a]` → `[]`.
 
 There is only one stack, and it never runs two slots at once. This is the starting point of "single-threaded." That is also why endlessly stacking recursion overflows the stack and throws `RangeError: Maximum call stack size exceeded`.
 
@@ -50,44 +52,54 @@ console.log('3');
 
 When you call `setTimeout`, the engine effectively says to the browser, "put this callback on the queue in one second," **hands it off, and returns immediately.** The stack does not stall; it moves on to `console.log('3')`. Counting that one second is done by a timer outside the engine.
 
-```
-┌─────────────┐        ┌──────────────────┐
-│  Call Stack │        │   Web APIs        │
-│  (JS engine)│──hand──▶│  timer/fetch/DOM  │
-└─────────────┘   off  └──────────────────┘
-       ▲                        │ (when done, the callback)
-       │                        ▼
-       │  ┌──────────────── Task Queue ─────────┐
-       └──│  finished callbacks line up          │
-          └──────────────────────────────────────┘
-```
+**Why push it outside?** If the stack sat blocked while counting that second, click handling, screen updates, and all other code would be blocked along with it. Sending the waiting outside is what lets the engine keep doing other work.
 
-**Why push it outside?** If the stack sat blocked while counting that second, clicks, scrolling, and all other code would be blocked along with it. Sending the waiting outside is what lets the engine keep doing other work.
+Four places are involved in total.
+
+| Place           | Its job                                            |
+| --------------- | -------------------------------------------------- |
+| Call stack      | Runs JS code. There is only one.                   |
+| Web APIs        | Wait for timers, network responses, and input.     |
+| Microtask queue | Holds `then` callbacks and the code after `await`. |
+| Task queue      | Holds timer callbacks and events such as clicks.   |
+
+A callback whose wait is over lines up in one of the two queues. When the stack is empty, the event loop takes it out and puts it on the stack.
 
 ## Task Queue vs. Microtask Queue
 
-The line (queue) that finished callbacks join is actually **two kinds**.
+The heart of this note is that there are **two kinds** of queue.
 
-| Queue Kind         | What Goes In                                            | Priority |
-| ------------------ | ------------------------------------------------------- | -------- |
-| Microtask queue    | Promise.then/catch/finally, queueMicrotask, after await | High     |
-| Task queue (macro) | setTimeout, setInterval, DOM events, I/O                | Low      |
+| Queue Kind         | What Goes In                                                                 | Priority |
+| ------------------ | ---------------------------------------------------------------------------- | -------- |
+| Microtask queue    | `then` / `catch` / `finally` callbacks, `queueMicrotask`, code after `await` | High     |
+| Task queue (macro) | `setTimeout`, `setInterval`, DOM events, I/O                                 | Low      |
 
 **Why split it into two?** For async results like Promises, it is intuitive that they are handled "the instant the current work finishes, before the screen is repainted." If a `then` callback joined the same line as setTimeout, rendering or another timer could slip in between, leaving state inconsistent. By giving microtasks their own priority line, you guarantee that "cleanup of the current task" finishes before the next task begins.
 
 ## One Tick of the Event Loop
 
-What the event loop does is simple. **When the stack is empty,** it looks at the queues.
+The event loop repeats the same steps.
 
-```
-loop:
-  1. Take one task from the task queue and run it (until the stack is empty)
-  2. Drain the microtask queue completely (including ones newly created along the way)
-  3. Render if needed (style → layout → paint)
-  → back to step 1
+1. Take **just one** task from the task queue and run it until the stack is empty. The script that runs first is itself a task.
+2. Drain the microtask queue **completely**, including anything added along the way.
+3. Render if needed (style → layout → paint).
+4. Go back to step 1.
+
+The key is the asymmetry. Tasks go one at a time, but microtasks run until their queue is empty. So if `then` callbacks are chained one after another, the next task and rendering both wait until all of them are done.
+
+Two timers show it. When the first one finishes, the microtask it just queued runs next, not the second timer.
+
+<EventLoopSteps example="one-task">
+
+```js
+setTimeout(() => {
+  console.log('A');
+  queueMicrotask(() => console.log('B'));
+}, 0);
+setTimeout(() => console.log('C'), 0);
 ```
 
-The key is the asymmetry. **It takes only one task at a time,** but it **drains microtasks until the queue is empty.** So if `then` callbacks are chained one after another, the next task and rendering both wait until all of them are done.
+</EventLoopSteps>
 
 ## Why setTimeout(fn, 0) Does Not Run Immediately
 
@@ -97,30 +109,52 @@ console.log('first');
 // Output: first → later
 ```
 
-Even at `0ms`, the callback **goes into the task queue and waits in line.** It is only pulled from the queue after all the currently running synchronous code finishes and the stack is empty. On top of that, the spec applies a **minimum delay (about 4ms)** to nested timers. `0` means "as soon as possible," not "immediately."
+Even at `0ms`, the callback **goes into the task queue and waits in line.** It is only pulled from the queue after all the currently running synchronous code finishes and the stack is empty. `0` means "as soon as possible," not "immediately." And if timers keep setting timers more than five levels deep, the spec also adds a minimum delay of 4ms.
 
 **Why?** Interrupting running code midway would break the consistency of the call stack. The queue is the mechanism that keeps the promise of "once the current work is fully done."
 
-## Why Promise.then Always Comes Before setTimeout
+## Why Promise.then Comes Before setTimeout
+
+If both are already queued, the `then` callback goes first.
 
 ```js
 setTimeout(() => console.log('timeout'), 0);
-Promise.resolve().then(() => console.log('promise'));
+Promise.resolve().then(() => {
+  console.log('promise');
+});
 // Output: promise → timeout
 ```
 
-When the synchronous code finishes, the event loop **drains the entire microtask queue first**, then goes to the task queue. The `then` callback is a microtask, so it comes first; the `setTimeout` callback is a task, so it comes later. Even when both are queued, microtasks are always processed first.
+When the synchronous code finishes, the event loop **drains the entire microtask queue first**, then goes to the task queue. The `then` callback is a microtask, so it comes first; the `setTimeout` callback is a task, so it comes later.
+
+The condition "if both are already queued" matters. Register the `then` inside the timer and the order flips.
+
+```js
+setTimeout(() => {
+  console.log('timeout');
+  Promise.resolve().then(() => {
+    console.log('promise');
+  });
+}, 0);
+// Output: timeout → promise
+```
+
+Until the timer callback runs, the code that registers the `then` has not run either, so there is nothing in the microtask queue.
 
 ## Execution Order Quiz
 
-Trace it yourself. Predict the output order, then check it against the trace below.
+Predict the output order first, then press "Next" to check it one step at a time.
+
+<EventLoopSteps example="quiz">
 
 ```js
 console.log('1');
 
 setTimeout(() => console.log('2'), 0);
 
-Promise.resolve().then(() => console.log('3'));
+Promise.resolve().then(() => {
+  console.log('3');
+});
 
 async function run() {
   console.log('4');
@@ -132,38 +166,19 @@ run();
 console.log('6');
 ```
 
-Step-by-step trace:
+</EventLoopSteps>
 
-```
-[synchronous run]
-  console.log('1')        → "1"
-  setTimeout(...)         → callback to the task queue
-  Promise.then(...)       → callback to the microtask queue
-  call run()
-    console.log('4')      → "4"
-    await null            → function suspends here,
-                            the rest (5) goes to the microtask queue
-  console.log('6')        → "6"
-[stack empty]
+The answer is **1 → 4 → 6 → 3 → 5 → 2**.
 
-[drain all microtasks]
-  "3"  (then callback)
-  "5"  (after await)
-
-[one task]
-  "2"  (setTimeout callback)
-```
-
-Final output: **1 → 4 → 6 → 3 → 5 → 2**
-
-`await` is not magic. `the code after await` is the same as `.then(() => the code after)`. That is why `5` joins the same batch of microtasks as `3` and comes out before `2` (a task). For the details of how Promises work, see the [[js-promise-and-async-await]] note.
+`await` is not magic. The code after `await` is the same as `.then(() => the code after)`. That is why `5` lines up behind `3` and comes out before `2`, which is a task. How `await` cuts a function in two is covered in [[js-promise-and-async-await]], and tips for getting the order right are in [[js-async-await-cheatsheet]].
 
 ## Relationship with Rendering: A Long Task Drops Frames
 
 The browser normally tries to draw 60 frames per second (once every ~16.6ms). But rendering can only slip in **between tasks**. If a single task runs longer than 16.6ms, the screen cannot update during that time and **frames are dropped (jank).**
 
 ```js
-// Hog the main thread for 200ms → clicks and scrolling freeze meanwhile
+// Hog the main thread for 200ms.
+// Clicks get no response meanwhile.
 const end = Date.now() + 200;
 while (Date.now() < end) {}
 ```
@@ -176,33 +191,32 @@ The microtask queue is processed "until it is completely empty." But if a microt
 
 ```js
 function spin() {
-  Promise.resolve().then(spin); // endlessly re-queues itself
+  // endlessly re-queues itself
+  Promise.resolve().then(spin);
 }
 spin();
-// Rendering and setTimeout never get their turn → the tab freezes
 ```
 
-The event loop moves on to rendering and the next task **only after** the microtasks are fully drained. So if microtasks are created infinitely, every later stage starves. If you need to break a repeated job into small pieces, you should yield with a task (`setTimeout`) instead of a microtask, so rendering gets a chance.
+Rendering and `setTimeout` never get their turn, so the tab freezes. To break a repeated job into pieces and give the screen a chance, you have to **yield with a task**, not a microtask.
+
+- `setTimeout(fn, 0)`: works everywhere, but the rest of the job goes to the back of the task queue.
+- `await scheduler.yield()`: puts the rest of the job ahead of other similar tasks. It works from Chrome 129 and Firefox 142, but Safari does not support it yet, so you need a `setTimeout` fallback.
 
 ## Common Misconceptions
 
-- **Misconception**: "JS is single-threaded, so it can't do async." → **Reality**: Only the engine's execution channel is single; the browser handles waiting work in parallel. That is exactly why async is possible.
-- **Misconception**: "setTimeout(fn, 0) runs right away." → **Reality**: It goes into the task queue and waits for the current synchronous code to finish. A minimum delay is attached, too.
-- **Misconception**: "await halts the code and blocks the thread." → **Reality**: await suspends the function and hands control back. Other code runs in the meantime, and the rest resumes as a microtask.
-- **Misconception**: "Promises run on a new thread." → **Reality**: A Promise's callback also ultimately runs on the same call stack, as a microtask. It is not a separate thread.
+- **"await blocks the thread."** Only that function pauses. It hands control back, other code runs, and the rest resumes as a microtask.
+- **"Promises run on a new thread."** A Promise's callback runs on the same call stack. There is no separate thread.
 
 ## Check Yourself
 
-- Why does the fact that there is a single call stack prevent the "DOM concurrency problem"?
-- What are the two reasons `setTimeout(fn, 0)` does not run immediately?
-- How is the processing of the task queue and the microtask queue asymmetric?
-- Can you trace the output order by hand when `console.log` / `setTimeout` / `Promise.then` / `await` are mixed together?
-- What happens on screen when a single task exceeds 16.6ms?
-- What are the conditions under which microtask starvation occurs, and how do you avoid it?
+- How do the task queue and the microtask queue differ in the way they are emptied?
+- Can you write code where a `then` callback comes out after a `setTimeout` callback?
+- Why does the screen still freeze if you split a long job with `Promise.resolve().then()`?
 
 ## Related Notes
 
 - [[js-promise-and-async-await]]
+- [[js-async-await-cheatsheet]]
 - [[browser-rendering-pipeline]]
 - [[js-v8-under-the-hood]]
 - [[frontend-javascript]]
@@ -212,4 +226,5 @@ The event loop moves on to rendering and the next task **only after** the microt
 - [The event loop - MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Execution_model)
 - [In depth: Microtasks and the JavaScript runtime environment - MDN](https://developer.mozilla.org/en-US/docs/Web/API/HTML_DOM_API/Microtask_guide/In_depth)
 - [Using microtasks in JavaScript with queueMicrotask() - MDN](https://developer.mozilla.org/en-US/docs/Web/API/HTML_DOM_API/Microtask_guide)
+- [Optimize long tasks - web.dev](https://web.dev/articles/optimize-long-tasks)
 - [Tasks, microtasks, queues and schedules - Jake Archibald](https://jakearchibald.com/2015/tasks-microtasks-queues-and-schedules/)

@@ -1,6 +1,7 @@
 ---
 title: 'React'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend'
 tags: ['frontend', 'react']
@@ -23,8 +24,9 @@ React를 "쓸 줄 아는 것"과 React가 "왜 그렇게 설계됐는지 아는 
 
 ### 내부 동작을 알면 보이는 실전 패턴
 
-- [[react-you-might-not-need-an-effect|useEffect가 필요 없을지도: 파생·조정·구독의 세 갈래]]
-- [[react-hydration-and-flicker|하이드레이션과 깜빡임: mounted 패턴은 왜 한 박자 늦는가]]
+- [[react-you-might-not-need-an-effect|useEffect가 필요 없을지도: 파생·초기화·조정·구독의 네 갈래]]
+- [[react-strict-mode-cleanup-and-effect-once|Strict Mode Cleanup와 useEffectOnce: 한 번만 실행하려다 다시는 못 하는 함정]]
+- [[react-hydration-and-flicker|하이드레이션과 깜빡임: 첫 화면은 서버 HTML이 그린다]]
 - [[react-error-boundary-failure-isolation|Error Boundary: 하나의 위젯 실패가 전체 앱을 끌고 가지 않게 하기]]
 - [[react-testing-behavior-not-implementation|동작을 고정하는 테스트: 리팩터링이 두렵지 않으려면]]
 
@@ -33,10 +35,13 @@ React를 "쓸 줄 아는 것"과 React가 "왜 그렇게 설계됐는지 아는 
 Virtual DOM → Fiber → 훅 → 배칭 → 메모이제이션 순서로 읽으면
 "무엇을 비교하나 → 어떻게 일정을 관리하나 → 상태는 어디에 사나 → 언제 다시 그리나 → 어떻게 줄이나"로 이어진다.
 
-내부 동작을 다 읽었다면 실전 패턴으로 넘어간다. 배칭에서 배운 렌더/커밋/paint 구분이
-"effect로 상태를 보정하면 왜 한 프레임 늦는가"(useEffect 노트)와
-"mounted 패턴이 왜 깜빡이는가"(하이드레이션 노트)의 답이 되고,
-그 리팩터링을 안심하고 할 수 있게 해주는 토대가 테스트 노트다.
+내부 동작을 다 읽었다면 실전 패턴으로 넘어간다. Virtual DOM 노트에서 본 "렌더 → 비교 → 커밋" 순서가 여기서 다시 쓰인다.
+
+- **useEffect 노트**: effect는 커밋 뒤에 돈다. 그래서 effect로 상태를 보정하면 보정 전 화면이 먼저 보일 수 있다.
+- **Strict Mode 노트**: effect를 쓰기로 했다면 만드는 코드와 지우는 코드를 짝으로 써야 한다.
+- **하이드레이션 노트**: 첫 방문의 화면은 React가 아니라 서버 HTML이 그린다. mounted 패턴의 빈칸은 여기서 나온다.
+- **Error Boundary 노트**: 렌더가 실패했을 때 어디까지 번지게 둘지 정한다.
+- **테스트 노트**: 이런 리팩터링을 안심하고 할 수 있게 해 준다.
 
 자바스크립트 기반기가 필요하면 [[frontend-javascript|자바스크립트 동작 원리]]를 먼저 보는 것을 권한다.
 특히 훅을 이해하려면 [[js-closure-and-scope|클로저]]가 선행 지식이다.

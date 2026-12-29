@@ -1,205 +1,103 @@
 ---
 title: 'React Native animations and gestures'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'animation', 'gesture', 'reanimated']
 ---
 
-On the web, one line of CSS transition was enough. In RN you need to be more explicit, and the recurring theme is **keeping animation logic off the JS thread**.
+What took one line of CSS transition on the web had to be spelled out more explicitly in RN. Now that Reanimated 4 supports the CSS way, simple transitions feel much like the web. The key point hasn't changed, though: run the animation **without going through the JS thread**.
 
-> Start at [[react-native-basics-for-react-devs|RN basics]] if you're new.
+> Start at [[react-native-basics-for-react-devs|RN basics]]. This note is based on RN 0.88, Reanimated 4.7, and Gesture Handler 3.3.
+
+## Which one to use
+
+| What you want to do                          | Pick                                       |
+| -------------------------------------------- | ------------------------------------------ |
+| Fade or resize when state changes            | Reanimated's CSS transitions               |
+| Follow a finger or a scroll                  | Reanimated shared values + Gesture Handler |
+| Expand, add or remove list items in one shot | `LayoutAnimation`                          |
+| Fix `Animated` in older code                 | Check `useNativeDriver` first              |
+
+In practice, **new code is almost always Reanimated**.
 
 ## The big picture — why you must avoid the JS thread
 
 An RN app typically runs on two threads.
 
-- **JS thread** — React logic, API calls, touch handling
-- **UI thread (main)** — actual rendering, native animations, scrolling
+- **JS thread** — React logic, API calls, touch handlers
+- **UI thread (main)** — actual rendering, scrolling, native animations
 
-Each frame is 16.67ms (60fps). If the JS thread computes a new value and sends it to UI each frame, **the animation freezes the moment JS gets blocked**. So the entire story of RN animation is: push as much as possible onto the UI thread.
+Say you press a button and the JS thread does heavy work for 200ms. At 60fps, 12 frames go by in that time. Meanwhile, this is what happens on screen.
 
-See [[react-native-performance-and-debugging|performance and debugging]] for the deeper thread model.
+- **A box moved by JS passing a value every frame** stops, then jumps to a later position once the work ends.
+- **A box handed over to the UI thread** keeps moving smoothly.
+- **Another button pressed in the meantime** gets its `onPress` only after the work ends.
 
-## Four APIs — pick one
+So the entire story of RN animation is keeping it from going through JS on every frame. Symptoms and diagnosis per thread are in the [[react-native-performance-and-debugging|performance and debugging]] note.
 
-| API                                    | Origin  | When to use                                                  |
-| -------------------------------------- | ------- | ------------------------------------------------------------ |
-| `Animated`                             | Core    | Simple fade / slide / scale                                  |
-| `LayoutAnimation`                      | Core    | Layout-property transitions in one shot                      |
-| `react-native-reanimated`              | Library | Complex interactions, gesture-driven (the de facto standard) |
-| CSS-like (e.g. NativeWind transitions) | Library | Tailwind-style + simple transitions                          |
+## Reanimated
 
-In practice, **new code is almost always Reanimated**. Core `Animated` is for simple cases and legacy maintenance.
+`react-native-reanimated` runs animation code directly on the UI thread. Reanimated 4 only runs on the New Architecture, and you have to install `react-native-worklets` alongside it.
 
-## Animated — the core API
+```bash
+npx expo install react-native-reanimated react-native-worklets
+```
 
-The fundamentals: three motion types (timing/spring/decay) and an `Animated.Value` that you bind to a component's style.
+### When state changes — CSS transitions
+
+As on the web, you only write "what, for how long" and change the value through state.
 
 ```tsx
-import { Animated, Easing } from 'react-native';
-import { useEffect, useRef } from 'react';
+import Animated from 'react-native-reanimated';
 
-export function FadeIn({ children }) {
-  const opacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 300,
-      easing: Easing.out(Easing.ease),
-      useNativeDriver: true,
-    }).start();
-  }, [opacity]);
-
-  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
+export function Panel({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
+  return (
+    <Animated.View
+      style={{
+        opacity: isOpen ? 1 : 0,
+        height: isOpen ? 200 : 0,
+        transitionProperty: ['opacity', 'height'],
+        transitionDuration: 300,
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
 }
 ```
 
-### Motion types
+Leave out `transitionDuration` and nothing animates. The docs discourage `transitionProperty: 'all'` for performance reasons, so list only the properties that change.
 
-```ts
-Animated.timing(value, { toValue, duration, easing }); // time-based
-Animated.spring(value, { toValue, friction, tension }); // physics
-Animated.decay(value, { velocity, deceleration }); // inertia
-```
+### When following a finger — shared values
 
-### Composition
+When a value changes every frame, as in a drag or a scroll, state can't keep up. Three pieces come in here.
 
-```ts
-Animated.sequence([a1, a2]).start(); // run serially
-Animated.parallel([a1, a2]).start(); // run together
-Animated.stagger(100, [a1, a2, a3]).start(); // 100ms apart
-```
+- **`useSharedValue`** — a value both threads share. Changing `.value` does not cause a re-render.
+- **`useAnimatedStyle`** — a function that builds a style from shared values. It runs again on the UI thread when they change.
+- **worklet** — a function that runs on the UI thread. A Babel plugin turns the functions you pass to the hooks above into worklets.
 
-### Mapping values (interpolate)
+To move a value smoothly, wrap it in `withTiming` (time) or `withSpring` (physics), and combine them with `withSequence`, `withRepeat`, and `withDelay`.
 
-```ts
-const scale = scrollY.interpolate({
-  inputRange: [0, 100],
-  outputRange: [1, 0.8],
-  extrapolate: 'clamp',
-});
-```
+## Gesture Handler — touch and gestures
 
-Strings work too — colors and values-with-units.
-
-```ts
-const color = progress.interpolate({
-  inputRange: [0, 1],
-  outputRange: ['#ff0000', '#00ff00'],
-});
-```
-
-### `useNativeDriver: true` is the magic
-
-With `useNativeDriver: true`, the animation config is shipped to native once, and **the JS thread is no longer involved**. JS can freeze and the animation still plays.
-
-**Catch**: only works on `transform` and `opacity`. Layout properties like width/height/padding can't (Flexbox needs to be recomputed).
+`react-native-gesture-handler` is a native gesture system that replaces RN's built-in PanResponder. It pairs with Reanimated.
 
 ```tsx
-// ✅ native driver works
-<Animated.View style={{ opacity, transform: [{ scale }, { translateX }] }} />
-
-// ❌ falls back to JS driver
-<Animated.View style={{ width: animatedWidth }} />
-```
-
-If layout actually needs to change, reach for `LayoutAnimation` or Reanimated.
-
-### Scroll-linked animations
-
-```tsx
-const scrollY = useRef(new Animated.Value(0)).current;
-
-<Animated.ScrollView
-  onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
-  scrollEventThrottle={16}
->
-  ...
-</Animated.ScrollView>;
-
-// Drive header opacity or parallax with scrollY
-const headerOpacity = scrollY.interpolate({
-  inputRange: [0, 100],
-  outputRange: [1, 0],
-  extrapolate: 'clamp',
-});
-```
-
-## LayoutAnimation — when the layout itself changes
-
-For state changes that naturally affect size/position. A single line attaches a transition to all layout changes in the next render.
-
-```tsx
-import { LayoutAnimation, UIManager, Platform } from 'react-native';
-
-if (Platform.OS === 'android') {
-  UIManager.setLayoutAnimationEnabledExperimental?.(true);
-}
-
-function toggle() {
-  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  setExpanded(v => !v);
-}
-```
-
-Good fits:
-
-- "Show more" expansions
-- Adding/removing list items
-- Card height changes
-
-Downside: **low control**. Every layout change in that render gets the same animation — you can't tune them individually.
-
-## Reanimated — the industry standard
-
-`react-native-reanimated` runs animation code **directly on the UI thread** rather than on the JS thread. Maintaining 60fps is much easier, and gesture-driven motion feels natural.
-
-The core idea: `'worklet'` functions + `useSharedValue` / `useAnimatedStyle`.
-
-```tsx
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, withSpring } from 'react-native-reanimated';
-
-export function FadeIn({ children }) {
-  const opacity = useSharedValue(0);
-
-  useEffect(() => {
-    opacity.value = withTiming(1, { duration: 300 });
-  }, [opacity]);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  return <Animated.View style={style}>{children}</Animated.View>;
-}
-```
-
-### Why Reanimated wins
-
-- Layout properties (width/height etc.) can hit 60fps too
-- Plays beautifully with gestures (next section)
-- `useSharedValue` lives in native memory — doesn't cause re-renders
-- Expressive API (`withSequence`, `withRepeat`, `withDelay`, `cancelAnimation`, …)
-
-If you start a new RN project, install Reanimated from day one. Expo projects usually already have it.
-
-## Gesture Handler — touches and gestures
-
-`react-native-gesture-handler` replaces RN's `PanResponder` with a native gesture system. Reanimated's partner in crime.
-
-```tsx
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useSharedValue, useAnimatedStyle } from 'react-native-reanimated';
+import { StyleSheet } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 export function Draggable() {
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
 
-  const pan = Gesture.Pan().onChange(e => {
-    translateX.value += e.changeX;
-    translateY.value += e.changeY;
+  const pan = usePanGesture({
+    onUpdate: e => {
+      translateX.value += e.changeX;
+      translateY.value += e.changeY;
+    },
   });
 
   const style = useAnimatedStyle(() => ({
@@ -212,63 +110,125 @@ export function Draggable() {
     </GestureDetector>
   );
 }
-```
 
-Available gestures:
-
-- `Pan` — drag
-- `Tap` — tap (single/double/N times)
-- `LongPress`
-- `Pinch` — two-finger zoom
-- `Rotation`
-- `Fling` — swipe-and-release
-
-You can combine them (`Gesture.Race`, `Gesture.Simultaneous`, `Gesture.Exclusive`).
-
-## Common pitfalls
-
-### "Animation is choppy"
-
-Most likely causes, in order:
-
-1. `useNativeDriver: true` is missing
-2. You're looking at a dev build (see [[react-native-performance-and-debugging|performance note]])
-3. Heavy JS work runs every frame
-4. You're trying to native-drive a layout property (not possible)
-
-### "Refs don't behave"
-
-`Animated.View` is `Animated.createAnimatedComponent(View)`, so children needing refs may need forwarding. Usually using `Animated.View` directly is enough.
-
-### "console.log inside a Reanimated worklet doesn't show"
-
-Worklets run on the UI thread — logging is handled separately. Use `runOnJS` to bounce back to JS for logging.
-
-```ts
-import { runOnJS } from 'react-native-reanimated';
-
-const pan = Gesture.Pan().onChange(e => {
-  translateX.value += e.changeX;
-  runOnJS(setLog)(`x=${translateX.value}`);
+const styles = StyleSheet.create({
+  box: { width: 80, height: 80, borderRadius: 16, backgroundColor: 'tomato' },
 });
 ```
 
-## Decision guide
+`changeX` is the distance moved since the previous event. Each time the finger moves, `onUpdate` changes the value on the UI thread, and the style is recomputed on the UI thread too. The JS thread never gets involved.
 
-- Simple fade/scale/slide → `Animated` + `useNativeDriver: true`
-- A layout toggle → `LayoutAnimation`
-- Anything gesture-driven or 60fps-critical → `Reanimated` + Gesture Handler
-- New project? Install Reanimated from the start
+The top of the app has to be wrapped in `GestureHandlerRootView`. Forget it and a development build throws `GestureDetector must be used as a descendant of GestureHandlerRootView`.
+
+### Gesture hooks
+
+- `usePanGesture` — drag
+- `useTapGesture` — tap (including double tap)
+- `useLongPressGesture` — long press
+- `usePinchGesture` — two-finger zoom
+- `useRotationGesture` — rotation
+- `useFlingGesture` — fling
+
+To use several together, decide how they relate and group them.
+
+- `useCompetingGestures` — only the first one recognized survives
+- `useSimultaneousGestures` — recognized at the same time (rotate while zooming)
+- `useExclusiveGestures` — the ones listed first take priority (double tap, then tap)
+
+The builder in older code, like `Gesture.Pan().onChange(...)`, is deprecated as of 3.x. It still works but is going to be removed. The hooks have no `onChange`, and `changeX` and `changeY` moved to `onUpdate`.
+
+### Changing React state from a worklet
+
+A worklet runs on the UI thread, so it can't call a JS function like `setState` directly. Hand it to the JS thread with `scheduleOnRN`.
+
+```tsx
+import { scheduleOnRN } from 'react-native-worklets';
+
+const pan = usePanGesture({
+  onUpdate: e => {
+    translateX.value += e.changeX;
+  },
+  onDeactivate: () => {
+    scheduleOnRN(setSavedX, translateX.value);
+  },
+});
+```
+
+Call it every frame and you depend on the JS thread again, so only hand things over at the moments you need, like when the finger lifts. `runOnJS(setSavedX)(value)` in older code does the same thing, but it is deprecated in Reanimated 4.
+
+## LayoutAnimation — when the whole layout changes at once
+
+Call one line right before changing state, and every layout change in the next render gets a transition.
+
+```tsx
+import { LayoutAnimation } from 'react-native';
+
+function toggle() {
+  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  setExpanded(v => !v);
+}
+```
+
+It suits "show more" expansions, adding or removing list items, and card height changes. The downside is **low control**. It applies equally to every change in that render, so giving each one its own motion is hard.
+
+Older code often comes with `UIManager.setLayoutAnimationEnabledExperimental(true)` for Android. It does nothing on the New Architecture, so you can delete it. Only apps on RN 0.81 or earlier using the old architecture need it.
+
+## When you meet Animated in older code
+
+There is less reason to pick core `Animated` for new work, but existing code has plenty of it.
+
+```tsx
+import { useEffect } from 'react';
+import { Animated, useAnimatedValue } from 'react-native';
+
+export function FadeIn({ children }: { children: React.ReactNode }) {
+  const opacity = useAnimatedValue(0);
+
+  useEffect(() => {
+    Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+  }, [opacity]);
+
+  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
+}
+```
+
+These are about all the names you need to read it.
+
+- `timing` / `spring` / `decay` — move a value by time, physics, or inertia
+- `sequence` / `parallel` / `stagger` — run in order, together, or at intervals
+- `interpolate` — turn a value between 0 and 1 into a size or a color
+- `Animated.event` — connect an event value like the scroll position directly
+
+### useNativeDriver is the key
+
+With `useNativeDriver: true`, the animation config goes to native once at the start, and **after that it doesn't pass through the JS thread.** Leave it out and you get a warning and it runs on JS.
+
+Which properties can run natively depends on the version.
+
+| RN version | Properties that move with `useNativeDriver: true`                      |
+| ---------- | ---------------------------------------------------------------------- |
+| 0.88       | Ones unrelated to layout: `transform`, `opacity`, colors, corner radii |
+| From 0.89  | Those plus `width`, `height`, `margin`, `padding`, and so on           |
+
+Passing `true` for `width` on 0.88 does not fall back to JS automatically. It logs the error `Style property 'width' is not supported by native animated module`. Pass `false` yourself or move to Reanimated.
+
+## When an animation stutters
+
+1. Check whether it also stutters in a release build. Development builds are slow to begin with.
+2. Check whether it goes through JS every frame. `setState` in a scroll or gesture handler and `useNativeDriver: false` are the usual culprits.
+3. If it runs on the UI thread and still stutters, check whether you are animating layout properties. `top` or `width` recomputes layout on every frame, so switch to `transform` where you can.
+
+If you want to look inside a worklet, just use `console.log`. The library now forwards it to the JS console.
 
 ## Related notes
 
 - [[react-native-basics-for-react-devs|RN basics]]
-- [[react-native-performance-and-debugging|RN performance and debugging]] — JS/UI thread model
+- [[react-native-performance-and-debugging|RN performance and debugging]] — diagnosis by JS/UI thread
 - [[react-native-conventions|RN conventions and pitfalls]]
-- [[frontend]]
 
 ## References
 
-- [Animations — React Native (official)](https://reactnative.dev/docs/animations)
-- [Reanimated docs](https://docs.swmansion.com/react-native-reanimated/)
-- [Gesture Handler docs](https://docs.swmansion.com/react-native-gesture-handler/)
+- [CSS Transitions - Reanimated](https://docs.swmansion.com/react-native-reanimated/docs/css-transitions/transition-property/)
+- [Upgrading to Gesture Handler 3](https://docs.swmansion.com/react-native-gesture-handler/docs/guides/upgrading-to-3/)
+- [Animations - React Native](https://reactnative.dev/docs/animations)
+- [React Native 0.89 - Shared Animation Backend](https://reactnative.dev/blog/2026/12/09/react-native-0.89)

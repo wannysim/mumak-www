@@ -1,7 +1,7 @@
 ---
 title: 'Browser Rendering Pipeline'
 created: '2026-02-06'
-updated: '2026-05-19'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-browser'
 tags: ['browser', 'performance', 'frontend', 'rendering']
@@ -9,83 +9,87 @@ tags: ['browser', 'performance', 'frontend', 'rendering']
 
 How browsers turn HTML into pixels. Every frontend developer should know this.
 
+> One-line summary: **The screen is drawn in the order Layout → Paint → Composite, and the earlier the step you touch, the more work there is. `transform` and `opacity` animations are smooth because they redo only the last step, and they do it off the main thread.**
+
 ## Critical Rendering Path
 
-From HTML to pixels:
+This is how HTML becomes pixels.
 
-```
-HTML → DOM → CSSOM → Render Tree → Layout → Paint → Composite
-```
+1. Read the HTML and build the **DOM**.
+2. Read the CSS and build the **CSSOM**, separately from the DOM.
+3. Combine the two into the **Render Tree**.
+4. **Layout**: calculate positions and sizes.
+5. **Paint**: fill in colors, text, and shadows.
+6. **Composite**: stack the painted layers into one screen.
 
 ### 1. Parsing
 
-**DOM Tree**: Parse HTML into Document Object Model
+The HTML and CSS below become the DOM and the CSSOM.
 
 ```html
 <body>
-  <div class="container">
-    <p>Hello</p>
-  </div>
+  <p>Hello</p>
+  <p class="hidden">Hidden text</p>
 </body>
 ```
 
-**CSSOM Tree**: Parse CSS into CSS Object Model
-
 ```css
-.container {
-  width: 100%;
-}
 p {
   color: black;
 }
+.hidden {
+  display: none;
+}
 ```
+
+The DOM contains both `<p>` elements. The CSSOM contains the rules "`p` is black" and "`.hidden` is not displayed."
 
 ### 2. Render Tree
 
-Combine DOM + CSSOM into a tree of **visible elements only**.
+Combine the DOM and CSSOM, and keep only the **elements that will actually be drawn**. In the example above, only "Hello" is left.
 
-- `display: none` elements are excluded
-- `visibility: hidden` elements are included (they take space)
+- `display: none` elements are left out.
+- `visibility: hidden` elements stay. You can't see them, but they still take up space.
 
 ### 3. Layout (Reflow)
 
-Calculate the **exact position and size** of each element.
+Calculate the **exact position and size** of each element. This is where a value like `width: 50%` becomes pixels.
 
-- Convert % values based on viewport
-- Calculate box model (margin, padding, border)
-- Determine relative positions
-
-**Expensive operation**. One element change can affect children, siblings, and parents.
+It is an **expensive operation**. Changing one element can affect its children, siblings, and parents.
 
 ### 4. Paint
 
-Draw the calculated layout into **actual pixels**.
-
-- Background colors, borders, shadows
-- Text, images
-- Layer order based on z-index
+Fill in background colors, borders, shadows, text, and images at the calculated positions. The browser may split this across several **layers** instead of painting the whole screen on one sheet.
 
 ### 5. Composite
 
-**Merge layers** into the final screen.
+Stack the layers in order to make the final screen. The GPU helps with this.
 
-- `transform`, `opacity` get promoted to separate layers
-- GPU handles layer compositing
+The browser decides which elements get a layer of their own. Typical cases are elements whose `transform` or `opacity` is **being animated**, and elements with `will-change: transform` or `translateZ(0)`. An element that just sits there with a value like `transform: translateX(10px)` usually doesn't get one. Every layer costs memory.
 
-## Performance Perspective
+## Performance: What You Change Decides Where the Work Restarts
 
-Different CSS properties trigger different stages:
+| Property you change              | Steps that run again       |
+| -------------------------------- | -------------------------- |
+| `width`, `height`, `left`, `top` | Layout → Paint → Composite |
+| `background-color`               | Paint → Composite          |
+| `transform`, `opacity`           | Composite                  |
 
-| Property           | Layout | Paint | Composite |
-| ------------------ | ------ | ----- | --------- |
-| `width`, `height`  | O      | O     | O         |
-| `background-color` | -      | O     | O         |
-| `transform`        | -      | -     | O         |
-| `opacity`          | -      | -     | O         |
+The last row applies when the element has its own layer. During an animation, the browser creates that layer for you.
 
 **Key insight**: Use only `transform` and `opacity` for animations.
 
-See [CSS Animation Performance](/en/articles/css-animation-performance.mdx) for practical example.
+The number of steps isn't the only reason. **A different thread does the work.**
+
+Layout runs on the **main thread**, the same one that runs JavaScript. Composite runs on the **compositor thread**. So while heavy JS is running, a `left` animation freezes, but a CSS animation or transition on `transform` keeps going.
+
+<RenderPipeline>
+  Both boxes use CSS animations. The button really blocks this page's main thread for 1 second.
+</RenderPipeline>
+
+If your JS sets `element.style.transform` on every frame, that code runs on the main thread. It skips Layout, but it still freezes when the main thread is blocked.
+
+For a real case of moving a progress bar from `width` to `transform`, see [CSS Animation Performance](/en/articles/css-animation-performance.mdx).
 
 ## Things That Trigger Layout
 
@@ -94,16 +98,26 @@ See [CSS Animation Performance](/en/articles/css-animation-performance.mdx) for 
 - Position changes (`top`, `left`, `position`)
 - Font changes
 - Window resize
-- **Reading offsetWidth, scrollTop** (forced synchronous layout)
+- Reading `offsetWidth`, `scrollTop`, and so on **right after** changing styles (forced synchronous layout)
+
+Browsers normally collect changes and do Layout once. But if you ask for a size right after a change, the browser has to do Layout on the spot to give you a correct answer.
 
 ## Optimization Tips
 
-1. **Minimize DOM manipulation**: Batch changes (DocumentFragment, classList)
-2. **Avoid forced synchronous layout**: Don't read layout properties right after style changes
-3. **Use will-change**: Hint the browser about upcoming changes
-4. **Animate with transform**: Leverage GPU acceleration
+1. **Don't mix reads and writes.** Read all the sizes first, then change the styles.
+2. **Move things with `transform`.** Use `translateX` instead of `left`, and `scaleX` instead of `width`.
+3. **Treat `will-change` as a last resort.** Add it only after confirming something is slow, and only while it's needed. Scattering it around just adds layers and uses memory.
+
+## Related Notes
+
+- [[browser-script-loading]]
+- [[js-event-loop]]
+- [[core-web-vitals]]
 
 ## Resources
 
-- [Rendering Performance - web.dev](https://web.dev/rendering-performance/)
-- [CSS Triggers](https://csstriggers.com/)
+- [Rendering performance - web.dev](https://web.dev/articles/rendering-performance)
+- [Stick to compositor-only properties and manage layer count - web.dev](https://web.dev/articles/stick-to-compositor-only-properties-and-manage-layer-count)
+- [Avoid large, complex layouts and layout thrashing - web.dev](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing)
+- [Inside look at modern web browser (part 3) - Chrome for Developers](https://developer.chrome.com/blog/inside-browser-part3)
+- [will-change - MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/will-change)

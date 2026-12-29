@@ -1,6 +1,15 @@
 import type { MDXComponents } from 'mdx/types';
 import { isValidElement, type ReactNode } from 'react';
 
+import {
+  EventLoopSteps,
+  StateQueue,
+  CorsRequest,
+  RefreshRotation,
+  HttpVersions,
+  RenderPipeline,
+  ListKeys,
+} from '@/src/features/code-figures';
 import { CurveEndpoints, Histogram, RgbCurve, ToneCurve } from '@/src/features/photo-figures';
 import { Link } from '@/src/shared/config/i18n';
 import { EXTERNAL_LINK_REL, isExternalHref, isInAppHref, normalizeMdxInAppHref } from '@/src/shared/lib/url';
@@ -104,7 +113,7 @@ export const mdxComponents: MDXComponents = {
       <code className={className}>{children}</code>
     ) : (
       // 인라인 코드
-      <code className="px-1.5 py-0.5 bg-muted rounded text-sm font-mono">{children}</code>
+      <code className="px-1.5 py-0.5 bg-muted rounded text-sm font-mono wrap-break-word">{children}</code>
     ),
   // Prism 스타일 유지, 기본 레이아웃만 적용
   pre: ({ children, className, style }) => (
@@ -127,10 +136,17 @@ export const mdxComponents: MDXComponents = {
   // Custom components
   ContentImage,
   CurveEndpoints,
+  EventLoopSteps,
+  CorsRequest,
+  RefreshRotation,
+  HttpVersions,
+  RenderPipeline,
+  ListKeys,
   Histogram,
   ImageZoom,
   RgbCurve,
   SocialLinks,
+  StateQueue,
   ToneCurve,
   // Garden wikilink components
   WikiLink,

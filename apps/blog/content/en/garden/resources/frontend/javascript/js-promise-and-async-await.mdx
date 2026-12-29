@@ -1,6 +1,7 @@
 ---
 title: 'Promise and async/await: How Asynchronous Code Looks Synchronous'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'promise', 'async']
@@ -21,7 +22,7 @@ getUser(1, (err, user) => {
     if (err) return handle(err);
     getComments(posts[0].id, (err, comments) => {
       if (err) return handle(err);
-      render(comments); // the tip of the pyramid
+      render(comments); // tip of the pyramid
     });
   });
 });
@@ -33,13 +34,13 @@ The problem isn't the indentation but the **inversion of control**. Since you ha
 
 A Promise is in one of three states.
 
-```
-                 resolve(value)
-            ┌──────────────────▶  fulfilled (success)
- pending ───┤
- (undecided)└──────────────────▶  rejected  (failure)
-                 reject(error)
-```
+| State       | When                                           | Holds       |
+| ----------- | ---------------------------------------------- | ----------- |
+| `pending`   | when it is first created                       | nothing yet |
+| `fulfilled` | when `resolve` gets a plain value              | the value   |
+| `rejected`  | when `reject` is called or the executor throws | the reason  |
+
+Passing another Promise to `resolve` does not make it `fulfilled` right away. It stays `pending` until that Promise settles, then follows its result.
 
 The core design rule: **it transitions from `pending` to either `fulfilled` or `rejected` exactly once, and once settled, the state and value never change again.**
 
@@ -52,7 +53,7 @@ This is the real reason chaining works. `.then` doesn't merely register a callba
 ```js
 const p1 = Promise.resolve(1);
 const p2 = p1.then(x => x + 1);
-console.log(p1 === p2); // false — a new Promise every time
+console.log(p1 === p2); // false
 ```
 
 What value that new Promise settles to depends on what the callback returns.
@@ -67,10 +68,12 @@ Thanks to the third branch, an error thrown inside `.then` isn't lost and flows 
 
 ```js
 getUser(1)
-  .then(user => getPosts(user.id)) // returns a Promise → waits automatically
+  // return a Promise and it waits for you
+  .then(user => getPosts(user.id))
   .then(posts => getComments(posts[0].id))
   .then(comments => render(comments))
-  .catch(handle); // an error from any stage ends up here
+  // an error from any stage lands here
+  .catch(handle);
 ```
 
 ## Promise Callbacks Are Microtasks — Even If Already Settled, They Don't Run Synchronously
@@ -105,29 +108,31 @@ This is the key question. In the following code, does `await` stop the thread? T
 ```js
 async function load() {
   console.log('1');
-  const user = await getUser(); // does it "pause" here?
+  // does it "pause" here?
+  const user = await getUser();
   console.log('3');
   return user;
 }
 console.log('0');
 load();
-console.log('2'); // the output is 0 1 2 3
+console.log('2');
+// Output: 0 → 1 → 2 → 3
 ```
 
-`console.log('2')` comes out before `'3'`. That order would be impossible if the thread truly stopped. Here's what actually happens. When `await` is hit, function execution is **cut at that point** and returns, handing control back to the caller. The rest (from `console.log('3')` to the end) becomes a **`.then` callback** registered on the result of `getUser()`. You can think of it as transforming roughly into this, and that's accurate.
+`console.log('2')` comes out before `'3'`. That order would be impossible if the thread truly stopped. Here's what actually happens. When `await` is hit, function execution is **cut at that point** and returns, handing control back to the caller. The rest (from `console.log('3')` to the end) becomes a **`.then` callback** registered on the result of `getUser()`. You can picture it rewritten like this.
 
 ```js
 function load() {
   console.log('1');
   return getUser().then(user => {
-    // ← everything after await goes into the callback
+    // everything after await moves in here
     console.log('3');
     return user;
   });
 }
 ```
 
-So `await` isn't "pausing" but **"deferring the rest into the future."** The accurate mental model is a generator. Just as `yield` lets a function step out for a while and then step back in, an async function steps out at the `await` point and resumes from there once the result is ready. It preserves local variables and the position and then restores them — it doesn't hold onto the thread. This idea of "preserve, then restore" resembles the way a closure captures variables — see [[js-closure-and-scope]].
+So `await` isn't "pausing" but **"deferring the rest into the future."** A generator is a close mental model. Just as `yield` lets a function step out for a while and then step back in, an async function steps out at the `await` point and resumes from there once the result is ready. It preserves local variables and the position and then restores them — it doesn't hold onto the thread. This idea of "preserve, then restore" resembles the way a closure captures variables — see [[js-closure-and-scope]].
 
 ## Error Propagation — Why `try/catch` Works in Async Code
 
@@ -136,7 +141,8 @@ In the callback days, `try/catch` couldn't catch asynchronous errors. By the tim
 ```js
 try {
   setTimeout(() => {
-    throw new Error('!'); // not caught by this catch
+    // not caught by the catch below
+    throw new Error('!');
   }, 0);
 } catch (e) {
   /* unreachable */
@@ -148,15 +154,32 @@ In async/await, if the Promise you `await`ed is rejected, that rejection **comes
 ```js
 async function load() {
   try {
-    const user = await getUser(); // if rejected, converts to a throw here
+    // a rejection turns into a throw here
+    const user = await getUser();
     return user;
   } catch (e) {
-    handle(e); // caught just like in synchronous code
+    handle(e); // caught like sync code
   }
 }
 ```
 
 Error handling that used to be scattered across `.then(...).catch(...)` has returned to the exact same shape as synchronous code — and this is the single biggest way async/await improved readability.
+
+One spot trips people up often. If you return a Promise from inside `try` without `await`, the `catch` never sees the failure.
+
+```js
+async function load() {
+  try {
+    // a failure here skips the catch;
+    // return await getUser() is caught
+    return getUser();
+  } catch (e) {
+    handle(e);
+  }
+}
+```
+
+A rejection comes back to life as a throw only at an `await`. Without one, the `try` block has already finished by handing over the Promise, and the rejection goes to whoever called `load()`.
 
 ## Sequential await vs Promise.all — The Accidental Serialization Trap
 
@@ -164,26 +187,37 @@ Look at this clean-looking but slow code. The three tasks are unrelated to one a
 
 ```js
 const a = await getA(); // 1 second
-const b = await getB(); // 1 second — starts only after a finishes
-const c = await getC(); // 1 second
-// 3 seconds total. Yet the three are unrelated to each other.
+const b = await getB(); // waits for a
+const c = await getC(); // waits for b
+// at 1 second each, 3 seconds in total
 ```
 
 When you write `await` after `await`, each task waits for the previous one to complete. It's a trap that serializes even tasks that don't depend on one another. To start them at the same time, you have to create the Promises first and wait for them all at once.
 
 ```js
-const [a, b, c] = await Promise.all([getA(), getB(), getC()]);
-// start all three at once → only as long as the slowest one (about 1 second)
+// Start all three at once.
+// Takes as long as the slowest (~1 second).
+const [a, b, c] = await Promise.all([
+  getA(),
+  getB(), // does not wait for a
+  getC(),
+]);
 ```
 
-The rule is simple. **If the previous result is needed as the next input, use sequential `await`; if they're unrelated, use `Promise.all`.** Here's a summary of similar combinator functions.
+The rule is simple. **If the previous result is needed as the next input, use sequential `await`; if they're unrelated, use `Promise.all`.**
 
-| Function             | When it settles                              | Result                           |
-| -------------------- | -------------------------------------------- | -------------------------------- |
-| `Promise.all`        | rejects immediately if any one rejects       | array of values if all succeed   |
-| `Promise.allSettled` | when all finish (success or failure)         | array of status objects for each |
-| `Promise.race`       | the first one to settle (success or failure) | the result of that one           |
-| `Promise.any`        | the first one to succeed                     | AggregateError if all fail       |
+Counting `Promise.all`, there are four functions for combining Promises, and they differ in what happens when one fails.
+
+| Function     | When it settles       | If one fails                 |
+| ------------ | --------------------- | ---------------------------- |
+| `all`        | when all succeed      | rejects at once              |
+| `allSettled` | when all finish       | records it and keeps waiting |
+| `race`       | when any one finishes | rejects if it was the first  |
+| `any`        | when any one succeeds | waits for the rest           |
+
+What you get back differs too: `all` gives an array of values, `allSettled` an array of objects describing each success or failure, and `race` and `any` a single value. `any` rejects, with an `AggregateError`, only when all of them fail.
+
+**None of the four stops work that has already started.** If `all` rejects at 0.5 seconds, a 1-second request still runs to the end and only its result is thrown away. Examples of handling failures separately are in [[js-async-await-cheatsheet]].
 
 ## Forgetting await, and Unhandled Rejections
 
@@ -191,31 +225,29 @@ Forgetting `await` isn't a compile error but a silent bug. The `save` below retu
 
 ```js
 async function save() {
-  writeToDB(); // missing await — the Promise is thrown away
-  return 'done'; // returns before the DB write finishes
+  writeToDB(); // missing await
+  // returns before the write finishes
+  return 'done';
 }
 ```
 
-Since no one received the Promise that `writeToDB()` threw, even if it fails, nothing catches it. When something is rejected but there's no `.catch` or `try/catch` to handle it anywhere, that's an **unhandled rejection**. Browsers detect it via `window.onunhandledrejection` and Node.js via `process.on('unhandledRejection')`, and recent Node terminates the process by default. Even for a "fire-and-forget" Promise, if it's intentional, it's safer to attach an explicit `.catch`.
+Since no one picked up the Promise that `writeToDB()` returned, even if it fails, nothing catches it. When something is rejected but there's no `.catch` or `try/catch` to handle it anywhere, that's an **unhandled rejection**. Browsers detect it via `window.onunhandledrejection` and Node.js via `process.on('unhandledRejection')`, and recent Node terminates the process by default. Even for a "fire-and-forget" Promise, if it's intentional, it's safer to attach an explicit `.catch`.
 
 ## Common Misconceptions
 
-- **Misconception: `await` stops the thread.** → It doesn't. It cuts the function at that point, defers the rest to a microtask, and control returns to the caller immediately. JS is single-threaded, so if it truly stopped, nothing else could run.
-- **Misconception: `.then` on an already-fulfilled Promise runs right away.** → It's always deferred to the next microtask. This is the consistency guarantee that prevents Zalgo, where execution timing gets mixed up.
-- **Misconception: async/await is faster than or a different mechanism from Promises.** → It's syntactic sugar layered on the same Promises. `await` reduces to registering a `.then`.
-- **Misconception: writing multiple lines of `await` is always natural.** → Sequentially `await`ing unrelated tasks accidentally serializes them and slows things down. Bundle independent tasks with `Promise.all`.
+- **"async/await is faster than Promises, or a different mechanism."** It's syntactic sugar layered on the same Promises. You can rewrite `await` as registering a `.then`.
+- **"When `Promise.all` fails, the other requests are cancelled."** Only their results are thrown away. To really stop them you need an `AbortController`.
 
 ## Check Yourself
 
-- Can you explain the output order of `console.log('A'); Promise.resolve().then(() => console.log('B')); console.log('C');` and the reason for it?
-- Why were Promises designed to be "immutable once settled," and why does "not running the callback synchronously even when already fulfilled" matter (Zalgo)?
-- How is the fact that `.then` returns a new Promise related to chaining? When the callback returns a value, returns a Promise, or throws, what happens to the next Promise in each case?
-- Can you explain `await` by rewriting it as registering a `.then` callback? Why is "appearing to pause" an illusion?
-- When should you use sequential `await` versus `Promise.all`? What's the difference between `all`/`allSettled`/`race`/`any`?
+- Why doesn't a `.then` callback on an already `fulfilled` Promise run right away (Zalgo)?
+- What happens to the next Promise when the callback returns a value, returns a Promise, or throws?
+- Inside `try`, how does `return getUser()` differ from `return await getUser()`?
 
 ## Related Notes
 
 - [[js-event-loop]]
+- [[js-async-await-cheatsheet]]
 - [[js-closure-and-scope]]
 - [[frontend-javascript]]
 

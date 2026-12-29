@@ -1,6 +1,7 @@
 ---
 title: 'FCM 수신 서비스 충돌 — 라이브러리 설치만으로 Android 푸시가 깨지는 이유'
 created: '2026-07-08'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'android', 'fcm', 'push-notification', 'manifest']
@@ -10,21 +11,27 @@ tags: ['react-native', 'android', 'fcm', 'push-notification', 'manifest']
 
 > 한 줄 요약: **Android 라이브러리는 매니페스트 병합을 통해, 설치만으로 앱의 런타임 동작을 바꿀 수 있다.**
 
-## FCM 메시지는 한 서비스에만 배달된다
-
-Android에서 FCM 푸시는 `com.google.firebase.MESSAGING_EVENT` 인텐트 필터를 선언한 **서비스**(화면 없이 백그라운드에서 도는 Android 컴포넌트)가 받는다. 그런데 이 필터를 선언한 서비스가 여러 개여도, FCM은 **하나에게만** 메시지를 배달한다. 어느 쪽이 이길지는 병합된 매니페스트에서의 선언 순서·우선순위로 결정되고, 앱 개발자가 코드로 통제할 수 없다.
-
 ## 라이브러리는 설치만으로 수신자를 등록한다
 
-Android 빌드의 **manifest merger**는 앱 매니페스트와 모든 라이브러리(AAR)의 매니페스트를 병합한다. 그래서 FCM 수신 서비스를 가진 라이브러리는 — expo-notifications든 `@react-native-firebase/messaging`이든 — **설치(빌드 포함)만으로 자기 수신 서비스를 앱에 등록한다.**
+Android에서 FCM 푸시는 `com.google.firebase.MESSAGING_EVENT` 인텐트 필터를 선언한 **서비스**(화면 없이 백그라운드에서 도는 Android 컴포넌트)가 받는다.
 
-두 개를 함께 설치하면:
+그리고 Android 빌드의 **manifest merger**는 앱 매니페스트와 모든 라이브러리(AAR)의 매니페스트를 하나로 합친다. 그래서 FCM 수신 서비스를 가진 라이브러리는 **설치(빌드 포함)만으로 자기 수신 서비스를 앱에 등록한다.** expo-notifications도, `@react-native-firebase/messaging`(RNFB)도 그렇다.
 
-1. 수신 서비스가 2개가 된다
-2. FCM은 그중 하나(통제 불가)에게만 배달한다
-3. 앱의 알림 처리 로직이 다른 쪽에 묶여 있으면 — 조용히, Android에서만 깨진다
+## 여럿이면 priority가 높은 하나만 받는다
 
-iOS는 이 문제가 구조적으로 없다. APNs 델리게이트는 AppDelegate 하나이기 때문이다. "iOS는 되는데 Android만 안 된다 + 최근 네이티브 모듈 추가"라는 조합이 보이면 이 시나리오를 의심하자.
+필터를 선언한 서비스가 여러 개여도 FCM은 **하나만** 골라 부른다. Android는 인텐트 필터의 `priority`가 높은 서비스를 먼저 고른다. 각 라이브러리가 선언한 값은 이렇다.
+
+| 서비스를 넣은 쪽   | priority           | 이 서비스가 앱에 넘기는 것   |
+| ------------------ | ------------------ | ---------------------------- |
+| RNFB messaging     | 0 (안 적은 기본값) | 토큰 갱신, FID 등록          |
+| expo-notifications | -1                 | 메시지, 토큰 갱신            |
+| Firebase SDK 기본  | -500               | 다른 서비스가 없을 때의 예비 |
+
+그래서 두 라이브러리를 함께 깔면 **언제나 RNFB가 이긴다.** 운에 달린 일이 아니다. 값이 같을 때만 어느 쪽이 먼저일지 보장되지 않는다.
+
+더 헷갈리는 점은 RNFB가 이겨도 RNFB 쪽은 멀쩡해 보인다는 것이다. RNFB는 메시지 내용을 이 서비스가 아니라 별도의 `BroadcastReceiver`로 받고, 서비스의 `onMessageReceived`는 비워 둔다. expo-notifications는 메시지를 이 서비스로 받으므로, 지면 그 메시지를 놓친다. 앱의 알림 처리가 expo 쪽에 묶여 있다면 조용히, Android에서만 깨진다.
+
+iOS에는 매니페스트 병합도 서비스 경합도 없다. 다만 알림 표시와 탭을 받는 `UNUserNotificationCenter`의 delegate는 하나뿐이라, 라이브러리끼리 그 자리를 두고 부딪칠 수는 있다. 그래도 "iOS는 되는데 Android만 안 된다 + 최근 네이티브 모듈 추가"라는 조합이 보이면 이 시나리오부터 의심하자.
 
 ## 진단: 병합 결과를 직접 본다
 
@@ -32,17 +39,17 @@ iOS는 이 문제가 구조적으로 없다. APNs 델리게이트는 AppDelegate
 
 ```bash
 # 빌드 산출물 (병합된 매니페스트)
-cat android/app/build/intermediates/merged_manifest/**/AndroidManifest.xml
+find android/app/build/intermediates -path '*merged_manifest*' -name AndroidManifest.xml
 
 # 설치된 앱 기준 (기기/에뮬레이터)
 adb shell dumpsys package <패키지명> | grep -i messaging
 ```
 
-`MESSAGING_EVENT` 필터를 가진 서비스가 2개 이상이면 경합 상태다.
+`MESSAGING_EVENT` 필터를 가진 서비스 중 Firebase 기본 서비스를 뺀 나머지가 둘 이상이면 경합 상태다.
 
 ## 해결: 병합 단계에서 제거한다
 
-라이브러리 코드를 고칠 필요 없이, 앱 매니페스트에 `tools:node="remove"` 스텁을 넣으면 merger가 해당 라이브러리 선언을 병합 결과에서 제거한다.
+어느 서비스가 이길지 런타임 코드로는 못 바꾸지만, 앱 매니페스트에서는 바꿀 수 있다. `tools:node="remove"` 스텁을 넣으면 merger가 그 라이브러리의 선언을 병합 결과에서 뺀다.
 
 ```xml
 <service
@@ -52,8 +59,27 @@ adb shell dumpsys package <패키지명> | grep -i messaging
 
 (`tools:` 접두사를 쓰려면 `<manifest>` 루트에 `xmlns:tools="http://schemas.android.com/tools"` 네임스페이스 선언이 있어야 한다.)
 
-이렇게 하면 그 라이브러리의 다른 기능(예: 토큰 발급 API — 수신 서비스 없이 동작)은 살리면서 수신 경합만 제거할 수 있다. Expo 프로젝트라면 이 매니페스트 수정을 [[expo-cng-config-plugins|config plugin]]으로 넣어야 prebuild에도 살아남는다.
+Expo 프로젝트라면 이 수정을 config plugin으로 넣어야 prebuild에도 살아남는다. 완성된 코드는 [[expo-cng-config-plugins|Expo CNG 노트]]에 있다.
+
+### 함께 끊기는 것
+
+수신 경합만 사라지는 게 아니다. RNFB가 이 서비스로 받던 콜백도 함께 끊긴다.
+
+- **`getToken`은 그대로 된다.** 이 서비스를 거치지 않고 Firebase SDK를 직접 부른다.
+- **`onTokenRefresh`는 더 이상 오지 않는다.** 앱을 켤 때마다 토큰을 다시 읽어 서버에 올리거나, expo-notifications의 `addPushTokenListener`로 갱신을 받는다.
+- **FID 방식에서는 이 방법을 쓸 수 없다.** 새 방식의 주소(FID)는 이 서비스의 `onRegistered`로만 온다. expo-notifications의 서비스는 SDK 58 기준으로 이 콜백을 구현하지 않는다.
+
+FCM 등록 토큰은 이미 deprecated됐고 FID가 그 자리를 잇는다([[fcm-token-lifecycle|FCM 토큰의 수명주기]]). 그러니 서비스 제거는 토큰을 쓰는 동안의 우회책으로 보고, 길게는 수신 라이브러리를 하나로 줄인다.
+
+고친 뒤 어디까지 확인해야 하는지는 [[verifying-a-bug-fix|버그를 고쳤다고 말하려면]]에 따로 적었다.
 
 ## 애초에 왜 두 라이브러리가 공존하나
 
-보통 토큰 발급 제약 때문이다 — [[push-token-apns-vs-fcm|APNs 토큰과 FCM 토큰은 다르다]] 참고. iOS FCM 토큰은 Firebase SDK만 발급할 수 있어서, 수신은 expo로 하면서도 토큰용으로 RNFB를 설치하게 되는 조합이 흔하다.
+보통 토큰 발급 제약 때문이다. iOS의 FCM 토큰은 Firebase SDK만 발급할 수 있어서, 수신은 expo로 하면서도 토큰용으로 RNFB를 설치하게 되는 조합이 흔하다. 서버의 발송 경로를 바꿔 RNFB를 걷어내는 방법은 [[push-token-apns-vs-fcm|APNs 토큰과 FCM 토큰은 다르다]]에 있다.
+
+## 참고
+
+- [Manage manifest files - Android Developers](https://developer.android.com/build/manage-manifests)
+- [expo-notifications의 AndroidManifest.xml (SDK 58)](https://github.com/expo/expo/blob/sdk-58/packages/expo-notifications/android/src/main/AndroidManifest.xml)
+- [RNFB messaging의 AndroidManifest.xml](https://github.com/invertase/react-native-firebase/blob/main/packages/messaging/android/src/main/AndroidManifest.xml)
+- [Migrate from Registration Tokens to FIDs - Firebase](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)

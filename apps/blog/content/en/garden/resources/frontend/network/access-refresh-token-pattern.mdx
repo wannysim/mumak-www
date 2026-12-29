@@ -1,26 +1,19 @@
 ---
 title: 'Access + Refresh Tokens: Why You Stay Logged In Across a Refresh'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['frontend', 'network', 'security', 'auth', 'jwt', 'react']
 ---
 
-A JWT has the weakness that once issued, it can't be recalled before expiry ([[web-auth-session-vs-token]]). So in practice you keep the access token's lifetime very short (15 min) — but then do you have to log in again every 15 minutes? The pattern that resolves that contradiction is **Access + Refresh tokens**. And when implementing it in an SPA, the points people most often get confused about are "so where exactly do I put the access token?" and "why doesn't a page refresh log me out?"
+A JWT has one weakness: once issued, it can't be recalled before it expires ([[web-auth-session-vs-token]]). So in practice you keep the access token's lifetime very short (15 minutes). But then do you have to log in again every 15 minutes? The pattern that resolves that contradiction is **Access + Refresh tokens**. When people implement it in an SPA, two questions cause the most confusion: "so where exactly do I put the access token?" and "why doesn't reloading the page log me out?"
 
-> One-line summary: **handle normal requests with a short-lived access token (in memory), and quietly re-issue it with a long-lived refresh token (in an httpOnly cookie). The access token vanishes on refresh, but the refresh cookie survives, so a single call at boot restores it — which is why it stays logged in even though it lives in memory.**
+> One-line summary: **handle normal requests with a short-lived access token (in memory), and quietly re-issue it with a long-lived refresh token (in an httpOnly cookie). The access token vanishes on reload, but the refresh cookie survives, so a single call at boot restores it. That's why you stay logged in even though the access token lives in memory.**
 
 ## First, Bearer: "Trust the Holder"
 
-The scheme you use to send the access token to the server is Bearer. **Bearer = "I'll just trust whoever holds this token (the bearer)."** Literally "the holder" — like a bearer bond or cash, it **doesn't care who holds it; if the token itself is valid, you pass.**
-
-```
-Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOjQyfQ.dBjftJeZ4CVP
-```
-
-- `Authorization` = the header name
-- `Bearer` = the authentication **scheme**. Other schemes include `Basic` (id:password as base64), `Digest`, etc.
-- **You attach the whole token** — the three chunks `header.payload.signature`, uncut and unmodified, right after `Bearer `.
+You send the access token to the server with the Bearer scheme. **Bearer = "I'll just trust whoever holds this token (the bearer)."** Like a bearer bond or cash, it **doesn't matter who holds it; if the token itself is valid, you pass.**
 
 ```js
 fetch('/api/me', {
@@ -28,54 +21,90 @@ fetch('/api/me', {
 });
 ```
 
+- `Authorization` is the header name.
+- `Bearer` is the authentication **scheme**. Other schemes include `Basic` (id:password as base64) and `Digest`.
+- You attach the whole token, all three chunks of `header.payload.signature`, uncut.
+
 "Trust the holder" is the same story as "steal the ticket and it's over" from [[web-auth-session-vs-token]]. **A Bearer token isn't an ID card; it's cash.** Whoever finds it owns it, so where you keep it is itself a security question.
 
-## Where to Keep the Token — Memory + an httpOnly Cookie
+## Where to Keep the Token: Memory + an httpOnly Cookie
 
-There aren't the three locations people usually think of (cookie / localStorage / sessionStorage) but **four**. The often-forgotten option is **memory (a JS variable)**.
+When people think of storage, they usually think of three places: cookies, localStorage, and sessionStorage. The often-forgotten fourth option is **memory (a JS variable)**. The table comparing all four side by side lives in [[web-security-xss-csrf]]. Here you only need two conclusions.
 
-| Location             | JS access | Sent to server | XSS            | Refresh              |
-| -------------------- | --------- | -------------- | -------------- | -------------------- |
-| Cookie (httpOnly)    | no        | auto-attached  | safe           | survives             |
-| Memory (JS variable) | yes       | manual         | minimal damage | **vanishes**         |
-| localStorage         | yes       | manual         | **vulnerable** | survives             |
-| sessionStorage       | yes       | manual         | **vulnerable** | gone when tab closes |
+- **refresh = httpOnly cookie**: it's long-lived, so it's the most sensitive. Lock it away from JS with httpOnly, and since it's attached automatically, block CSRF with `sameSite`.
+- **access = memory**: it's short-lived and you put it in the header yourself on every request. It isn't left on disk, and it's gone after a reload.
 
-The XSS/CSRF trade-offs per storage location (in particular, why "localStorage is CSRF-safe so it's safer" is a misconception) are covered in depth in [[web-security-xss-csrf]] and [[browser-storage]]. The only conclusion we need here is this.
-
-- **refresh = httpOnly cookie**: long-lived and the most sensitive. Lock it from JS with httpOnly, and since it's auto-attached, block CSRF with `sameSite`.
-- **access = memory**: short-lived and carried directly in the header each request. Not left on disk and gone on refresh — which actually reduces the blast radius of theft.
-
-> Why keep access in memory and accept the "vanishes on refresh" downside?
+> Why accept the "vanishes on reload" downside?
 >
-> That "downside" is precisely the key mechanism of this pattern. Even if it vanishes on refresh, it's restored right away via the refresh cookie, so the user feels nothing, and you get a smaller wholesale-theft surface than localStorage, which persists on disk.
+> Because the refresh cookie restores it right away, the user never notices. In return, there are fewer chances to steal it than with localStorage, which stays on disk.
 
 ## The Full Flow
 
-```
-[Login]          server → refresh (httpOnly cookie) + access (response body)
-[Normal request] attach access as Bearer → server verifies
-[Access expired] server returns 401 → frontend calls /refresh → gets new access via cookie → retries
-[Refresh page]   memory wiped → one /refresh at boot → access restored (the cookie is still alive)
-[Logout]         server deletes the refresh cookie
-```
+| When           | What goes to the server | What happens                                                                  |
+| -------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| Login          | email and password      | refresh comes back in a cookie, access in the response body                   |
+| Normal request | access (header)         | the server only checks the signature                                          |
+| Access expired | refresh (cookie)        | on a 401, get new tokens from `/auth/refresh` and resend the original request |
+| Page reload    | refresh (cookie)        | memory is empty, so call `/auth/refresh` once at boot to restore access       |
+| Logout         | refresh (cookie)        | the server ends this login and clears the cookie                              |
 
-The key is the last two lines. **The refresh token is an httpOnly cookie so it doesn't die on refresh, and the access token is in memory so it does die — but you just fetch it again via the cookie at boot.** That's why keeping access in memory still keeps you logged in.
+The key row is the reload. **Access dies because it's in memory, but refresh survives because it's in a cookie, so you just fetch access again.**
+
+## Refresh Tokens Are Swapped on Every Use
+
+If the refresh token is "one long-lived master key," then once it leaks, nobody finds out until it expires. So you swap it for the next key every time it's used. That is **refresh token rotation**.
+
+1. On login, the server gives you refresh token R1.
+2. You present R1 to `/auth/refresh`; the server retires R1 and gives you R2 plus a new access token.
+3. Next time you present R2 and get R3.
+
+Used in order, the same refresh token never arrives twice. So if a retired token shows up again, something went wrong. The problem is that the server can't tell what.
+
+<RefreshRotation>
+  Two of my tabs and an attacker who stole the token all hold R1. Tap the two tabs one after the other, then turn on the
+  switch and compare how the same order plays out.
+</RefreshRotation>
+
+Whether an attacker presented a stolen token or two of my own tabs collided with no attacker around, the server sees the same thing: a retired token showed up again. RFC 9700 also says the server cannot determine which party submitted the invalid token. So it takes the safe side: **revoke every refresh token that came from the same login and require a new login.** That group of tokens is called a token family, and this check is called **reuse detection**.
+
+The price is that you can get logged out with no attack at all. Two places share the job of keeping legitimate requests from colliding.
+
+- **Client**: put refresh requests in a single line. That is what the switch in the figure does, and the code is in the frontend section below.
+- **Server**: accept a just-retired token again for a few seconds. Auth0 calls this setting the Rotation Overlap Period. A stolen token isn't caught during those seconds either, so keep it short. The server in the figure above has no such window.
 
 ## Backend (Express)
 
+There are two things to store.
+
+- `sessions`: one row per login. `id`, `userId`, `expiresAt`, `revokedAt`
+- `refresh_tokens`: one row per refresh token. `tokenHash`, `sessionId`, `usedAt`
+
+One session row is the token family. Fill in that row's `revokedAt` and every refresh token from that login is blocked.
+
 ```js
+import { createHash, randomBytes } from 'node:crypto';
+import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import cookieParser from 'cookie-parser';
 
 const ACCESS_SECRET = process.env.ACCESS_SECRET;
-const REFRESH_SECRET = process.env.REFRESH_SECRET;
+const SESSION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/auth' };
 
+const app = express();
+app.use(express.json());
 app.use(cookieParser());
 
+const hash = token => createHash('sha256').update(token).digest('hex');
+
 const issueAccess = user => jwt.sign({ userId: user.id, role: user.role }, ACCESS_SECRET, { expiresIn: '15m' });
-const issueRefresh = user => jwt.sign({ userId: user.id }, REFRESH_SECRET, { expiresIn: '14d' });
+
+async function issueRefresh(res, session) {
+  const token = randomBytes(32).toString('base64url'); // a random string with no meaning
+  await db.refreshToken.create({ tokenHash: hash(token), sessionId: session.id });
+  res.cookie('refreshToken', token, { ...cookieOptions, expires: session.expiresAt });
+}
 
 // login
 app.post('/auth/login', async (req, res) => {
@@ -85,34 +114,41 @@ app.post('/auth/login', async (req, res) => {
     return res.status(401).json({ error: 'authentication failed' });
   }
 
-  res.cookie('refreshToken', issueRefresh(user), {
-    httpOnly: true,
-    secure: true,
-    sameSite: 'lax',
-    path: '/auth/refresh', // ← cookie attaches only to requests on this path (minimize exposure)
-    maxAge: 14 * 24 * 60 * 60 * 1000,
-  });
-
-  res.json({ accessToken: issueAccess(user) }); // ← access goes in the body
+  const expiresAt = new Date(Date.now() + SESSION_MS);
+  const session = await db.session.create({ userId: user.id, expiresAt });
+  await issueRefresh(res, session); // refresh goes in the cookie
+  res.json({ accessToken: issueAccess(user) }); // access goes in the body
 });
+```
 
+```js
 // re-issue
 app.post('/auth/refresh', async (req, res) => {
-  const token = req.cookies.refreshToken;
-  if (!token) return res.status(401).json({ error: 'no refresh token' });
-  try {
-    const payload = jwt.verify(token, REFRESH_SECRET);
-    const user = await db.user.findById(payload.userId); // look up for the latest role
-    if (!user) return res.status(401).json({ error: 'no user' });
-    res.json({ accessToken: issueAccess(user) });
-  } catch {
-    return res.status(401).json({ error: 'invalid refresh token' });
+  const tokenHash = hash(req.cookies.refreshToken ?? '');
+  const session = await db.session.findByTokenHash(tokenHash);
+  if (!session || session.revokedAt || session.expiresAt < new Date()) {
+    return res.status(401).json({ error: 'login required' });
   }
+
+  // UPDATE refresh_tokens SET used_at = now()
+  // WHERE token_hash = ? AND used_at IS NULL   → true if one row changed
+  const firstUse = await db.refreshToken.markUsed(tokenHash);
+  if (!firstUse) {
+    await db.session.revoke(session.id); // a used token came back: end the whole login
+    return res.status(401).json({ error: 'login required' });
+  }
+
+  const user = await db.user.findById(session.userId); // read again to get the latest role
+  if (!user) return res.status(401).json({ error: 'no user' });
+  await issueRefresh(res, session);
+  res.json({ accessToken: issueAccess(user) });
 });
 
-// logout
-app.post('/auth/logout', (req, res) => {
-  res.clearCookie('refreshToken', { path: '/auth/refresh' }); // same path is required to clear it
+// logout: don't just clear the cookie, end it on the server too
+app.post('/auth/logout', async (req, res) => {
+  const session = await db.session.findByTokenHash(hash(req.cookies.refreshToken ?? ''));
+  if (session) await db.session.revoke(session.id);
+  res.clearCookie('refreshToken', cookieOptions); // the path must match to clear it
   res.json({ ok: true });
 });
 
@@ -121,7 +157,7 @@ function auth(req, res, next) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'no token' });
   try {
-    req.user = jwt.verify(header.slice(7), ACCESS_SECRET);
+    req.user = jwt.verify(header.slice(7), ACCESS_SECRET, { algorithms: ['HS256'] });
     next();
   } catch {
     return res.status(401).json({ error: 'token expired/invalid' });
@@ -129,11 +165,18 @@ function auth(req, res, next) {
 }
 ```
 
-**Three things to note**
+Four things to note.
 
-- **Separate secrets for access/refresh**: so that a refresh can't pass a protected route, or vice versa. With different keys, each fails the other's verification.
-- **`path: '/auth/refresh'`**: attach the refresh cookie only to _re-issue requests_, not every request, to reduce exposure. `clearCookie` must use the same path to clear it.
-- **DB lookup on refresh**: the refresh payload holds only userId, so to put the latest `role` into the new access you have to read the user again (permission changes are reflected here too).
+- **The `used_at IS NULL` condition**: if you split it into "read and check, then write," two simultaneous requests can both pass. Put it in a single UPDATE and only one succeeds.
+- **`path: '/auth'`**: the refresh cookie is attached only to auth requests, not to every request. Narrow it down to `/auth/refresh` and the cookie never reaches `/auth/logout`, so the server can't tell which login to end.
+- **Expiry counts from the login**: swapping the refresh token doesn't change `expiresAt`. How to extend it for frequent users is covered in [[mobile-social-login-refresh-token-design]].
+- **An issued access token lives on**: even after logout, it keeps working until it expires, up to 15 minutes. That's why its lifetime is short.
+
+Many implementations make the refresh token a JWT too. In that case, use separate secrets for access and refresh. If both are signed with the same key, someone can put a refresh token in the Bearer header and pass a protected route.
+
+> Why not store the original token in the DB?
+>
+> For the same reason you don't store passwords in plaintext. If the DB leaks with the originals in it, that's an immediate session takeover. The server only needs to hash the submitted refresh token and compare it with the hash in the DB.
 
 ## Frontend (React)
 
@@ -141,34 +184,35 @@ The key is to **keep access in a module variable and wrap fetch so that "on 401,
 
 ```js
 // api.js
-let accessToken = null; // ← memory. not localStorage
-let refreshPromise = null; // ← prevents concurrent duplicate refreshes
+let accessToken = null; // memory, not localStorage
+let refreshPromise = null; // the refresh in flight
 
-export const setAccessToken = t => {
-  accessToken = t;
-};
+export class SessionExpiredError extends Error {}
+
+async function requestRefresh() {
+  const res = await fetch('/auth/refresh', {
+    method: 'POST',
+    credentials: 'include', // needed for the cookie when the API is on another origin
+  });
+  if (res.status === 401) {
+    accessToken = null;
+    throw new SessionExpiredError('login required');
+  }
+  if (!res.ok) throw new Error(`refresh failed: ${res.status}`);
+  accessToken = (await res.json()).accessToken;
+  return accessToken;
+}
 
 function refreshAccessToken() {
-  // if a refresh is already in flight, reuse that promise (prevent duplicate calls)
-  if (!refreshPromise) {
-    refreshPromise = fetch('/auth/refresh', {
-      method: 'POST',
-      credentials: 'include', // ← required so the httpOnly cookie is auto-attached
-    })
-      .then(async res => {
-        if (!res.ok) throw new Error('refresh failed');
-        const { accessToken: t } = await res.json();
-        accessToken = t;
-        return t;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
-  }
+  // same tab: if a refresh is in flight, wait for its result together
+  // other tabs: wait your turn until you get the lock
+  refreshPromise ??= navigator.locks.request('auth-refresh', requestRefresh).finally(() => {
+    refreshPromise = null;
+  });
   return refreshPromise;
 }
 
-// fetch wrapper: attaches access, and on 401 refreshes then retries once
+// attaches access, and on 401 refreshes and resends once
 export async function apiFetch(url, options = {}) {
   const call = token =>
     fetch(url, {
@@ -176,20 +220,21 @@ export async function apiFetch(url, options = {}) {
       headers: { ...options.headers, Authorization: `Bearer ${token}` },
     });
 
-  let res = await call(accessToken);
+  const sent = accessToken;
+  const res = await call(sent);
+  if (res.status !== 401) return res;
 
-  if (res.status === 401) {
-    try {
-      const newToken = await refreshAccessToken();
-      res = await call(newToken); // retry with the new token
-    } catch {
-      accessToken = null;
-      throw new Error('session expired, re-login required');
-    }
-  }
-  return res;
+  // if another request already got a new token while we waited, use that one
+  if (!accessToken || accessToken === sent) await refreshAccessToken();
+  return call(accessToken);
 }
 ```
+
+Even if five requests hit 401 together the moment access expires, refresh goes out once. The first one starts it, and the rest either wait on the in-flight `refreshPromise` or use the `accessToken` that has already changed. But each tab has its own copy of these variables, so "once" is only guaranteed within one tab. Across tabs, `navigator.locks` forms the line. By the time the tab behind gets its turn, the cookie already holds the new token, so it never presents a retired one.
+
+There is one case the lock can't cover. If the server swaps the token but the response is lost on the way back, the browser is left with the old cookie. To save that retry, you need the server-side overlap period from earlier.
+
+`SessionExpiredError` is thrown only when refresh returns 401. If you also treat a brief network drop as "session expired," you log out users who did nothing wrong.
 
 ```js
 // login
@@ -201,57 +246,69 @@ export async function login(email, password) {
     body: JSON.stringify({ email, password }),
   });
   if (!res.ok) throw new Error('login failed');
-  const { accessToken } = await res.json();
-  setAccessToken(accessToken); // store in memory
+  accessToken = (await res.json()).accessToken; // store in memory
 }
 
-// at app boot (restore the state wiped by a refresh)
+// at app boot (restore the state wiped by a reload)
 export async function bootstrap() {
   try {
-    await refreshAccessToken(); // if the cookie is alive, restore access → stay logged in
-    return true;
-  } catch {
-    return false; // not logged in
+    await refreshAccessToken(); // if the cookie is alive, restore access
+    return 'in';
+  } catch (error) {
+    return error instanceof SessionExpiredError ? 'out' : 'error';
   }
 }
 ```
 
 ```jsx
 function App() {
-  const [status, setStatus] = useState('loading'); // loading | in | out
+  const [status, setStatus] = useState('loading'); // loading | in | out | error
   useEffect(() => {
-    bootstrap().then(ok => setStatus(ok ? 'in' : 'out'));
+    bootstrap().then(setStatus);
   }, []);
 
   if (status === 'loading') return <Splash />; // prevent flicker
+  if (status === 'error') return <RetryScreen />; // a network problem, not a logout
   return status === 'in' ? <Home /> : <Login />;
 }
 ```
 
-Going through the `loading` state where `bootstrap()` is called exists to prevent the flicker of rendering a screen before the auth state is decided and then flipping it late. The general principle of this "beat-late correction" is covered in [[react-hydration-and-flicker]], and the question "should this really be done in an effect?" is covered in [[react-you-might-not-need-an-effect]] (a one-time external-system sync at boot is one of the rare cases where an effect is correct).
+The `loading` state is there to prevent the flicker of rendering a screen before the auth state is decided and then flipping it late. The general principle of this "beat-late correction" is covered in [[react-hydration-and-flicker]], and the question "should this really be done in an effect?" is covered in [[react-you-might-not-need-an-effect]] (a one-time external-system sync at boot is one of the rare cases where an effect is correct).
 
-## Points to Nail
+## Is Memory Safe from XSS?
 
-- **A refresh doesn't log you out**: access is wiped, but the refresh cookie (httpOnly) survives, so a single `/refresh` in `bootstrap()` quietly restores the access.
-- **`refreshPromise` deduplication**: the moment access expires, several requests can hit 401 at once and fire refresh multiple times. Reusing the in-flight promise means refresh goes out exactly once and the rest await its result together.
-- **CSRF on the refresh endpoint**: the refresh cookie is `sameSite: 'lax'`, so it doesn't attach to a cross-site POST, giving baseline defense (principle in [[web-security-xss-csrf]]).
-- **An honest limitation**: "keeping access in memory is XSS-safe" isn't _entirely_ true. Malicious JS running on the page can, in theory, intercept fetch or reach into the closure. The real benefit of memory storage is **"not left on disk (no wholesale theft) + gone on refresh,"** not making XSS zero. XSS itself must be blocked with separate defenses like input escaping and CSP; the token's storage location is a layer that _reduces_ damage.
+Only half true. In memory, the token isn't left on disk and disappears on reload, so reading storage to grab it no longer works.
+
+But malicious JS running in the page has no need to dig through variables. It can call `/auth/refresh` directly: the cookie is attached, and a new access token arrives in the response body. Then it only has to send that out. What httpOnly protects is the refresh token string.
+
+XSS itself has to be stopped with escaping and CSP ([[web-security-xss-csrf]]). Where you keep the token is a layer that _reduces_ the damage.
+
+## With a BFF, Tokens Stay Outside the Browser
+
+In the structure so far, the backend manages refresh and hands only access to the browser. It has the same shape as the **token-mediating backend** in RFC 10017. One step further is the **BFF (Backend For Frontend)**. With a BFF, the browser holds only a session cookie, and the BFF takes the token it keeps on the server and attaches it to API requests on the browser's behalf.
+
+| Structure               | Tokens the browser gets | If XSS happens                                                    |
+| ----------------------- | ----------------------- | ----------------------------------------------------------------- |
+| token-mediating backend | access only             | it can get a new access token and send it out                     |
+| BFF                     | none                    | it can't take a token, but it can still send requests as the user |
+
+A BFF isn't a cure-all. **It stops token theft, but it doesn't stop someone from triggering authenticated actions.** You still need XSS and CSRF defenses. You also pay for running one more server that every API request passes through.
+
+My personal rule is this. If you already have a backend and auth is central to the service, a BFF is cleaner. If it has to be a pure SPA, I treat this as the baseline: access in memory, refresh in an httpOnly cookie, plus refresh rotation + reuse detection. RFC 10017 also strongly recommends a BFF for business applications and applications that handle personal data.
 
 ## Common Misconceptions
 
-- **Misconception**: "Keeping access in memory makes it completely XSS-safe." → **Reality**: malicious JS on the page can intercept fetch or reach the closure. Memory is a layer that _reduces_ damage, not a device that makes XSS zero.
-- **Misconception**: "It's easier to just return the refresh token in the response body and store it in localStorage." → **Reality**: that puts the longest-lived, most sensitive token in a place defenseless to XSS. The refresh token defaults to an httpOnly cookie.
-- **Misconception**: "The access and refresh secrets can be unified into one." → **Reality**: you must separate the keys so a refresh can't pass a protected route, or vice versa. With the same key, the boundary between their roles disappears.
-- **Misconception**: "If several requests hit 401 at once, refreshing multiple times is fine." → **Reality**: beyond the unnecessary duplicate re-issues, if the server uses refresh rotation, a race can leave some requests holding an invalid token. Reuse the in-flight promise so it goes out once.
+- **Misconception**: "It's easier to just return the refresh token in the response body and store it in localStorage." → **Reality**: that puts the longest-lived, most sensitive token exactly where malicious JS can read it. The default for refresh is an httpOnly cookie.
+- **Misconception**: "Logging out just means clearing the cookie." → **Reality**: a refresh token someone copied earlier still works. You have to end the session on the server.
+- **Misconception**: "If several requests hit 401 at once, refreshing multiple times is fine." → **Reality**: with rotation, the second request presents a retired token and the server ends the whole login.
 
 ## Check Yourself
 
-- Can you explain, in one sentence, the mechanism by which you stay logged in after a refresh even though access lives in memory?
-- The decision to put refresh in an httpOnly cookie and access in memory — which attack surface is each choice trying to reduce?
-- What happens the moment access expires if there's no `refreshPromise`? Why is that a problem?
-- What boundary collapses if you don't separate the access and refresh secrets?
-- What does `path: '/auth/refresh'` try to reduce, and why must `clearCookie` use the same path?
-- Why is "keeping it in memory is XSS-safe" only half true?
+- Can you explain, in one sentence, why you stay logged in after a reload even though access lives in memory?
+- When a retired refresh token shows up again, why does the server end the whole login no matter who sent it?
+- If you have `refreshPromise` but not `navigator.locks`, which case is left open?
+- What breaks at logout if you narrow the cookie path to `/auth/refresh`?
+- When malicious JS gets into the page, how far can it go in this structure, and how far with a BFF?
 
 ## Related Notes
 
@@ -267,5 +324,8 @@ Going through the `loading` state where `bootstrap()` is called exists to preven
 
 - [RFC 6750 — Bearer Token Usage](https://datatracker.ietf.org/doc/html/rfc6750)
 - [RFC 9700 — Best Current Practice for OAuth 2.0 Security](https://datatracker.ietf.org/doc/html/rfc9700)
+- [RFC 10017 — OAuth 2.0 for Browser-Based Applications](https://datatracker.ietf.org/doc/html/rfc10017)
 - [Authorization header - MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Authorization)
+- [Web Locks API - MDN](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API)
 - [Refresh Token Rotation - Auth0](https://auth0.com/docs/secure/tokens/refresh-tokens/refresh-token-rotation)
+- [Configure Refresh Token Rotation - Auth0](https://auth0.com/docs/secure/tokens/refresh-tokens/configure-refresh-token-rotation)

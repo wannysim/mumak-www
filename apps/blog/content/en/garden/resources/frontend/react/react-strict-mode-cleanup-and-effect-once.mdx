@@ -1,145 +1,131 @@
 ---
 title: 'Strict Mode Cleanup and useEffectOnce: Guarding for "Run Once" That Leaks Into "Never Again"'
 created: '2026-06-21'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'effect', 'lifecycle']
 ---
 
-You guard an effect so a non-React library (chart, 3D, map) initializes only once -- and then, after a real unmount and re-mount, it never initializes again. How does a guard meant for "run only once" leak into "never run again"?
+Widgets that aren't built with React, such as charts, 3D scenes, and maps, get initialized in an effect. If you add a ref guard so that the setup "runs only once," it also refuses to run when it really should run again. This note started from a bug in react-force-graph where the graph was visible but couldn't be touched.
 
-> One-line summary: **If you record "already done" with a ref flag to avoid Strict Mode's development-only double invoke, then unless you reset that flag after a real cleanup, the next mount mistakes itself for an "already-initialized instance." Don't just look at setup -- check whether cleanup restores the state the next lifecycle needs.**
+> One-line summary: **Don't stop an effect from running twice. Write the code that creates and the code that destroys as a pair, so that restarting any number of times gives the same result.**
 
 ## Why Strict Mode Calls Effects Twice
 
-In development, Strict Mode intentionally runs the effect one extra time right after mount. The order is:
+In development, Strict Mode runs an effect as `setup → cleanup → setup` when a component first mounts. A production build runs setup just once.
 
+The extra round is a test that looks for bugs early. The same sequence happens when a user leaves a page and comes back. An effect that breaks here can break during real navigation too. That is why the React docs change the question. Don't ask "how do I run an effect once?" Ask "how do I fix my effect so that it works after remounting?"
+
+When effects run in the first place is covered in [[react-you-might-not-need-an-effect]].
+
+## The Default Answer: Create and Destroy, No Guard
+
+```jsx
+function Chart() {
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const widget = createWidget(containerRef.current);
+    return () => widget.destroy();
+  }, []);
+
+  return <div ref={containerRef} />;
+}
 ```
-mount → setup → cleanup → setup
-              └ an extra round added only in development
-```
 
-The purpose is to **force-verify that cleanup exactly undoes setup.** If cleanup is sloppy (leaked listeners, duplicate subscriptions), the symptom surfaces early in this double invoke. In production it runs once. The timing of effects themselves is laid out as render → commit → paint → effect in [[react-you-might-not-need-an-effect]].
+On the first mount in development, this creates a widget, destroys it, and creates another. One widget is left alive. You pay for the extra initialization only in development. If the screen still looks wrong, don't add a guard. Look for what `destroy()` failed to clean up.
 
-The trouble is heavy external widgets. Building a 3D scene and grabbing a WebGL context twice in development is slow or flickery. So libraries add a guard to "truly initialize only once."
+## How a Ref Guard Breaks
 
-## The Typical "Run Once" Guard
+This is the code people often write when they think "it runs twice, so let's block it." A ref keeps its value across re-renders, a property covered in [[react-hooks-under-the-hood]].
 
-The common implementation is a ref flag. A ref isn't reset by re-renders and keeps its value as long as the component instance lives -- a property covered in [[react-hooks-under-the-hood]].
-
-```js
+```jsx
 const effectCalled = useRef(false);
 
 useEffect(() => {
   if (effectCalled.current) return; // skip on the second call
   effectCalled.current = true;
 
-  const instance = createWidget(domEl.current); // heavy initialization
-  return () => instance.destroy();
+  const widget = createWidget(containerRef.current);
+  return () => widget.destroy();
 }, []);
 ```
 
-The development double invoke is blocked by this -- the second setup just returns.
-But there's a quiet trap here.
+It does block the second setup. The problem is that cleanup has already run by then.
 
-## The Trap: Cleanup Doesn't Reset the Flag
+1. setup: the flag becomes `true` and the widget is created.
+2. cleanup: the widget is destroyed. The flag stays `true`.
+3. setup: the flag is `true`, so it returns right away.
 
-Follow it in order.
+You are left with zero widgets. The first mount of a production build skips steps 2 and 3, so everything looks fine there. But hide the page and show it again, and the same thing happens in production. Counting live widgets on React 19.3.1 gives this.
 
-1. First mount: `effectCalled = true`, widget initialized.
-2. **Real unmount**: `destroy()` runs. But `effectCalled` stays `true`.
-3. **Re-mount** -- but only on a path where React reuses the same hook state/ref: `effectCalled` is already `true`, so initialization is **skipped.**
-4. Result: the widget is never rebuilt. The DOM container may reappear, but the internal instance (controls, renderer, listeners) is gone.
+| Situation                               | No guard | Ref guard | Guard + reset |
+| --------------------------------------- | -------- | --------- | ------------- |
+| Development, first mount                | 1        | **0**     | 1             |
+| Production, hidden then shown again     | 1        | **0**     | 1             |
+| Production, unmounted then mounted anew | 1        | 1         | 1             |
 
-The symptom shows up as "visible but untouchable." The container is there, but what should live on top of it is dead.
+"Guard + reset" sets the flag back to `false` in cleanup. It then creates and destroys in exactly the same order as the code with no guard. In that case, deleting the guard is simpler.
 
-The key point is that **what the guard meant to block differs from what it actually blocked.**
+## Hidden, Then Shown Again
 
-- Meant to block: a development-only double setup within the same lifecycle.
-- Actually blocked: even the legitimate re-initialization after a real cleanup.
+When a component unmounts, its refs go away with it. A fresh mount therefore starts with the guard at `false`. That is the last row of the table.
 
-## Why an Unmount Alone Doesn't Reset the Ref
-
-Intuitively you'd think "if it unmounts, the ref should be gone too." Usually that's right -- if the component truly disappears, its hook state is discarded.
-The problem is that React has **paths where it can reuse the fiber and hook state** when it re-renders a component in the same slot (certain navigation / re-entry patterns). In that case the ref carries over its previous value -- `effectCalled` still `true`.
-
-I used to treat this fiber reuse as "a state that reproduces occasionally and is hard to trigger explicitly." But React `<Activity>` creates exactly that state **deterministically**. `<Activity mode="hidden">` unmounts its children while **preserving the fiber and hook state** -- so you can hand-craft the situation where "the destructor ran but the refs are still alive."
+`<Activity>` is different. It hides its children and cleans up only their effects, while keeping state, refs, and the DOM. When the children are shown again, their effects run again, but the ref guard is still `true`.
 
 ```tsx
-// visible → hidden: destructor runs (fiber/refs preserved)
-// hidden → visible: setup runs again with the same refs = the path where init gets blocked
+// visible → hidden: cleanup runs. Refs stay.
+// hidden → visible: setup runs again with the same refs.
 <Activity mode={visible ? 'visible' : 'hidden'}>
-  <Widget />
+  <Chart />
 </Activity>
 ```
 
-So when pinning this guard trap with a test, it's far simpler and more stable to drive a `hidden → visible` transition with `<Activity>` and assert "does initialization run again?" than to mimic browser history via E2E. [[react-fiber-architecture]] gives the bigger picture of how React handles fibers as units of work.
+This isn't a rare path. With `cacheComponents` turned on, Next.js 16 hides the previous page with Activity instead of unmounting it when you navigate away. Pressing the back button then follows exactly this sequence.
 
-## Two Ways to Fix It
+The react-force-graph bug had the same shape. Going back and then forward again showed the graph, but dragging and clicking did nothing. The `useEffectOnce` inside react-kapsule, which it uses, was one step smarter than the guard above. If no render had happened since the effect ran, it treated the cleanup as the extra one from development and didn't destroy the widget. So the first mount worked. But after a real cleanup it never reset the flag, so it couldn't initialize again. The [fix](https://github.com/vasturiano/react-kapsule/pull/15), which resets the flags in cleanup, shipped in 2.6.0.
 
-### Path 1 — Reset the flag in cleanup (library / root)
+`<Activity>` is also handy for pinning this trap with a test. Switch to `hidden`, switch back to `visible`, and check that the widget was created again. That is simpler than imitating browser history in an E2E test.
 
-If you own the guard, reset the flag at the end of a real cleanup so the next setup can initialize again.
+## When Initialization Really Is Heavy
+
+If you're setting up something heavy, like a 3D scene or a WebGL context, the extra round in development can be annoying. Choose in this order.
+
+1. **Leave it alone.** The first mount in production initializes only once.
+2. **Move app-wide, one-time work out of effects.** Initialization that has nothing to do with a particular screen, such as checking a saved token, belongs at the top level of a module, outside any component.
+3. **If the guard has to stay, reset it in cleanup.** This is for fixing a library that already has one.
+4. **If you can't fix the library, change its `key`.** When the `key` of `<Chart key={remountKey} />` changes, even the refs start over. It's a stopgap, so leave a marker that reminds you to remove it.
+
+The cleanup for option 3 looks like this.
 
 ```js
 return () => {
-  if (isStrictModeDummyCleanup) return; // still skip the development-only dummy cleanup
-
   try {
-    instance.destroy();
+    widget.destroy();
   } finally {
-    effectCalled.current = false; // reset so init runs again on the next mount
+    effectCalled.current = false; // let the next setup run even if destroy() fails
   }
 };
 ```
 
-Invariants to hold:
-
-- During the development-only dummy cleanup, do not run the destructor.
-- During a real cleanup, run the destructor exactly once.
-- After a real cleanup, reset the flag so the next setup runs.
-- Even if the destructor throws, reset the flag (`finally`) -- recovering the next lifecycle takes priority.
-
-### Path 2 — Force a remount with key (consumer / stopgap)
-
-If you're a consumer who can't fix the library, change the problematic component's `key` to force-replace it with a new instance. When the key changes, the hook state/ref is thrown away wholesale, so the guard flag starts fresh at `false`.
-
-```tsx
-<Widget key={remountKey} />
-```
-
-The root fix is Path 1; Path 2 is the stopgap until then. It's good to leave a marker (a flag/comment) on a stopgap so you can remove it later.
-
-## The Generalized Lesson
-
-This isn't a bug specific to one library -- it's a pattern trap of lifecycle guards.
-
-- A flag that guarantees "run only once" becomes "can never run again" if you don't reset it.
-- If you only look at setup and think of cleanup merely as setup's mirror, you'll miss this. **Cleanup must also prepare the starting point for the next lifecycle.**
-- The more a piece of code "defends" against Strict Mode's double invoke, the more you should suspect it of blocking the genuine re-mount path.
-
-| Aspect              | What to block                                 | What not to block                         |
-| ------------------- | --------------------------------------------- | ----------------------------------------- |
-| Double-invoke guard | dev-only duplicate setup within one lifecycle | re-initialization after a real cleanup    |
-| Cleanup duty        | leaked listeners / instances                  | failing to reset state for the next setup |
+Option 4 doesn't fix the development-mode problem of a plain ref guard, because the new instance goes through the same extra round on its first mount.
 
 ## Self-Check
 
-- Can you state why Strict Mode calls effects twice and what it's trying to verify?
-- If you implement "initialize only once" with a ref flag, on which mount path does the next initialization get blocked?
-- How do you distinguish a real cleanup from Strict Mode's dummy cleanup in code?
-- When you see a "visible but untouchable" symptom, which layer would you suspect first?
-- Why use `try/finally` when resetting the flag in cleanup?
+- What real-world situation does Strict Mode's extra round imitate?
+- Can you walk through how a widget with a ref guard ends up at zero on the first mount in development?
+- What happens to a ref when a component is hidden with `<Activity>`, compared with when it is unmounted?
 
 ## See Also
 
 - [[react-you-might-not-need-an-effect|You Might Not Need an Effect]]
 - [[react-hooks-under-the-hood|How Hooks Work Under the Hood]]
 - [[react-fiber-architecture|Fiber Architecture]]
-- [[react-state-batching-and-rerender|State Batching and the Render/Commit Split]]
 
 ## References
 
-- [Synchronizing with Effects -- react.dev](https://react.dev/learn/synchronizing-with-effects)
-- [You Might Not Need an Effect -- react.dev](https://react.dev/learn/you-might-not-need-an-effect)
-- [react-force-graph #596](https://github.com/vasturiano/react-force-graph/issues/596) -- the real bug that started this note
+- [Synchronizing with Effects - react.dev](https://react.dev/learn/synchronizing-with-effects#how-to-handle-the-effect-firing-twice-in-development)
+- [Activity - react.dev](https://react.dev/reference/react/Activity)
+- [cacheComponents - Next.js](https://nextjs.org/docs/app/api-reference/config/next-config-js/cacheComponents)
+- [react-force-graph #596](https://github.com/vasturiano/react-force-graph/issues/596): the real bug that started this note

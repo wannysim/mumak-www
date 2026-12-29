@@ -1,16 +1,17 @@
 ---
 title: 'Exposure Triangle'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'camera-and-video'
 tags: ['camera', 'photography', 'exposure', 'basics']
 ---
 
-Brightness in a photo or video is determined by the product of three variables.
+For a given scene, brightness in a photo or video is determined by the product of three variables.
 
 - [[aperture]] — Size of the **opening** that lets light in
 - [[shutter-speed]] — **Duration** the sensor sees light
-- [[iso|ISO]] — **Sensitivity (gain)** applied to the captured light
+- [[iso|ISO]] — How much the captured light is **amplified**
 
 Change any one and exposure changes. Which is why **you always think of the three together**.
 
@@ -18,15 +19,27 @@ Change any one and exposure changes. Which is why **you always think of the thre
 
 All three can be expressed in a shared unit: the **stop**.
 
-> 1 stop = light **doubled or halved**
+> 1 stop = the incoming light, or the resulting brightness, **doubled or halved**
 
-| Variable      | Example of a 1-stop change                            |
-| ------------- | ----------------------------------------------------- |
-| Aperture      | f/2.8 → f/4 (one stop narrower, half the light)       |
-| Shutter speed | 1/60 → 1/125 (half the time, half the light)          |
-| ISO           | 800 → 400 (half the gain, effectively half the light) |
+| Variable      | Example of a 1-stop change                           |
+| ------------- | ---------------------------------------------------- |
+| Aperture      | f/2.8 → f/4 (one stop narrower, half the light)      |
+| Shutter speed | 1/60 → 1/125 (half the time, half the light)         |
+| ISO           | 800 → 400 (half the gain, half the final brightness) |
 
-**Stop down aperture by 1, then either lengthen shutter by 1 stop or raise ISO by 1 stop, and exposure stays the same.** That's the whole game.
+ISO doesn't change how much light comes in. It only boosts the signal from light that already arrived.
+
+## Same brightness, different photo
+
+**Stop down aperture by 1, then either lengthen shutter by 1 stop or raise ISO by 1 stop, and exposure stays the same.** That's the whole game. These three combinations are equally bright.
+
+| Combination            | What you see                                      |
+| ---------------------- | ------------------------------------------------- |
+| f/2.8, 1/250s, ISO 100 | Blurred background, motion frozen                 |
+| f/5.6, 1/60s, ISO 100  | Sharper background, moving things smear           |
+| f/5.6, 1/250s, ISO 400 | Sharper background, motion frozen, but more noise |
+
+The aperture closes by 2 stops after the first row. The second row makes that up with the shutter, the third with ISO.
 
 ## Side effects of each variable
 
@@ -42,7 +55,7 @@ Each one changes **one more thing besides brightness**. That's where the trade-o
 
 ## Practical starting heuristics
 
-- **Video**: Lock shutter at **1/(fps × 2)** (24fps → 1/48 ≈ 1/50). Adjust exposure with ISO and aperture. Use ND filters when too bright.
+- **Video**: Lock the shutter to the [[shutter-angle|180° shutter rule]] (24fps → about 1/50s). Adjust exposure with ISO and aperture. Use ND filters when too bright.
 - **Daylight stills**: Base ISO (100), pick aperture for DoF, adjust shutter for exposure.
 - **Low-light stills**: Open aperture wide, push shutter to your handheld limit, then raise ISO.
 

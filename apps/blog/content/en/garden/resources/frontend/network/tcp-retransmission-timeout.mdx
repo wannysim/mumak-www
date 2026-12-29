@@ -1,14 +1,17 @@
 ---
 title: 'TCP Retransmission Timeout (RTO): What That Unanswered One Second Is'
 created: '2026-07-31'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['network', 'tcp', 'debugging', 'infra']
 ---
 
-While chasing production 502s I noticed an odd regularity. Some 502s failed instantly, in 20–240ms. Others took **a consistent 1.0–2.0 seconds**. That "around one second" was no coincidence — it's a number baked into the TCP spec, and it ended up being the **fingerprint that separated two different failures** using nothing but the error's duration.
+While chasing production 502s I noticed an odd regularity. Some 502s failed instantly, in 20 to 240ms. Others took **a consistent one to two seconds**. And one second happens to be a number written into the TCP spec.
 
-> One-line summary: **TCP retransmits data whose acknowledgment (ACK) never arrives, and the wait before the first retransmission — the initial RTO — is one second by standard. So failures of the "request sent into a dead connection" kind leave a ~1s signature. An instant failure (RST) and a one-second failure are different incidents.**
+This note originally said that the one-second band was the fingerprint of "a request sent on a dead keep-alive connection." When I checked again, that reading turned out to be wrong. So here is the corrected version: where the one second comes from, which failures show it, and which don't.
+
+> One-line summary: **TCP resends data whose acknowledgment (ACK) never arrives. One second is how long a new connection, with no measured round trip yet, waits before its first retransmission. A connection already in use computes its wait from measurements, so one second isn't guaranteed, and if the peer refuses (RST), the failure is immediate.**
 
 ## Why does TCP retransmit?
 
@@ -18,32 +21,66 @@ The hard question is _how long to wait before resending_. Too short, and you spr
 
 ## Where does the one second come from?
 
-Mid-connection, RTO is computed dynamically from measured round-trip times (SRTT plus variance, RFC 6298). But **when there's no RTT sample to lean on — or no response at all** — it falls back to the initial value.
+RTO is set differently depending on whether the connection has measured a round-trip time (RTT) yet.
 
-- **RFC 6298 §2.1** — recommends an initial RTO of **one second** (its predecessor RFC 1122 said 3s; faster networks brought it down)
-- **Linux kernel** — `TCP_TIMEOUT_INIT = 1 * HZ`, hardcoded one second
-- Repeated failures back off **exponentially**: 1s → 2s → 4s → 8s …
+- **Not measured yet** — this is the first packet (SYN) of a new connection. With nothing to go on, it starts from an initial value of **one second**. RFC 6298 recommends it, and Linux uses it too. The document right before it, RFC 2988, and the older RFC 1122 both said 3 seconds.
+- **Already measured** — a connection that has been exchanging data computes RTO from the measured RTT and its variance. RFC 6298 recommends rounding the result up to one second if it's smaller, but **the floor in Linux is 200ms.** Between nearby servers, the first retransmission can come much sooner than one second.
 
-So a failure where "the packet was sent and the peer silently vanished" has a time profile like: send → (silence) → **wait 1s** → retransmit → only then RST/error → failure confirmed. Just over one second total.
+If the resend gets no answer either, RTO doesn't fall back to the initial value. It **doubles** from where it is. One second becomes 2, 4, then 8. There is one exception: since version 6.5, Linux sends the first few SYN retries one second apart before it starts doubling.
 
-## Instant failure vs one-second failure: a fingerprint
+One thing is easy to miss here. RTO is the wait **before resending**, not the time **before giving up**. With Linux defaults, an unanswered new connection can hang on for over 2 minutes, and an established one for over 15. In practice a timeout in the application or load balancer ends it first. An ALB returns a 504 if it can't connect to the target within 10 seconds.
 
-The same 502 tells you what **kind** of incident it was, purely by how long it took to fail.
+## Instant failures and hanging failures
 
-| Duration                       | What happened at the low level                                     | Typical cause                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Tens–hundreds of ms**        | Peer **refused instantly with RST** on connect/send                | Process dead, port closed, task being replaced mid-deploy                                                                      |
-| **~1s (or a 1→2→4 staircase)** | Packet **silently dropped** → failure confirmed only after the RTO | Half-open connections, sending on a dead keep-alive connection ([[keep-alive-timeout-ordering]]), NAT/firewall that lost state |
+How long a failure took tells you whether the peer refused or said nothing at all.
 
-In the real case this distinction was decisive. Laying out 30 days of 502s by time, **the bursts clustered around deploys were all tens of milliseconds** (dying targets refusing instantly), while **the scattered singles in everyday traffic were all in the one-second band** (the idle keep-alive race). Duration alone carried the conclusion: two kinds of 502, two causes.
+| Situation                                             | First retransmission                            | What you see                |
+| ----------------------------------------------------- | ----------------------------------------------- | --------------------------- |
+| Sent to a closed port or an already closed connection | None. An RST comes right back                   | Fails within one round trip |
+| No answer to the SYN of a new connection              | After 1 second                                  | Hangs until a timeout       |
+| No answer to data on a connection in use              | After the computed RTO. At least 200ms on Linux | Hangs until a timeout       |
+
+Common causes when you're **refused right away**:
+
+- The process died and the port is closed. The same goes for a task being replaced mid-deploy.
+- A request was loaded onto a keep-alive connection the server had already closed after its idle timeout ([[keep-alive-timeout-ordering]]).
+- The peer rebooted and forgot the connection (half-open). If the peer is up, it answers with an RST because it doesn't recognize the connection.
+
+Common causes when packets are **silently dropped**:
+
+- The host is powered off or gone from the network.
+- A firewall is configured to DROP instead of reject.
+- A NAT in the middle lost its connection state and discards the packets.
+
+Keep-alive expiry does not belong in the "silently dropped" group, and that's what the original note got wrong. The server's app closed the connection, but the server's kernel is still alive and answers on its behalf.
+
+## Looking at the real case again
+
+Laying out 30 days of 502s by time split them into two clusters.
+
+- **Bursts clustered around deploys** — all tens to hundreds of milliseconds. This fits targets being replaced and refusing connections right away.
+- **Scattered singles in everyday traffic** — all in the one-second band.
+
+The durations split, so the judgment that there was more than one cause still holds up. But **I never confirmed the cause of the one-second band.** I originally put it down to the idle keep-alive race, but in that case an RST comes right back and there's no reason to wait a second. Maybe the first packet was lost and the retransmission one second later was refused, but that's a guess. It hasn't been confirmed with load-balancer access logs or a packet capture.
+
+Getting the keep-alive order right is still worth doing in its own right. Whether it also makes the one-second 502s go away has to be checked separately.
 
 ## Using it while debugging
 
-- **Look at the latency distribution of errors first.** If instant / ~1s / multi-second clusters separate, that's a strong signal you have more than one cause.
-- When **"pretty" numbers like 1s, 2s, 4s** keep recurring, suspect the transport layer (TCP retransmission, kernel timers) rather than application code. App-level delays don't produce staircases this clean.
-- That said, without a packet capture this reasoning is circumstantial. However plausible "1s = RTO" looks, confirming it takes load-balancer access logs or tcpdump. Record which claims are circumstantial and which are confirmed — if the conclusion is later overturned, you'll know exactly how much still stands.
+- **Look at the latency distribution of errors first.** If instant, ~1s, and multi-second clusters separate, that's a strong signal you have more than one cause.
+- When **"pretty" numbers like 1s, 2s, 4s** keep recurring, suspect the transport layer too (TCP retransmission, kernel timers). Retry code in the app can produce the same staircase, so check both.
+- Without a packet capture this reasoning is circumstantial. However plausible "1s = RTO" looks, confirming it takes load-balancer access logs or tcpdump. Record which claims are circumstantial and which are confirmed — if the conclusion is later overturned, you'll know exactly how much still stands. This note turned out to be one of those cases.
 
 ## Related notes
 
-- [[keep-alive-timeout-ordering|Keep-Alive Timeout Ordering]] — the archetypal culprit behind the one-second signature
+- [[keep-alive-timeout-ordering|Keep-Alive Timeout Ordering]] — the race where a request lands on a connection the server closed first
 - [[url-to-pixels]] — the request's full journey, starting from the TCP handshake
+
+## References
+
+- [RFC 6298: Computing TCP's Retransmission Timer](https://www.rfc-editor.org/rfc/rfc6298.html)
+- [RFC 9293 3.5.1: Half-open connections and RST](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5.1)
+- [RFC 9293 3.6.1: Data arriving after a close](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.6.1)
+- [Linux `tcp.h`: initial RTO and its floor](https://github.com/torvalds/linux/blob/master/include/net/tcp.h)
+- [Linux IP sysctl: retransmission counts and intervals](https://docs.kernel.org/networking/ip-sysctl.html)
+- [Causes of HTTP 504 - AWS ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-troubleshooting.html)

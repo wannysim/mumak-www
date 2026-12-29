@@ -1,67 +1,137 @@
 ---
 title: 'FCM 토큰의 수명주기 — 언제 바뀌고, 누가 알려주나'
 created: '2026-07-09'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-network'
 tags: ['push-notification', 'fcm', 'mobile', 'architecture']
 ---
 
-푸시 토큰이 "어느 게이트웨이의 주소인가"([[push-token-apns-vs-fcm|APNs 토큰과 FCM 토큰은 다르다]])를 이해했다면, 다음 질문은 자연스럽게 이거다: **그 주소는 언제 바뀌고, 바뀌면 우리는 그걸 어떻게 아는가?** 이걸 모르면 "토큰 rotate 로직"을 인증 토큰 갱신과 헷갈리거나, 만료를 직접 확인하려다 막힌다.
+푸시 토큰이 "어느 게이트웨이의 주소인가"([[push-token-apns-vs-fcm|APNs 토큰과 FCM 토큰은 다르다]])를 이해했다면, 다음 질문은 자연스럽게 이거다. **그 주소는 언제 바뀌고, 바뀌면 우리는 그걸 어떻게 아는가?**
 
-> 한 줄 요약: **FCM 토큰은 만료를 읽을 수 없는 불투명 주소다. 우리가 만료를 예측·폴링하지 않고, 플랫폼이 "바뀌었다"고 알려주는 이벤트를 구독해 그때만 서버 주소록을 갱신한다.**
+FCM은 지금 이 주소를 **등록 토큰**에서 **Firebase Installation ID(FID)** 로 옮기는 중이다. 이 노트는 2026년 12월 문서를 기준으로 새 방식을 중심에 두고, 아직 토큰을 쓰는 앱이 할 일은 따로 모았다.
+
+> 한 줄 요약: **푸시 주소는 만료 시각을 읽을 수 없는 문자열이다. 바뀌면 SDK가 콜백으로 알려 준다. 바뀌지 않았어도 주기적으로 다시 올려야 서버가 죽은 주소를 가려낼 수 있다.**
 
 ## 먼저: 인증 토큰과 완전히 다른 것이다
 
 이름에 둘 다 "토큰"이 들어가고 둘 다 "rotate"라는 말을 써서 헷갈리기 쉽지만, 목적도 수명도 관리 주체도 다르다.
 
-|           | 인증 토큰 (access/refresh)     | 푸시 토큰 (FCM)                |
-| --------- | ------------------------------ | ------------------------------ |
-| 무엇      | "이 사용자가 누구인가" 증명    | "이 기기로 어디로 보낼까" 주소 |
-| 만료      | 발급 시점부터 시간 기반 (짧음) | 시간 기반 아님 (이벤트 기반)   |
-| 검증/갱신 | 우리 서버가 발급·검증          | 플랫폼(FCM/OS)이 발급·관리     |
+|         | 인증 토큰            | 푸시 주소              |
+| ------- | -------------------- | ---------------------- |
+| 무엇    | "누구인가"의 증명    | "어디로 보내나"의 주소 |
+| 바뀔 때 | 정해진 시간이 지나면 | 재설치 같은 사건 때    |
+| 관리    | 우리 서버            | Firebase               |
 
-[[access-refresh-token-pattern|access/refresh 토큰]]의 rotate는 "access가 만료되면 refresh로 새 쌍을 받는" 우리 서버 정책이다. FCM 토큰 rotate는 여기에 얹을 이유가 없다 — 둘은 서로 무관한 시스템이다.
+[[access-refresh-token-pattern|access/refresh 토큰]]의 rotate는 "access가 만료되면 refresh로 새 쌍을 받는" 우리 서버의 정책이다. 푸시 주소가 바뀌는 일은 이것과 무관하다. 둘을 한 로직에 엮지 않는다.
 
-## FCM 토큰은 "주기적"으로 바뀌지 않는다
+## 등록 토큰에서 FID로
 
-흔한 오해가 "토큰이 N일마다 갱신된다"는 것이다. 아니다. 토큰은 평소 **안정적**이고, 특정 *사건*에서만 바뀐다:
+React Native Firebase(RNFB) 기준으로 짝을 지으면 이렇다.
 
-- 앱 재설치 / 앱 데이터 삭제
-- 기기 복원(백업 → 새 기기)
-- 아주 오래 미사용 후 플랫폼이 낡은 토큰을 무효화
-- 앱이 명시적으로 토큰 삭제를 호출
+- **등록하기** — `getToken` → `register`
+- **주소를 콜백으로 받기** — `onTokenRefresh` → `onRegistered`
+- **해지하기** — `deleteToken` → `unregister`
+- **서버가 보낼 때 쓰는 필드** — `token` → `fid`
 
-즉 타이머가 아니라 **이벤트 기반**이고, 활성 사용자에게는 사실상 거의 안 바뀐다.
+`register`는 등록만 시작하고 FID를 돌려주지 않는다. FID는 `onRegistered` 콜백으로 온다.
 
-한 가지 더 — **FCM 토큰은 로그인 세션이 아니라 기기+앱 설치 단위다.** 로그아웃/재로그인은 위 사건 목록에 없다. 재로그인 시 `getToken()`은 로그아웃 전과 **같은 토큰을 재활용**한다(재발급이 아니다). 그래서 로그아웃한 기기에 이전 계정 푸시가 가지 않게 하려면 클라이언트의 명시적 `deleteToken()`이나 서버측 등록 해제가 별도로 필요하다 — 인증 토큰처럼 세션에 묶여 자동으로 무효화되지 않는다.
+무엇이 끝났고 무엇이 아직 선택인지는 나눠서 봐야 한다.
+
+- **토큰 API는 모든 플랫폼에서 deprecated다.** 아직 동작한다. 서버의 `token` 필드는 전환기 동안만 남아 있다가 제거된다.
+- **Android와 iOS에서 FID 방식은 아직 옵트인이다.** 네이티브 앱은 `AndroidManifest.xml`의 `firebase_messaging_installation_id_enabled`와 `Info.plist`의 `FirebaseMessagingInstallationIdEnabled`를 켠다. RNFB는 `firebase.json`의 `messaging_installation_id_enabled`를, Expo라면 플러그인의 `installationIdEnabled`를 켠다. 기본은 꺼짐이다.
+- **RNFB에서는 한쪽만 쓸 수 있다.** 켜면 `getToken`과 `deleteToken`은 거부되고 `onTokenRefresh`는 예외를 던진다. 끈 상태에서는 반대로 새 API가 실패한다.
+
+한 앱이 FID로 등록하고 나면, 그 앱의 옛 토큰으로 보낸 메시지는 실패한다. 사용자마다 앱을 업데이트하는 때가 다르니 서버는 한동안 두 종류를 다 다뤄야 한다. 주소를 저장할 때 토큰인지 FID인지 함께 적고, FID가 올라오면 옛 토큰을 지운다.
+
+## 주소는 언제 바뀌나
+
+"N일마다 갱신된다"는 흔한 오해다. 주소는 평소 **안정적**이고 특정 *사건*에서만 바뀐다. FID가 바뀌는 때는 이렇다.
+
+- 앱을 지웠다 다시 깔거나 새 기기에 설치했다
+- 앱 데이터를 지웠다
+- 270일 동안 쓰이지 않아 Firebase가 FID를 지웠다
+- 앱이 FID 삭제 API를 직접 불렀다
+
+### 로그아웃해도 바뀌지 않는다
+
+푸시 주소는 로그인 세션이 아니라 **앱 설치 단위**다. 같은 기기에서 A가 로그아웃하고 B가 로그인해도 주소는 그대로다. 서버가 정리하지 않으면 B의 화면에 A의 알림이 뜬다.
+
+`unregister()`를 부르면 메시지는 멈추지만 FID가 바뀌지는 않는다. 다시 등록하면 같은 FID를 쓴다. 게다가 자동 초기화가 켜져 있으면(기본값) 다음 실행 때 SDK가 알아서 다시 등록한다. 그러니 로그아웃 처리의 핵심은 **서버에서 그 사용자와 주소의 연결을 지우는 것**이다.
 
 ## "비활성 만료"의 진짜 의미
 
-플랫폼은 "앱 인스턴스가 오랫동안 푸시 게이트웨이에 연결되지 않으면" 그 토큰을 stale로 간주한다(구글 FCM 기준 약 270일). 핵심은 두 가지다:
+FCM에는 기준이 두 개 있다.
 
-- **기준은 "미사용"이지 "발급 후 경과"가 아니다.** 그리고 이 시계는 앱이 게이트웨이와 통신할 때마다 리셋된다.
-- **연결을 유지하는 주체는 플랫폼마다 다르다.** Android는 Google Play services가 FCM과 백그라운드 상시 연결을 유지하므로, 앱을 직접 열지 않아도 체크인만으로 토큰이 "활성"으로 갱신된다. iOS는 다르다 — FCM 자체의 상시 연결은 없고(기기가 유지하는 상시 연결은 APNs뿐이다), FCM 토큰의 신선도는 **앱이 실행될 때 Firebase SDK가 Google에 체크인하면서** 갱신된다. 어느 쪽이든 270일 만료는 사실상 **완전히 방치된(오래 실행조차 안 된) 기기**에서만 실제로 발생한다.
+- **한 달** — 한 달 넘게 FCM에 연결되지 않은 등록을 오래된 것(stale)으로 본다. 아직 지우지는 않는다.
+- **270일** — Android에서만 적용된다. 이만큼 비활성이면 등록을 지우고 발송을 거부한다. iOS는 APNs에 기대므로 이런 만료가 없다.
+
+둘 다 발급한 날이 아니라 **마지막으로 연결된 때**부터 잰다. 특히 iOS는 기다린다고 정리되지 않으니, 서버가 직접 오래된 주소를 골라내야 한다.
 
 ## 그래서 우리는 변경을 어떻게 아나
 
-우리가 만료일을 디코딩하거나(불투명 문자열이라 불가능) 주기적으로 확인(폴링)하지 않는다. **플랫폼 SDK가 새 토큰을 만들면 콜백으로 알려준다.** 앱의 접점은 딱 두 개다:
+만료일을 해독하는 길은 없다. **SDK가 콜백으로 알려 준다.** 새 방식에서는 `onRegistered` 하나만 구독하면 된다.
 
-- `getToken` — "지금 토큰이 뭐야?"를 물어봄 (앱 진입 시 최초 등록에 사용)
-- `onTokenRefresh` — SDK가 "토큰이 바뀌었어"라고 **밀어주는** 이벤트. 이걸 구독해 두면, 토큰이 실제로 바뀌는 그 순간에만 콜백이 발화한다.
+```js
+import { getMessaging, onRegistered, register } from '@react-native-firebase/messaging';
 
-iOS 주의: APNs 등록이 끝나기 전에 `getToken`을 부르면 매핑할 APNs 토큰이 없어 실패한다(`No APNS token specified`). 알림 권한 허용 → APNs 등록 완료 이후에 호출해야 한다. Android엔 이 제약이 없다.
+async function startPushRegistration() {
+  const messaging = getMessaging();
 
-그때 새 토큰을 서버에 재등록하면 된다. **변경이 있을 때만 쓰기(write)가 일어나므로** 불필요한 서버 트랜잭션이 없다 — "매 요청마다 재등록"이나 "주기적 폴링"보다 훨씬 싸다. 그리고 이 API는 iOS/Android 공통이라 플랫폼 분기가 필요 없다(네이티브 SDK가 APNs↔FCM 차이를 흡수한다).
+  const unsubscribe = onRegistered(messaging, installationId => {
+    // 우리 서버로 올린다. 서버는 받은 시각을 함께 저장한다
+    uploadPushAddress(installationId);
+  });
 
-## 반대편: 서버도 죽은 토큰을 청소한다
+  await register(messaging);
+  return unsubscribe;
+}
+```
 
-클라이언트의 재등록이 신선도의 절반이라면, 나머지 절반은 서버다. 서버가 이미 죽은 토큰으로 발송하면 게이트웨이가 토큰이 죽었다는 에러(FCM v1 API의 `UNREGISTERED`, 레거시 API의 `NotRegistered`)를 돌려준다. 서버는 그 신호로 해당 토큰을 정리(prune)한다. 클라이언트(변경 시 재등록)와 서버(실패 시 정리)가 양쪽에서 주소록을 최신으로 유지한다.
+`onRegistered`는 FID가 바뀔 때만 불리는 게 아니다. 앱을 시작할 때의 정기 동기화에서도 불리므로 같은 FID가 여러 번 온다. **그때마다 올리는 게 맞다.** 서버는 올라온 시각을 보고 "이 기기는 최근까지 살아 있었다"를 안다. "이미 올린 값이니 건너뛰자"고 막아 두면, 지난번 업로드가 실패했거나 서버가 주소를 지웠을 때 되찾을 길이 없다. 횟수를 줄이고 싶으면 일주일에 한 번처럼 시간으로 거른다.
+
+### iOS는 APNs 등록이 먼저다
+
+`register()`가 APNs 등록까지 해 주지는 않는다. RNFB는 기본으로 APNs 등록을 자동으로 하고, 이걸 껐다면 `registerDeviceForRemoteMessages`를 직접 불러야 한다.
+
+알림 **표시 권한**은 또 다른 단계다. 권한은 배너나 소리를 보여 줘도 되는지를 묻는 것이고, 푸시 주소에 필요한 건 APNs 등록이다. 권한을 거부한 사용자도 주소는 가질 수 있다.
+
+### Android는 수신 서비스가 콜백을 전한다
+
+Android에서 RNFB의 `onRegistered`는 RNFB의 수신 서비스를 거쳐 온다(27.2.0 소스 기준). [[rn-fcm-receiver-conflict|수신 서비스 충돌]]을 풀려고 그 서비스를 매니페스트에서 지웠다면, 등록은 되어도 FID를 알려 줄 콜백이 오지 않는다. FID로 옮기기 전에 어느 라이브러리의 서비스가 남아 있는지 확인한다.
+
+### 아직 등록 토큰을 쓴다면
+
+- 앱을 시작할 때 `getToken`으로 확인하고 `onTokenRefresh`도 구독한다. RNFB의 `onTokenRefresh`는 **앱이 포그라운드일 때만** 불려서 이것만으로는 놓칠 수 있다.
+- 토큰이 그대로여도 **한 달에 한 번쯤** 다시 올려 서버의 시각을 갱신한다. 토큰 방식은 SDK가 정기 동기화 때 콜백을 불러 주지 않아서 앱이 챙겨야 한다. 일주일에 한 번보다 잦을 필요는 없다.
+- iOS에서 APNs 등록 전에 `getToken`을 부르면 `messaging/unregistered`로 거부된다.
+
+## 반대편: 서버도 죽은 주소를 청소한다
+
+클라이언트의 업로드가 신선도의 절반이라면, 나머지 절반은 서버다. 신호는 두 가지다.
+
+- **발송 응답** — `UNREGISTERED`(404)가 오면 그 주소를 지운다. `INVALID_ARGUMENT`(400)는 메시지 내용이 잘못됐을 때도 오므로, 내용이 정상인 게 확실할 때만 지운다.
+- **마지막 업로드 시각** — 한 달 넘게 올라오지 않은 주소는 오래된 것으로 보고 정리한다. 한 달은 FCM의 기본 기준이고, 앱의 사용 주기에 맞춰 바꿔도 된다.
 
 ## 정리
 
-- FCM 토큰은 **불투명**하다 → 만료를 클라가 읽을 수 없다 → **예측·폴링이 아니라 이벤트 구독**이 정답.
-- 바뀌는 건 **사건**(재설치·복원·장기 미사용)일 때뿐, 주기적이 아니다.
-- "활성/연결 유지"는 **OS가** 하고, 우리 접점은 `getToken`·`onTokenRefresh` 둘뿐.
-- 인증 refresh 토큰과는 **다른 시스템** — 엮지 말 것.
+클라이언트가 할 일:
 
-관련: [[push-token-apns-vs-fcm|APNs 토큰과 FCM 토큰은 다르다]] · [[access-refresh-token-pattern|access/refresh 토큰 패턴]]
+- `onRegistered`가 불릴 때마다 서버에 올린다
+- iOS는 APNs에 등록됐는지 확인한다
+- 로그아웃할 때 서버에 연결 해제를 요청한다
+
+서버가 할 일:
+
+- 주소와 함께 사용자, 종류(토큰인지 FID인지), 마지막 업로드 시각을 저장한다
+- 발송 응답을 보고 죽은 주소를 지운다
+- 오래 올라오지 않은 주소를 정리한다
+
+관련: [[push-token-apns-vs-fcm|APNs 토큰과 FCM 토큰은 다르다]] · [[access-refresh-token-pattern|access/refresh 토큰 패턴]] · [[rn-fcm-receiver-conflict|FCM 수신 서비스 충돌]]
+
+## 참고
+
+- [Best practices for FCM registration management - Firebase](https://firebase.google.com/docs/cloud-messaging/manage-tokens)
+- [Migrate from Registration Tokens to FIDs - Firebase](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)
+- [Manage Firebase installations - Firebase](https://firebase.google.com/docs/projects/manage-installations)
+- [Cloud Messaging - React Native Firebase](https://rnfirebase.io/messaging/usage)

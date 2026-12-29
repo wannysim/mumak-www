@@ -60,6 +60,8 @@ await p; // leaves here
 
 ## Trace it by hand
 
+<EventLoopSteps example="nested-await">
+
 ```js
 async function order() {
   console.log('A');
@@ -75,6 +77,8 @@ setTimeout(() => console.log('E'), 0);
 order();
 console.log('F');
 ```
+
+</EventLoopSteps>
 
 It prints `A C F D B E`.
 
@@ -111,8 +115,12 @@ If the page can live without reviews, put `catch` on that Promise alone.
 
 ```js
 const [product, reviews] = await Promise.all([
-  fetchProduct(), // required: on failure, show an error page from the outer try/catch
-  fetchReviews().catch(() => null), // optional: on null, show an error in this section only
+  // Required. On failure, show an error
+  // page from the outer try/catch.
+  fetchProduct(),
+  // Optional. On null, show an error
+  // in this section only.
+  fetchReviews().catch(() => null),
 ]);
 ```
 

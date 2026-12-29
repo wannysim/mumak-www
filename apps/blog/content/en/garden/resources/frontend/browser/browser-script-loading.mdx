@@ -1,6 +1,7 @@
 ---
 title: 'Script Loading: async, defer, and Parser Blocking'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-browser'
 tags: ['frontend', 'browser', 'performance', 'script-loading']
@@ -34,7 +35,7 @@ For inline scripts (`<script>...</script>`), you only wait on execution, so it's
 <script src="/big-library.js"></script>
 ```
 
-In this case the parser stays frozen until it (1) **downloads** the file over the network and (2) **executes** it. The network is slow and variable. So parsing is blocked for the full length of a network round trip. From the user's perspective, they see a blank white screen with nothing painted during that time.
+In this case the parser stays frozen until it (1) **downloads** the file over the network and (2) **executes** it. The network is slow and variable. So parsing is blocked until the file arrives. If the script is in `<head>`, there is no body yet, so the user stares at a white screen the whole time. If it is in the middle of the body, everything before it may already be painted.
 
 The key point is that **both things—downloading and executing—block parsing**. The `async`/`defer` we'll see later are about peeling these two apart.
 
@@ -52,7 +53,9 @@ Before `async`/`defer` were widely used, the standard prescription was "place yo
 
 The idea is simple. By the time the parser reaches the script, the body's DOM is already almost fully built. So even if the script halts parsing, everything to show the user has already been painted. As a bonus, when the script looks up the DOM with `getElementById`, the element already exists.
 
-But the limitation is clear. **The download starts late.** The parser only begins downloading the script after it has read everything from `<head>` to the end of the body. In effect, a file you could have fetched early is requested only at the very end. Solving this "late start" problem is exactly what the next two attributes do.
+But there is a limitation. **The download may start late.** The browser can only find scripts in HTML that has already arrived. If the body is long or the server sends the HTML in pieces, a tag at the very end is discovered late.
+
+If all the HTML is already there, this is hardly a problem: the preload scanner, covered below, finds the tag ahead of time and starts the download early. With the next two attributes you can put the tag in `<head>`, so the download starts early either way.
 
 ## async: cut in and run the moment it arrives
 
@@ -80,46 +83,36 @@ Why is this effectively the default choice? Because it satisfies two things at o
 ES modules behave **the same as defer by default**, even without explicitly adding `defer`.
 
 ```html
-<!-- The two lines below have effectively identical execution timing -->
+<!-- Both run after parsing is done -->
 <script type="module" src="/app.mjs"></script>
 <script defer src="/app.js"></script>
 ```
 
 Why is it designed this way? A module is itself a dependency graph that pulls in other modules via `import`, and it must execute only after that whole graph has been fetched and resolved. In other words, asynchronous loading is inherently the premise. So the spec set defer as the default from the start. (Adding `async` to a module switches it to async behavior rather than defer.)
 
-## Comparing on a timeline
+Even if you mix the two, they run in document order. The differences are elsewhere: a module always runs in strict mode, and its top-level variables don't leak into the global scope.
 
-When you load the same script in three ways, seeing how the parsing/download/execution segments overlap makes the difference obvious at a glance.
+## Loading the same two files in three ways
 
-```
-plain <script src>
-parsing   ====            ========
-download       ~~~~~~~
-execution           ####
-              (parsing stops entirely during download + execution)
+Put `a.js`, which takes 300ms to arrive, and `b.js`, which takes 100ms, in `<head>` in that order. Measuring when they run with a local server and Chromium gives this.
 
-async
-parsing   ====    !halt!  ====   ====
-download      ~~~~~~~
-execution         ####
-              (cuts in and runs on arrival; parsing stops only during that)
+| Method | Order they ran in                     | Parsing the body        |
+| ------ | ------------------------------------- | ----------------------- |
+| plain  | a (about 300ms), then b right away    | starts only after 300ms |
+| async  | b (about 110ms), then a (about 310ms) | doesn't wait            |
+| defer  | a (about 300ms), then b right away    | doesn't wait            |
 
-defer
-parsing   ============================
-download      ~~~~~~~
-execution                         ####
-              (parsing never stops; execution happens after parsing completes)
+- **With async, the order flipped.** `b` arrived first and ran first.
+- **With defer, `b` waits for `a` even though it arrived first.** Parsing the body was already done by then.
+- **Plain scripts run at about the same time as defer**, but the body can't be read in the meantime.
 
-Legend: ==== parsing   ~~~~ download   #### execution
-```
+Here are the rules on their own.
 
-In summary:
-
-| Method | Download              | Parsing halt          | Execution timing        | Order guaranteed |
-| ------ | --------------------- | --------------------- | ----------------------- | ---------------- |
-| plain  | blocks while doing it | download + execution  | at the spot it's met    | write order      |
-| async  | parallel              | only during execution | immediately on arrival  | none             |
-| defer  | parallel              | none                  | after parsing completes | write order      |
+| Method        | Parsing stops during   | Runs          | Order      |
+| ------------- | ---------------------- | ------------- | ---------- |
+| plain         | download and execution | on the spot   | as written |
+| async         | execution only         | on arrival    | none       |
+| defer, module | never                  | after parsing | as written |
 
 ## CSS blocks in a different way
 
@@ -130,8 +123,9 @@ There's one more trap here. CSS **also blocks the execution of a following scrip
 ```html
 <link rel="stylesheet" href="/big.css" />
 <script>
-  // This line waits until big.css's CSSOM is complete
-  const color = getComputedStyle(document.body).color;
+  // waits until big.css is fully applied
+  const root = document.documentElement;
+  const color = getComputedStyle(root).color;
 </script>
 ```
 
@@ -143,8 +137,8 @@ There are mechanisms to tell the browser "this will be needed soon" in advance.
 
 ```html
 <link rel="preconnect" href="https://cdn.example.com" />
-<link rel="preload" href="/critical.js" as="script" />
-<link rel="prefetch" href="/next-page.js" as="script" />
+<link rel="preload" href="/hero.js" as="script" />
+<link rel="prefetch" href="/next.js" as="script" />
 ```
 
 - `preconnect` — establish a DNS/TCP/TLS connection to a specific origin ahead of time. It saves the connection cost when the actual request goes out.
@@ -162,10 +156,10 @@ You need to distinguish the firing times of the two events precisely.
 
 ```js
 document.addEventListener('DOMContentLoaded', () => {
-  // The DOM is ready. Image dimensions may not be known yet
+  // DOM ready; images may still be loading
 });
 window.addEventListener('load', () => {
-  // Everything including images is fully loaded
+  // everything is loaded, images too
 });
 ```
 
@@ -173,19 +167,14 @@ The important point is that `defer` scripts run **before** `DOMContentLoaded`. T
 
 ## Common Misconceptions
 
-- **Misconception: `async` is always faster than `defer`.** → Reality: the download is parallel in both cases, so the fetch speed is the same. `async` cuts in and executes the moment it arrives, which actually interrupts parsing mid-stream and doesn't preserve order. For most app scripts, `defer` is safer and feels better too.
-- **Misconception: adding `defer` makes the download start late.** → Reality: the download starts immediately (in parallel), exactly like `async`. What's delayed is not the download but only the **execution**.
-- **Misconception: `async`/`defer` work on inline scripts.** → Reality: both attributes apply only to external scripts that have a `src`. If you add them to an inline script with no `src`, they're ignored and it runs immediately at that spot.
-- **Misconception: CSS has nothing to do with scripts.** → Reality: preceding CSS blocks the execution of a following script, because the script can read computed styles.
+- **"`async` is always faster than `defer`."** Both download in parallel, so the files arrive at the same speed. `async` runs the moment a file arrives, which interrupts parsing and ignores order.
+- **"`async`/`defer` work on inline scripts too."** On a classic script with no `src`, both are ignored and it runs on the spot. With `type="module"`, `async` does apply even to an inline script. `defer` is already how modules behave, so adding it changes nothing.
 
 ## Check Yourself
 
-- Can you explain the fundamental reason the parser stops in front of a `<script>`, using `document.write` as an example?
-- For an external script, what are the "two segments that block parsing"?
-- What's the advantage of the "scripts at the end of body" prescription, and what limitation still remains (what gets delayed)?
-- `async` and `defer` have the same download timing—what alone differs? Which one guarantees order?
-- Why is `type="module"` designed to default to defer?
-- Why does CSS block the execution of a following script, and what's the difference in firing time between `DOMContentLoaded` and `load`?
+- Can you explain why the parser stops in front of a `<script>`, using `document.write`?
+- When `a.js` arrives later than `b.js`, which one runs first with `async`, and which with `defer`?
+- When a CSS file arrives late, why is the script after it late too?
 
 ## Related Notes
 
@@ -196,7 +185,8 @@ The important point is that `defer` scripts run **before** `DOMContentLoaded`. T
 
 ## References
 
-- [MDN — The `<script>` element (async, defer)](https://developer.mozilla.org/en-US/docs/Web/HTML/Element/script)
+- [MDN — The `<script>` element (async, defer)](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script)
 - [web.dev — Efficiently load third-party JavaScript](https://web.dev/articles/efficiently-load-third-party-javascript)
+- [web.dev — Don't fight the browser preload scanner](https://web.dev/articles/preload-scanner)
 - [web.dev — Preload critical assets](https://web.dev/articles/preload-critical-assets)
 - [HTML Standard — Scripting](https://html.spec.whatwg.org/multipage/scripting.html)

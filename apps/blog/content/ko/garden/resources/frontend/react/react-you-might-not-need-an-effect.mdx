@@ -1,6 +1,7 @@
 ---
-title: 'useEffect가 필요 없을지도: 파생·조정·구독의 세 갈래'
+title: 'useEffect가 필요 없을지도: 파생·초기화·조정·구독의 네 갈래'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'state', 'effect']
@@ -8,36 +9,21 @@ tags: ['frontend', 'react', 'state', 'effect']
 
 "prop이나 state가 바뀌면 `useEffect`로 다른 state를 따라 맞춘다." 손에 익은 이 습관이 왜 깜빡임과 동기화 버그의 단골 원인이 될까? 그리고 effect를 쓰지 않고도 같은 일을 하는 길은 무엇일까?
 
-> 한 줄 요약: **"이 state, 다른 값에서 계산할 수 있나?"를 먼저 물어라. 계산 가능하면 파생하고, 전환 시점에만 조정해야 하면 render 중 prev 비교를 쓰고, React 밖 세계의 값이면 구독한다. effect로 state를 보정하는 건 대부분 마지막 수단이다.**
+> 한 줄 요약: **"이 state, 다른 값에서 계산할 수 있나?"를 먼저 물어라. 계산할 수 있으면 파생하고, 통째로 비우고 싶으면 key를 바꾼다. 일부만 조정해야 하면 render 중 prev 비교를 쓰고, React 밖의 값이면 구독한다. effect로 state를 보정하는 건 마지막 수단이다.**
 
 ## 왜 effect로 state를 "보정"하면 안 되나
 
-effect는 우리가 흔히 상상하는 타이밍에 돌지 않는다. 실제 순서를 보자. (effect = `useEffect`에 넘긴, 렌더 이후에 실행되는 부수효과 함수)
+effect는 `useEffect`에 넘긴 함수다. 렌더 결과가 DOM에 반영된(커밋) 뒤에 실행된다. 그 안에서 `setState`로 화면 값을 고치면 일이 이렇게 늘어난다.
 
-```
-사용자 클릭 / prop 변경
-  │
-  ▼
-[render]  컴포넌트 함수 실행 → 새 가상 트리
-  │
-  ▼
-[commit]  변경분을 실제 DOM에 반영
-  │
-  ▼
-[paint]   브라우저가 화면에 그림 ← 사용자 눈에 보이는 순간
-  │
-  ▼
-[effect]  여기서 비로소 useEffect 실행
-  │
-  └─ 안에서 setState 하면 ↓
-     [render] → [commit] → [paint]  (두 번째 사이클)
-```
+1. 렌더하고 커밋한다. 보정 전 값이 DOM에 들어간다.
+2. effect가 돌며 `setState`로 값을 고친다.
+3. 다시 렌더하고 커밋한다. 고친 값이 DOM에 들어간다.
 
-effect 안에서 `setState`로 화면 값을 보정하면, 사용자는 **보정 전 화면을 한 프레임 먼저** 본 뒤에야 보정된 화면을 본다. 게다가 렌더가 두 번 돈다. 데이터 흐름이 한 박자 늦게 따라오는 구조라서, 의존성 배열을 잘못 적으면 그대로 동기화 버그가 된다.
+1과 3 사이에 브라우저가 화면을 그리면 사용자는 **보정 전 화면을 먼저 본다.** 버튼을 누르면 숫자가 오르고 effect가 두 번째 숫자를 같은 값으로 맞추는 화면을 만들어 40번 누르면, 40번 모두 두 숫자가 어긋난 화면이 먼저 나온다(React 19.3.1, headless Chromium). 화면에 안 보이고 지나가더라도 렌더는 두 번 돈다. 의존성 배열을 잘못 적으면 그대로 동기화 버그가 된다.
 
-> 왜 이렇게 설계했나? effect는 본래 "렌더 결과를 화면에 반영한 뒤, 외부 세계와 맞추는" 자리다. 그래서 paint 이후로 미뤄져 있다. 이 자리에서 화면용 state를 만지는 건 도구를 용도 밖으로 쓰는 셈이다.
+> effect는 늘 화면을 그린 뒤에 도나? 그렇지 않다. 클릭 같은 상호작용이 일으킨 effect는 화면을 그리기 전에 실행될 수 있다. 하지만 그 안의 `setState`가 부른 재렌더는 화면을 그린 뒤에 처리될 수 있다. 그래서 보정 전 값이 보인다.
 
-render와 commit을 나누는 React의 동작은 [[react-state-batching-and-rerender]]에서 자세히 다룬다. 핵심만 빌리면, **render는 화면에 안 보이고 commit·paint만 보인다**는 사실이 아래 세 갈래의 분기점이 된다.
+렌더와 커밋의 순서는 [[react-virtual-dom-and-reconciliation]]에 정리해 두었다.
 
 ## 갈래 1 — 파생(derive): 계산할 수 있으면 state를 지워라
 
@@ -45,53 +31,78 @@ render와 commit을 나누는 React의 동작은 [[react-state-batching-and-rere
 
 ### 예제 A: boolean을 effect로 세팅하던 경우
 
-음악 재생 위젯에서 "곡이 바뀌었는가"를 boolean state로 들고, effect로 갱신한다고 하자.
+음악 재생 위젯에서 "곡이 바뀌었는가"를 boolean state로 들고, effect로 갱신한다고 하자. `previousData`는 직전 곡의 정보이고, 없으면 `null`이다.
 
 ```tsx
 // Before: 곡이 바뀌면 effect가 따라와 boolean을 보정한다
 const [hasTrackChanged, setHasTrackChanged] = useState(false);
 
 useEffect(() => {
-  if (previousData !== null) setHasTrackChanged(true);
+  setHasTrackChanged(previousData !== null);
 }, [previousData]);
 ```
 
-가만 보면 `hasTrackChanged`는 항상 `previousData !== null`과 같은 값이다. 그러면 state도 effect도 필요 없다. 렌더 중에 그냥 계산한다.
+effect가 끝나면 `hasTrackChanged`는 언제나 `previousData !== null`과 같은 값이다. 그러면 state도 effect도 필요 없다. 렌더 중에 그냥 계산한다.
 
 ```tsx
 // After: state·effect 둘 다 사라지고 한 줄로 파생된다
 const hasTrackChanged = previousData !== null;
 ```
 
+계산이 가벼우면 이대로 두고, 무거울 때만 `useMemo`로 감싼다. 기준은 [[react-memoization-strategy]]에 있다.
+
 ### 예제 B: 진행률을 effect로 굴리던 경우
 
-재생 진행률 표시값을 state로 저장하고 effect로 매 틱 갱신하는 패턴도 흔하다. 여기서 "**사실**"과 "**표시값**"을 구분하는 게 핵심이다. 사실은 서버가 알려준 것들 — 어떤 곡인지, 받을 때의 진행도, 받은 시각 — 이고, 표시값은 그 사실에서 흐른 시간을 더한 결과다.
+재생 진행률 표시값을 state로 저장하고 effect로 매 틱 갱신하는 패턴도 흔하다. 여기서 "**사실**"과 "**표시값**"을 구분하는 게 핵심이다. 사실은 서버가 알려준 것들(어떤 곡인지, 받을 때의 진행도, 받은 시각)이고, 표시값은 그 사실에 흐른 시간을 더한 결과다.
 
 ```tsx
-// 사실(baseline)만 state로 둔다: 곡 ID, 기준 진행도, 수신 시각
-const [baseline, setBaseline] = useState({
-  trackId,
-  progressMs,
-  fetchedAt: Date.now(),
-});
-// 마지막 tick 시각만 state로 둬서 렌더를 트리거한다
-const [tickNow, setTickNow] = useState(() => Date.now());
+// 서버가 알려준 사실만 state로 둔다
+const [baseline, setBaseline] = useState<Baseline | null>(null);
+// 지금 시각은 1초마다 갱신해서 렌더를 일으킨다
+const [now, setNow] = useState(() => Date.now());
+
+useEffect(() => {
+  const id = setInterval(() => setNow(Date.now()), 1000);
+  return () => clearInterval(id);
+}, []);
+
+// 서버 응답을 받은 콜백에서 사실을 새로 적는다
+function handleResponse(track: Track) {
+  const receivedAt = Date.now();
+  setBaseline({ trackId: track.id, progressMs: track.progressMs, receivedAt });
+  setNow(receivedAt);
+}
 
 // 표시값은 저장하지 않고 렌더에서 계산한다
-const displayedProgressMs = baseline.progressMs + (tickNow - baseline.fetchedAt);
+const displayedProgressMs = baseline ? baseline.progressMs + (now - baseline.receivedAt) : 0;
 ```
 
-표시값을 state로 두면 "사실이 바뀔 때마다 표시값을 다시 맞추는 effect"가 따라붙고, 그 effect가 곧 버그의 서식지가 된다. 표시값을 파생으로 돌리면 그 effect 자체가 사라진다.
+표시값을 state로 두면 "사실이 바뀔 때마다 표시값을 다시 맞추는 effect"가 따라붙고, 그 effect가 버그의 서식지가 된다. 표시값을 파생으로 돌리면 그 effect 자체가 사라진다. 남은 effect는 타이머를 켜고 끄는 일만 한다.
 
-> 원칙: **state에는 '사실'만 저장하고, 화면에 보일 값은 파생하라.** 중복 state는 반드시 그걸 맞추는 effect를 부르고, 그 effect가 동기화 버그의 서식지가 된다. state를 하나 지울 때마다 그걸 보정하던 effect도 함께 사라진다는 점이 이 갈래의 보상이다.
+`Date.now()`를 렌더 중에 바로 부르지 않는 점도 눈여겨보자. 렌더할 때마다 다른 값이 나오는 함수는 `useState`의 초기화 함수나 이벤트 콜백, effect 안에서 부른다.
 
-## 갈래 2 — render 중 prev 비교(adjust): 전환 시점에만 조정하기
+> 원칙: **state에는 '사실'만 저장하고, 화면에 보일 값은 파생하라.** state를 하나 지울 때마다 그걸 보정하던 effect도 함께 사라진다.
 
-파생이 막히는 경우가 있다. **사용자도 직접 바꿀 수 있는 state**라서 다른 값으로 통째로 계산해버리면 사용자의 조작을 덮어쓰는 경우다. 이때는 "특정 전환이 일어난 순간에만 한 번 조정"이 필요하다.
+## 갈래 2 — 초기화(reset): 통째로 비우려면 key를 바꾼다
+
+"다른 사용자의 프로필로 넘어가면 쓰던 댓글을 비우고 싶다." prop이 바뀔 때 state **전체**를 처음으로 돌리고 싶은 경우다. effect로 하나씩 비우지 말고, 그 state를 가진 컴포넌트에 `key`를 준다.
+
+```tsx
+function ProfilePage({ userId }: { userId: string }) {
+  // userId가 바뀌면 React가 새 컴포넌트로 보고 state를 처음부터 시작한다
+  return <Profile key={userId} userId={userId} />;
+}
+```
+
+`Profile` 안의 모든 state가 함께 초기화되므로 빠뜨리는 항목이 없다. key가 왜 이렇게 동작하는지는 [[react-virtual-dom-and-reconciliation]]에서 다룬다.
+
+## 갈래 3 — render 중 prev 비교(adjust): 전환 시점에만 조정하기
+
+파생도 key도 막히는 경우가 있다. **사용자도 직접 바꿀 수 있는 state**라서 계산해 버리면 사용자의 조작을 덮어쓰고, 통째로 비울 수도 없는 경우다. 이때는 "특정 전환이 일어난 순간에만 한 번 조정"이 필요하다.
 
 예를 들어 사이드바 트리에서 이런 요구가 있다고 하자. "지금 보고 있는 노트가 이 폴더 하위로 들어오면 폴더를 펼친다. 단, 사용자가 직접 닫은 건 존중한다." 펼침 여부는 사용자도 토글하므로 파생이 불가능하다.
 
-React 공식 문서가 권장하는 패턴은 **render 중에 직전 값과 비교**하는 것이다.
+이럴 때 **render 중에 직전 값과 비교**한다.
 
 ```tsx
 function FolderNode({ isAncestorOfActive }: { isAncestorOfActive: boolean }) {
@@ -109,94 +120,88 @@ function FolderNode({ isAncestorOfActive }: { isAncestorOfActive: boolean }) {
 }
 ```
 
-여기서 두 가지가 중요하다.
+React 문서에 나오는 허용된 패턴이고 effect로 고치는 것보다 낫다. 다만 문서도 이해하기 어려우니 대개 피하는 편이 좋다고 적는다. 갈래 1과 2로 풀리지 않을 때만 꺼낸다.
 
-첫째, **render 중 `setState`가 합법인 이유.** 보통 "render는 순수해야 한다"고 배우지만, 자기 자신의 state를 조건부로 set하는 건 React가 허용한다. React는 이 경우 **commit(DOM 반영) 전에 즉시 같은 컴포넌트를 다시 render**한다. 그래서 중간 값이 담긴 프레임이 화면에 paint되지 않는다. effect 경유와의 결정적 차이가 바로 이것이다 — effect는 paint 뒤에 돌아 프레임이 새지만, render 중 set은 paint 전에 흡수된다.
+"render는 순수해야 한다"고 배우지만, 자기 자신의 state를 조건부로 set하는 것은 React가 허용한다. React는 이번 렌더 결과를 버리고, 자식을 렌더하거나 DOM을 고치기 전에 **같은 컴포넌트를 바로 다시 렌더한다.** 그래서 중간 값이 화면에 나오지 않는다.
 
-```
-render 중 setState              effect 안 setState
-─────────────────              ──────────────────
-render → (set) → render        render → commit → paint(중간값 보임!)
-  → commit → paint               → effect(set) → render → commit → paint
-       └ 중간 프레임 없음              └ 한 프레임 깜빡임 + 렌더 2회
-```
+|                    | render 중 `setState` | effect 안 `setState` |
+| ------------------ | -------------------- | -------------------- |
+| 다시 렌더하는 시점 | DOM에 반영하기 전    | DOM에 반영한 뒤      |
+| DOM 반영 횟수      | 1번                  | 2번                  |
+| 중간 값이 보이나   | 안 보인다            | 보일 수 있다         |
 
-둘째, **반드시 조건 가드로 감싼다.** `if (isAncestorOfActive !== prevAncestor)` 없이 무조건 set하면 render가 끝없이 자기 자신을 다시 부르는 무한 루프가 된다. "바뀐 순간에만"이라는 가드가 루프를 끊어 준다.
+**반드시 조건으로 감싼다.** `if (isAncestorOfActive !== prevAncestor)` 없이 무조건 set하면 render가 끝없이 자기 자신을 다시 부른다.
 
-render와 commit의 구분, 그리고 "왜 set이 곧바로 화면이 되는 게 아닌지"는 [[react-state-batching-and-rerender]]의 렌더/커밋 단계와 같은 이야기다.
+## 갈래 4 — 외부 구독: React 밖 세계의 값
 
-## 갈래 3 — 외부 구독: React 밖 세계의 값
-
-`window.matchMedia(...)`(미디어 쿼리 매칭 상태), `document.visibilityState`(탭이 보이는지)처럼 **React가 관리하지 않는 외부 세계의 값**을 읽어야 할 때가 있다. 이건 effect로 구독하는 것이 정당한 영역이다. 다만 React에는 이 용도의 전용 도구 `useSyncExternalStore`가 따로 있다. 손으로 effect를 짜는 것보다 깜빡임과 tearing(서로 다른 부분이 다른 값으로 그려지는 현상)을 막아 준다.
-
-여기서는 포인터만 남긴다. 외부 store 구독과 서버/클라이언트 값 불일치로 인한 깜빡임은 [[react-hydration-and-flicker]]에서 다룬다.
+`window.matchMedia(...)`(미디어 쿼리 매칭 상태), `document.visibilityState`(탭이 보이는지)처럼 **React가 관리하지 않는 외부 세계의 값**을 읽어야 할 때가 있다. effect로 직접 구독할 수도 있지만, React에는 이 용도의 전용 훅 `useSyncExternalStore`가 있다. 구독과 해제를 한곳에 모으고, tearing(화면의 서로 다른 부분이 다른 값으로 그려지는 현상)을 막아 준다. 쓰는 법은 [[react-hydration-and-flicker]]에서 다룬다.
 
 ## 그래도 effect가 정당한 경우
 
 effect를 죄악시할 필요는 없다. effect의 본래 자리는 **외부 시스템과의 동기화**다.
 
-| 정당한 effect 사례 | 설명                                       |
-| ------------------ | ------------------------------------------ |
-| 타이머             | `setInterval`로 폴링·카운트다운            |
-| 구독               | 외부 store, 웹소켓, 브라우저 이벤트 리스너 |
-| 수동 DOM 조작      | 차트 라이브러리, 포커스 등 비-React 위젯   |
-| analytics·로깅     | 페이지 뷰 전송 등 외부로 나가는 부수효과   |
+| 정당한 effect 사례 | 설명                                          |
+| ------------------ | --------------------------------------------- |
+| 타이머             | `setInterval`로 폴링·카운트다운               |
+| 구독               | 웹소켓, 브라우저 이벤트 리스너                |
+| 수동 DOM 조작      | 차트 라이브러리, 포커스 등 비-React 위젯      |
+| 데이터 가져오기    | 프레임워크나 라이브러리가 대신해 주지 않을 때 |
+| analytics·로깅     | 페이지 뷰 전송 등 외부로 나가는 부수효과      |
 
-이 경우들의 공통점은 "React 밖으로 나가서 무언가를 켠다"는 것이고, 켰으면 꺼야 한다. **cleanup 함수 반환은 의무다.**
+대부분은 "React 밖으로 나가서 무언가를 켠다"는 공통점이 있다. **켰으면 cleanup에서 끈다.** cleanup을 어떻게 쓰는지는 [[react-strict-mode-cleanup-and-effect-once]]에서 이어진다.
+
+데이터를 가져올 때는 늦게 온 옛 응답을 버려야 한다. 검색어를 빠르게 바꾸면 먼저 보낸 요청이 나중에 도착해 새 결과를 덮어쓸 수 있다.
 
 ```tsx
 useEffect(() => {
-  const id = setInterval(() => poll(), 1000);
-  return () => clearInterval(id); // 켰으면 끈다 — 누락하면 누수·중복 실행
-}, []);
+  let ignore = false;
+
+  fetchResults(query).then(json => {
+    if (!ignore) setResults(json);
+  });
+
+  return () => {
+    ignore = true; // query가 바뀌면 이전 응답은 무시한다
+  };
+}, [query]);
 ```
 
-## 판별 순서도
+effect 안에서 최신 값을 읽기만 하고 그 값 때문에 effect를 다시 돌리고 싶지는 않다면 `useEffectEvent`를 쓴다. 예제는 [[react-hooks-under-the-hood]]에 있다.
 
-새 effect를 쓰려는 손이 움직이기 전에, 이 순서로 자문한다.
+## 판별 순서
 
-```
-이 값을 왜 state로 두려 하나?
-        │
-        ▼
-┌─ 다른 값에서 계산 가능?  ── 예 ─▶ 파생한다 (state·effect 삭제)        [갈래 1]
-│        │ 아니오
-│        ▼
-├─ 특정 전환 시점에만 조정? ─ 예 ─▶ render 중 prev 비교 + 조건 가드     [갈래 2]
-│        │ 아니오
-│        ▼
-├─ React 밖 세계의 값?     ── 예 ─▶ useSyncExternalStore               [갈래 3]
-│        │                         (또는 effect + cleanup)
-│        ▼
-└─ 사용자 이벤트에 대한 반응? 예 ─▶ effect 말고 이벤트 핸들러에서 직접
-```
+새 effect를 쓰려는 손이 움직이기 전에, 위에서부터 차례로 묻는다.
 
-마지막 갈래를 잊지 말자. "버튼을 눌렀을 때 무언가를 한다"는 effect가 아니라 **핸들러**에서 처리한다. effect는 "렌더의 결과로 외부와 맞춰야 할 때"의 도구이지, "이 사용자 동작에 반응할 때"의 도구가 아니다.
+| 질문                                   | 예라면                            |
+| -------------------------------------- | --------------------------------- |
+| 다른 값에서 계산할 수 있나?            | 파생한다. state와 effect를 지운다 |
+| prop이 바뀔 때 state를 통째로 비우나?  | `key`를 바꾼다                    |
+| 특정 전환 시점에만 일부를 조정하나?    | render 중 prev 비교 + 조건        |
+| React 밖 세계의 값인가?                | `useSyncExternalStore`            |
+| 사용자 동작에 대한 반응인가?           | 이벤트 핸들러에서 처리한다        |
+| 화면에 나온 결과를 외부와 맞춰야 하나? | effect와 cleanup을 쓴다           |
 
-## 흔한 오해
+"버튼을 눌렀을 때 무언가를 한다"는 effect가 아니라 **핸들러**의 일이다. effect는 "렌더의 결과로 외부와 맞춰야 할 때" 쓴다.
 
-- **오해**: effect 안 `setState`도 어차피 배칭되니 공짜다. → **실제**: 배칭은 한 사이클 안의 set들을 묶을 뿐이다. effect는 paint 이후에 돌므로 렌더 사이클이 한 번 더 돌고, 그 사이 중간 프레임이 화면에 보인다. 공짜가 아니라 깜빡임이다.
-- **오해**: render 중 `setState`는 해킹 같은 꼼수다. → **실제**: React 공식 문서가 권장하는 정식 패턴이다. 조건 가드로 감싸면 무한 루프 없이 commit 전에 흡수되어, effect보다 오히려 안전하고 깜빡임이 없다.
-- **오해**: 파생값은 무조건 `useMemo`로 감싸야 한다. → **실제**: 계산이 싸면 그냥 매 렌더 계산하는 게 더 단순하고 빠르다. `useMemo`는 비싼 계산일 때만 쓴다 — 기준은 [[react-memoization-strategy]] 참고.
-- **오해**: 외부 값(미디어 쿼리 등)을 읽으려면 effect 구독을 직접 짜야 한다. → **실제**: `useSyncExternalStore`라는 전용 도구가 있고, tearing과 깜빡임을 더 잘 막는다.
+`eslint-plugin-react-hooks`의 `set-state-in-effect` 규칙을 켜 두면 effect 안에서 바로 `setState`를 부르는 코드를 잡아 준다.
 
 ## 스스로 점검하기
 
-- render → commit → paint → effect 순서를 그릴 수 있는가? effect에서 `setState`하면 사용자가 무엇을 한 프레임 먼저 보게 되는가?
-- 들고 있는 어떤 state를 두고 "이건 다른 값에서 계산 가능한가?"를 자문하면, 지울 수 있는 state가 보이는가?
+- effect에서 `setState`로 값을 보정하면 사용자가 무엇을 먼저 볼 수 있는가?
 - "사실"과 "표시값"을 어떻게 구분하는가? 진행률 예제에서 state로 남길 것과 파생할 것을 각각 말할 수 있는가?
+- prop이 바뀔 때 state를 비우는 일에 `key`가 effect보다 나은 이유는 무엇인가?
 - render 중 `setState`가 무한 루프를 일으키지 않으려면 무엇이 반드시 있어야 하는가?
-- render 중 set과 effect 안 set은 화면에 보이는 결과가 왜 다른가? commit·paint 타이밍으로 설명해 보라.
-- effect가 정당한 경우는 어떤 공통점을 가지며, 그때 빠뜨리면 안 되는 것은 무엇인가?
 
 ## 함께 보기
 
-- [[react-state-batching-and-rerender|상태 배칭과 렌더/커밋 구분]]
+- [[react-virtual-dom-and-reconciliation|Virtual DOM과 재조정]]
+- [[react-strict-mode-cleanup-and-effect-once|Strict Mode와 cleanup]]
 - [[react-hydration-and-flicker|하이드레이션과 깜빡임]]
-- [[react-memoization-strategy|memo·useMemo·useCallback 전략]]
 - [[react-testing-behavior-not-implementation|구현이 아니라 동작을 테스트하기]]
 
 ## 참고
 
 - [You Might Not Need an Effect - react.dev](https://react.dev/learn/you-might-not-need-an-effect)
-- [Adjusting some state when a prop changes - react.dev](https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes)
+- [Storing information from previous renders - react.dev](https://react.dev/reference/react/useState#storing-information-from-previous-renders)
+- [useEffect: Caveats - react.dev](https://react.dev/reference/react/useEffect#caveats)
+- [set-state-in-effect - react.dev](https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect)

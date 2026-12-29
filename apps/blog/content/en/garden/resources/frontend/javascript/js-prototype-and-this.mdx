@@ -1,6 +1,7 @@
 ---
 title: 'Prototypes and this: The Two Pillars of the JavaScript Object System'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'prototype', 'this']
@@ -28,19 +29,21 @@ const dog = {
   },
 };
 
-Object.setPrototypeOf(dog, animal); // dog's [Prototype] = animal
+// link dog's [Prototype] to animal
+Object.setPrototypeOf(dog, animal);
 
-dog.bark(); // 'woof'    (dog has it itself)
-dog.breathe(); // 'breathing' (not on dog → found on animal)
+dog.bark(); // 'woof'
+dog.breathe(); // 'breathing'
 ```
 
-Here is a diagram of the path the engine follows the moment you call `dog.breathe`.
+`dog` has `bark` itself. When you read `dog.breathe`, the engine follows this path.
 
-```
-dog ──[Prototype]──▶ animal ──[Prototype]──▶ Object.prototype ──▶ null
- │                       │
- breathe? no             breathe? yes → use it
-```
+| Step | Looks in           | Has `breathe`?       |
+| ---- | ------------------ | -------------------- |
+| 1    | `dog`              | No. Move on          |
+| 2    | `animal`           | Yes. Stop here       |
+| 3    | `Object.prototype` | Never gets this far  |
+| 4    | `null`             | The end of the chain |
 
 It stops as soon as it finds the property, and if it reaches the end (`null`) without finding it, the result is `undefined`. The key point is that inheritance here is "delegation," not "copying." If you change `animal`'s `breathe`, the value `dog` sees changes immediately too, because it points at the same object rather than a copy.
 
@@ -49,7 +52,7 @@ It stops as soon as it finds the property, and if it reaches the end (`null`) wi
 These two get mixed up every time because their names are so similar. But their roles are completely different.
 
 - `prototype`: **a property that exists only on constructor functions**. A box that holds, in advance, the object that will become the `[Prototype]` of instances created with `new`.
-- `__proto__`: **an accessor that exists on instances**. The channel for reading and writing an object's own `[Prototype]`. (In practice, `Object.getPrototypeOf` is the standard way to do this.)
+- `__proto__`: **an accessor that lives on `Object.prototype`**. Ordinary objects inherit it through the chain and use it to read and write their own `[Prototype]`. An object made with `Object.create(null)` has no chain, so it doesn't have this either. (In practice, `Object.getPrototypeOf` is the standard way to do this.)
 
 `new` connects these two. When you do `new Foo()`, the engine creates a new object and plugs `Foo.prototype` into that object's `[Prototype]`.
 
@@ -65,13 +68,7 @@ const d = new Dog('Choco');
 
 d.bark(); // 'Choco: woof'
 Object.getPrototypeOf(d) === Dog.prototype; // true
-d.__proto__ === Dog.prototype; // true (same thing)
-```
-
-```
-       prototype                       [Prototype]
-Dog ───────────────▶ Dog.prototype ◀───────────────── d
-(function)            (method store)                  (instance)
+d.__proto__ === Dog.prototype; // true
 ```
 
 To sum up: **`prototype` is the box where a function stores "what it will pass on to the instances it creates"**, and **`__proto__` is the arrow that points to "who an instance is looking at."** The arrow (`d.__proto__`) points at the box (`Dog.prototype`).
@@ -83,16 +80,19 @@ The reason you can use `map` on every array, even though you never defined it yo
 ```js
 const arr = [1, 2, 3];
 arr.map(x => x * 2); // where did map come from?
-
-// chain: arr → Array.prototype → Object.prototype → null
-//             map, filter, …    toString, …
 ```
 
-`arr` itself has no `map`. The engine climbs up to `Array.prototype` and finds `map` there. Something like `arr.toString` is found one level higher, on `Object.prototype`. Because methods are kept in a single place on the prototype rather than copied onto each instance, even if you create ten thousand arrays, there is only one `map` function in memory. This is the practical benefit the delegation model gives you.
+The chain is `arr` → `Array.prototype` → `Object.prototype` → `null`.
+
+`arr` itself has no `map`. The engine climbs up to `Array.prototype` and finds `map` there. `arr.hasOwnProperty` isn't there either, so the engine goes one level higher and finds it on `Object.prototype`.
+
+`toString` exists in both places. The one on `Array.prototype` comes first and shadows the one on `Object.prototype`. That is why `[1, 2].toString()` gives `'1,2'` and not `'[object Array]'`.
+
+Because methods are kept in a single place on the prototype rather than copied onto each instance, even if you create ten thousand arrays, there is only one `map` function in memory. This is the practical benefit the delegation model gives you.
 
 ## `class` is syntactic sugar over prototypes
 
-The `class` from ES2015 is not a new object model. It is merely **syntactic sugar** that lets you write the prototype code you used to hand-write above in a nicer way. It becomes clear when you write the same result two ways.
+The `class` from ES2015 is not a new object model. It is mostly **syntactic sugar** that lets you write the prototype code you used to hand-write above in a nicer way. It becomes clear when you write the same result two ways.
 
 ```js
 // prototype style
@@ -103,7 +103,7 @@ Dog.prototype.bark = function () {
   return `${this.name}: woof`;
 };
 
-// class style — the result is essentially identical to the above
+// class style: builds the same chain
 class Dog2 {
   constructor(name) {
     this.name = name;
@@ -113,11 +113,18 @@ class Dog2 {
   }
 }
 
-typeof Dog2; // 'function' (a class is a function too)
-Object.getPrototypeOf(new Dog2('x')) === Dog2.prototype; // true
+typeof Dog2; // 'function'
+const d2 = new Dog2('Choco');
+Object.getPrototypeOf(d2) === Dog2.prototype; // true
 ```
 
 Methods declared with `class` ultimately end up on `Dog2.prototype`. `extends` connects the prototype chain, and `super` points to the parent prototype. That is why people say "JavaScript has no real classes." It only looks like a class on the surface; underneath it is still prototypes. Knowing this lets you trace the cause down at the prototype level when you run into strange behavior with `class` syntax.
+
+Still, it isn't exactly the same as the function version.
+
+- Calling a `class` without `new` throws a `TypeError`.
+- Methods declared in a `class` don't show up in `for...in`. Methods attached with `Dog.prototype.bark = ...` do.
+- Private fields such as `#name` only work inside a `class` body.
 
 ## `this`: decided by the call, not the function
 
@@ -125,25 +132,22 @@ You need to replace your mental model here. In many languages, `this` (or `self`
 
 There are four rules. Priority increases from top to bottom.
 
-| Rule            | When                                   | What this points to                     |
-| --------------- | -------------------------------------- | --------------------------------------- |
-| Default binding | called as a plain function             | global object (loose mode) or undefined |
-| Implicit        | when there is an object before the dot | the object before the dot               |
-| Explicit        | using call / apply / bind              | the object you passed directly          |
-| new binding     | called with new                        | the newly created instance              |
-
 ```js
 function who() {
-  return this?.label ?? '(none)';
+  return this;
 }
-
-const obj = { label: 'obj', who };
-
-who(); // default binding → (none)  (strict: this is undefined)
-obj.who(); // implicit       → 'obj'    (obj before the dot)
-who.call({ label: 'call' }); // explicit → 'call'
-new who(); // new binding → this inside who is the new object
+const obj = { who };
+const o = {};
 ```
+
+| Rule     | How it's called                | `this`                                        |
+| -------- | ------------------------------ | --------------------------------------------- |
+| Default  | `who()`                        | the global object; `undefined` in strict mode |
+| Implicit | `obj.who()`                    | `obj`, the object before the dot              |
+| Explicit | `who.call(o)`, `apply`, `bind` | `o`, the object you passed                    |
+| new      | `new who()`                    | the newly created object                      |
+
+Arrow functions aren't in this table. However you call them, they use the outer `this` from where they were declared.
 
 ## Priority: new > explicit > implicit > default
 
@@ -157,12 +161,12 @@ function show() {
 const bound = show.bind({ tag: 'bound' });
 const o = { tag: 'o', m: bound };
 
-bound(); // 'bound'  (bind fixed it)
-o.m(); // 'bound'  (bind wins even though o is before the dot)
-new bound(); // this is a new instance, not the bound object → new is on top
+bound(); // 'bound'
+o.m(); // 'bound' (not 'o')
+new bound(); // this is a new instance
 ```
 
-In `o.m()`, `this` is `bound` rather than `o` even though `o` is before the dot, and that shows the priority. Once a function has been tied with `bind`, calling it through a dot does not unbind it.
+`o.m()` returns `'bound'` even though `o` is before the dot. Once a function has been tied with `bind`, calling it through a dot does not unbind it. Call it with `new`, though, and `this` becomes a new instance instead of the bound object.
 
 ## Why `this` breaks when you store a method in a variable and call it
 
@@ -170,28 +174,33 @@ This is the trap people step on most often. Implicit binding only works **when t
 
 ```js
 const user = {
-  name: 'Younha',
+  nickname: 'Younha',
   greet() {
-    return `Hi, ${this.name}`;
+    return `Hi, ${this.nickname}`;
   },
 };
 
-user.greet(); // 'Hi, Younha'   (user before the dot)
+user.greet(); // 'Hi, Younha'
 const g = user.greet;
-g(); // 'Hi, undefined' — this is broken!
+g(); // 'Hi, undefined'
 ```
 
-Only the function itself was copied into `g`; the connection to `user` did not come along. The call `g()` has no object before the dot, so it falls back to default binding. For the same reason, `setTimeout(user.greet, 0)` or `button.onclick = user.greet` also lose `this`. The fix is to tie it with `user.greet.bind(user)` before passing it, or wrap it in an arrow function like `() => user.greet()` to preserve the call site.
+`g` holds only the function itself; the connection to `user` did not come along. The call `g()` has no object before the dot, so it falls back to default binding. The result above is from loose mode, meaning without strict mode. In strict code such as an ES module, `this` is `undefined` and you get a `TypeError`.
+
+`setTimeout(user.greet, 0)` and `button.onclick = user.greet` also lose `user`. Here it isn't default binding, though: **the caller decides `this`.** For `onclick` it is the button element, and for `setTimeout` it is `window` in browsers (a `Timeout` object in Node).
+
+The fix is to tie it with `user.greet.bind(user)` before passing it, or wrap it in an arrow function like `() => user.greet()` to preserve the call site.
 
 ## Arrow functions: no `this` at all
 
-Before ES2015, it was a common idiom to stash the outer `this` in advance with `var self = this` in order to use it inside a callback. A `function` inside a callback falls back to default binding at call time because there is no object before the dot (the global object in loose mode, `undefined` in strict). Either way, it cannot point to the outer object. Arrow functions were created precisely to eliminate this pattern at the language level. **An arrow function has no `this` of its own; it lexically uses the outer `this` from where it was declared, as is.**
+Before ES2015, it was a common idiom to stash the outer `this` in advance with `var self = this` in order to use it inside a callback. A `function` passed as a callback doesn't inherit the outer `this`; it runs with whatever `this` its caller gives it (under default binding, the global object in loose mode and `undefined` in strict). Either way, it cannot point to the outer object. Arrow functions were created precisely to eliminate this pattern at the language level. **An arrow function has no `this` of its own; it lexically uses the outer `this` from where it was declared, as is.**
 
 ```js
 function Timer() {
   this.count = 0;
   setInterval(() => {
-    this.count++; // uses the outer Timer's this as is → no need for a 'self' variable
+    // uses the outer Timer's this as is
+    this.count++;
   }, 1000);
 }
 ```
@@ -219,23 +228,14 @@ Why the change? In loose mode, automatically filling `this` with the global obje
 
 ## Common Misconceptions
 
-- **Misconception: JavaScript's `class` is the same thing as a class in other languages.**
-  Reality: `class` is syntactic sugar layered over prototypes. Methods land on `prototype` and `extends` merely connects the prototype chain; there is no separate class system running on the side.
-
-- **Misconception: `this` is decided by where a function is defined.**
-  Reality: arrow functions aside, `this` is decided by how it is called, not where it is defined. The same function has a different `this` in `obj.fn()` and `fn()`.
-
-- **Misconception: an arrow function's `this` can be changed with `bind`.**
-  Reality: an arrow function has no `this` of its own, so `bind`/`call`/`apply` are ignored. It is fixed to the `this` of the outer scope.
+- **"With `class`, JavaScript has the same classes as other languages."** Methods land on `prototype` and `extends` links the chain. There is no separate class system running on the side.
+- **"`this` is decided by where a function is defined."** That is only true of arrow functions. For the rest, how you call it decides.
 
 ## Check Yourself
 
-- Can you explain, using `[Prototype]` links, the path the engine takes to find `breathe` when you call `dog.breathe()`?
-- Can you state in one sentence who `prototype` and `__proto__` are each attached to, and how `new` connects the two?
-- Can you explain via the chain why you can use `map` even though it was not defined directly on the array?
-- In `const g = user.greet; g();`, why does `this` break, and how do you fix it?
-- When `new`, `bind`, implicit, and default binding collide, who wins?
-- When you call the same function plainly in loose mode versus strict mode, what does `this` become in each case?
+- Where do `prototype` and `__proto__` each live, and how does `new` connect the two?
+- Why doesn't `[1, 2].toString()` use `Object.prototype.toString`?
+- In `const g = user.greet; g();`, what is `this`, and how do you fix it?
 
 ## Related Notes
 

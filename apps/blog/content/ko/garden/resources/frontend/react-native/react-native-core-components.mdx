@@ -1,6 +1,7 @@
 ---
 title: 'React Native 핵심 컴포넌트 지도'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'mobile', 'frontend', 'components', 'reference']
@@ -8,24 +9,26 @@ tags: ['react-native', 'mobile', 'frontend', 'components', 'reference']
 
 웹 React에서 `<div>` 하나로 다 처리하던 걸 RN에서는 용도별로 다른 컴포넌트를 쓴다. "지금 쓰려는 건 어느 컴포넌트인가"를 빠르게 떠올릴 수 있는 지도.
 
-> 기초는 [[react-native-basics-for-react-devs|RN 기초]] 노트 참고.
+> 기초는 [[react-native-basics-for-react-devs|RN 기초]] 노트 참고. 버전은 RN 0.88 기준이다.
 
-## 컴포넌트 4계열로 나눠 보기
+## 웹 요소로 찾기
 
-RN 코어 컴포넌트는 대략 4가지 계열로 나눌 수 있다.
-
-1. **레이아웃/표시** — View, Text, Image
-2. **입력/상호작용** — TextInput, Pressable, Switch, Button
-3. **리스트/스크롤** — ScrollView, FlatList, SectionList
-4. **시스템/오버레이** — Modal, ActivityIndicator, Alert, StatusBar, KeyboardAvoidingView
-
-플랫폼 전용(`SafeAreaView` 같은 iOS-only, `BackHandler` 같은 Android-only)은 별도로 다룬다.
+| 웹에서는            | RN에서는     | 흔한 함정                        |
+| ------------------- | ------------ | -------------------------------- |
+| `div`               | `View`       | 글자를 바로 넣을 수 없다         |
+| `p`, `span`         | `Text`       | 모든 글자는 이 안에              |
+| `img`               | `Image`      | 원격 이미지는 크기를 줘야 보인다 |
+| `button`, `onClick` | `Pressable`  | 이벤트 이름은 `onPress`          |
+| `input`, `textarea` | `TextInput`  | 키보드가 입력창을 가린다         |
+| `overflow: auto`    | `ScrollView` | 자식을 모두 그린다               |
+| 긴 목록             | `FlatList`   | 멀어진 항목의 state는 사라진다   |
+| `dialog`            | `Modal`      | 화면 기록(뒤로 가기)과 별개다    |
 
 ## 레이아웃/표시
 
 ### View
 
-웹의 `<div>`. 사각형 컨테이너. flex 컨테이너이고 기본 `flexDirection: 'column'`.
+사각형 컨테이너. flex 컨테이너이고 기본 `flexDirection`이 `column`이다.
 
 ```tsx
 <View style={{ flex: 1, padding: 16 }}>{children}</View>
@@ -33,66 +36,43 @@ RN 코어 컴포넌트는 대략 4가지 계열로 나눌 수 있다.
 
 ### Text
 
-모든 텍스트는 이 안에. 폰트 속성은 자식 `<Text>`에 상속된다 (View와 다른 점).
+폰트 속성은 자식 `<Text>`에 상속된다. View의 스타일은 상속되지 않는다. 웹의 `text-overflow: ellipsis`는 `numberOfLines`가 맡는다.
 
 ```tsx
-<Text style={{ fontSize: 18, fontWeight: '600' }}>
+<Text numberOfLines={2} style={{ fontSize: 18, fontWeight: '600' }}>
   안녕 <Text style={{ color: 'red' }}>윤하</Text>
-</Text>
-```
-
-`numberOfLines`로 줄임표 처리:
-
-```tsx
-<Text numberOfLines={2} ellipsizeMode="tail">
-  긴 텍스트...
 </Text>
 ```
 
 ### Image
 
-원격 이미지는 사이즈 명시 필수. 로컬은 `require`로 가져오면 자동.
+원격 이미지는 크기를 미리 알 수 없어서, 명시하지 않으면 0×0으로 그려진다. 안 보인다는 뜻이다. `require`로 가져온 로컬 이미지는 크기를 알고 있어서 생략해도 보인다.
 
 ```tsx
 <Image source={{ uri: 'https://...' }} style={{ width: 64, height: 64 }} />
 <Image source={require('./icon.png')} />
 ```
 
-`resizeMode`로 채움 방식 제어: `cover` / `contain` / `stretch` / `center`.
-
-### ImageBackground
-
-배경 이미지 위에 자식을 얹을 때. (CSS `background-image`의 대체)
+부모 너비를 꽉 채우고 싶으면 비율로 높이를 정한다. 채우는 방식은 `resizeMode`(`cover`, `contain`, `stretch`, `center`)로 고른다.
 
 ```tsx
-<ImageBackground source={...} style={{ flex: 1 }}>
+<Image source={{ uri }} style={{ width: '100%', aspectRatio: 16 / 9 }} resizeMode="cover" />
+```
+
+배경 이미지는 `View` 안에 `Image`를 절대 위치로 깔고 그 위에 내용을 얹는다. 전용 컴포넌트였던 `ImageBackground`는 deprecated됐다.
+
+```tsx
+<View style={{ flex: 1 }}>
+  <Image source={require('./bg.png')} style={StyleSheet.absoluteFill} resizeMode="cover" />
   <Text>위에 얹히는 내용</Text>
-</ImageBackground>
+</View>
 ```
 
 ## 입력/상호작용
 
-### TextInput
-
-웹의 `<input>` + `<textarea>` 통합. 자세한 패턴은 [[react-native-conventions|RN 컨벤션 노트]]의 키보드 섹션 참고.
-
-```tsx
-<TextInput
-  value={text}
-  onChangeText={setText}
-  placeholder="이름"
-  keyboardType="default" // email-address, numeric, phone-pad 등
-  secureTextEntry={false} // 비밀번호일 때 true
-  autoCapitalize="none"
-  multiline={false}
-/>
-```
-
-`onChange`가 아니라 `onChangeText`라는 점이 핵심. 이벤트 객체 대신 문자열을 바로 받는다.
-
 ### Pressable
 
-현재 권장되는 클릭(탭) 컴포넌트. 옛날 코드의 `TouchableOpacity` / `TouchableHighlight`를 점차 대체.
+누를 수 있는 것은 대부분 이걸로 만든다. `style`에 함수를 넣으면 누르는 동안의 모양을 바꿀 수 있다. 웹의 `:active`에 가깝다.
 
 ```tsx
 <Pressable
@@ -100,128 +80,143 @@ RN 코어 컴포넌트는 대략 4가지 계열로 나눌 수 있다.
   onLongPress={handleLongPress}
   style={({ pressed }) => [styles.button, pressed && { opacity: 0.6 }]}
 >
-  <Text>탭</Text>
+  <Text>저장</Text>
 </Pressable>
 ```
 
-`style`에 함수를 넣어서 `pressed` 상태에 따라 스타일 변경 가능. 웹의 `:active`에 가까운 패턴.
+옛 코드의 `TouchableOpacity`, `TouchableHighlight`는 점차 `Pressable`로 바뀌는 분위기다.
 
-### Button
+### TextInput
 
-플랫폼 기본 스타일 그대로 쓰는 가장 간단한 버튼. **커스터마이즈 거의 안 됨**. 실서비스에서는 보통 `Pressable`로 직접 만든다.
-
-```tsx
-<Button title="저장" onPress={handleSave} color="#007AFF" />
-```
-
-### Switch
-
-iOS/Android의 네이티브 토글.
+웹의 `<input>`과 `<textarea>`를 합친 것. `onChange`가 아니라 `onChangeText`라는 점이 핵심이다. 이벤트 객체 대신 문자열을 바로 받는다.
 
 ```tsx
-<Switch value={isOn} onValueChange={setIsOn} />
+<TextInput
+  value={email}
+  onChangeText={setEmail}
+  placeholder="이메일"
+  keyboardType="email-address"
+  autoCapitalize="none"
+/>
 ```
+
+비밀번호는 `secureTextEntry`, 여러 줄은 `multiline`을 켠다.
+
+### 키보드가 입력창을 가릴 때
+
+입력창이 화면 아래쪽에 있으면 키보드에 가린다. `KeyboardAvoidingView`로 감싸고 `behavior`를 준다.
+
+```tsx
+<KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+  <TextInput placeholder="메시지" />
+</KeyboardAvoidingView>
+```
+
+옛 예제는 iOS에만 `behavior`를 주거나 OS마다 값을 나눴다. Expo 앱은 이제 Android에서도 화면이 가장자리까지 차서, 키보드가 올라와도 창이 줄지 않는다. 그래서 **양쪽 모두** `behavior`를 준다.
+
+네비게이션 헤더가 있는 화면에서는 헤더 높이만큼 덜 올라간다. `useHeaderHeight()`(`expo-router/react-navigation`)의 값을 `keyboardVerticalOffset`에 넘긴다. 채팅처럼 키보드를 따라 움직이는 화면은 `react-native-keyboard-controller`가 편하다.
 
 ## 리스트/스크롤
 
-선택 기준은 항목 개수와 동적성:
+선택 기준은 항목 개수와 동적성이다.
 
 | 상황                            | 사용                  |
 | ------------------------------- | --------------------- |
-| 한 화면 안에 들어오는 정적 목록 | `View` + .map         |
-| 화면 넘는 짧은 목록             | `ScrollView` + .map   |
+| 한 화면 안에 들어오는 정적 목록 | `View` + `.map`       |
+| 화면을 조금 넘는 짧은 목록      | `ScrollView` + `.map` |
 | 길거나 동적인 목록              | `FlatList`            |
 | 섹션이 있는 목록 (헤더로 묶임)  | `SectionList`         |
 | 더 빠른 것이 필요할 때          | `FlashList` (Shopify) |
 
 ### ScrollView
 
-기본 스크롤. 자식을 다 렌더링한다 (가상화 없음).
+자식을 모두 그린다. 항목이 많으면 화면 밖의 네이티브 뷰까지 다 만들어져서 메모리와 스크롤이 나빠진다.
 
-```tsx
-<ScrollView horizontal={false} showsVerticalScrollIndicator={true} contentContainerStyle={{ padding: 16 }}>
-  {children}
-</ScrollView>
-```
-
-`style` vs `contentContainerStyle` 구분이 중요:
+스타일을 줄 곳이 둘이라 헷갈리기 쉽다.
 
 - `style` — 스크롤 뷰 자체의 박스 (`flex: 1` 같은 거)
 - `contentContainerStyle` — 안의 내용물 컨테이너 (`padding` 같은 거)
 
 ### FlatList
 
-가상화된 리스트. 화면 밖 항목은 unmount.
+보이는 곳 근처만 그리는 가상화 목록.
 
 ```tsx
 <FlatList
   data={items}
   keyExtractor={item => item.id}
   renderItem={({ item }) => <Card item={item} />}
-  ItemSeparatorComponent={() => <Divider />}
   ListEmptyComponent={<Empty />}
-  ListHeaderComponent={<Header />}
-  ListFooterComponent={<Footer />}
   onEndReached={loadMore}
-  onEndReachedThreshold={0.5}
   refreshing={isRefreshing}
   onRefresh={refresh}
 />
 ```
 
-성능 옵션 (퍼포먼스가 안 좋을 때):
+화면을 벗어나자마자 사라지지는 않는다. 기본으로 위아래 10화면만큼은 남겨 두고(`windowSize` 21), 그보다 멀어진 항목을 언마운트한다. 이때 **항목 안의 state도 사라진다.** 펼침 여부나 입력값처럼 남아야 하는 것은 목록 바깥에 둔다.
 
-- `getItemLayout` — 항목 높이가 고정이면 사용. 측정 비용 사라짐.
-- `removeClippedSubviews` — 화면 밖 항목 즉시 떼어냄
-- `initialNumToRender`, `windowSize`, `maxToRenderPerBatch` — 렌더 윈도우 튜닝
+구분선은 `ItemSeparatorComponent`, 머리말과 꼬리말은 `ListHeaderComponent`·`ListFooterComponent`로 넣는다. 느릴 때 손볼 옵션은 [[react-native-performance-and-debugging|성능과 디버깅]] 노트에 있다.
 
 ### SectionList
 
-`FlatList`와 거의 같지만 섹션 헤더가 있다.
+`FlatList`에 섹션 헤더가 더해진 것. `data` 대신 `sections`를 받는다.
 
 ```tsx
 <SectionList
   sections={[
-    { title: 'A', data: [...] },
-    { title: 'B', data: [...] },
+    { title: 'ㄱ', data: groupA },
+    { title: 'ㄴ', data: groupB },
   ]}
+  keyExtractor={item => item.id}
   renderItem={({ item }) => <Row item={item} />}
-  renderSectionHeader={({ section }) => <Header title={section.title} />}
-  keyExtractor={(item) => item.id}
+  renderSectionHeader={({ section }) => <Text>{section.title}</Text>}
 />
 ```
+
+## 화면 가장자리와 겹침
+
+### Safe Area
+
+노치, Dynamic Island, 하단 홈 인디케이터에 내용이 가린다. `react-native-safe-area-context`의 `SafeAreaView`로 감싼다.
+
+```tsx
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+<SafeAreaView style={{ flex: 1 }}>{children}</SafeAreaView>;
+```
+
+`react-native`에도 같은 이름의 컴포넌트가 있지만 deprecated라 쓰면 경고가 난다. import 경로를 확인한다.
+
+### 겹치는 순서
+
+형제끼리 겹치면 JSX에서 **나중에 쓴 것이 위에** 온다. 그래서 대개 순서만 바꾸면 된다.
+
+```tsx
+<View style={{ flex: 1 }}>
+  <Background />
+  <Overlay />
+</View>
+```
+
+`zIndex`도 있지만, 공식 문서는 iOS에서 형제 `View`끼리여야 기대대로 동작할 수 있다고 적는다. Android에서는 그림자를 넣는 `elevation`도 겹치는 순서를 바꾼다.
 
 ## 시스템/오버레이
 
 ### Modal
 
-화면 위로 떠오르는 풀스크린/슬라이드 오버레이.
+화면 위로 떠오르는 오버레이. 네비게이션 스택과는 별도의 창이라, 화면 단위 모달은 보통 [[react-native-navigation|네비게이션]]의 modal screen을 쓴다.
 
 ```tsx
-<Modal
-  visible={isOpen}
-  onRequestClose={close}
-  animationType="slide" // fade, none
-  transparent={false}
-  presentationStyle="pageSheet" // iOS only
->
+<Modal visible={isOpen} onRequestClose={close} animationType="slide">
   <View>{children}</View>
 </Modal>
 ```
 
-`Modal`은 기본 OS 위에 새 윈도우를 띄우는 거라 RN의 네비게이션 스택과는 별도다. 화면 단위 모달은 보통 네비게이션 라이브러리의 modal screen을 쓴다 ([[react-native-navigation|네비게이션 노트]]).
-
-### ActivityIndicator
-
-로딩 스피너. 단색 동그라미가 빙빙 도는 거.
-
-```tsx
-<ActivityIndicator size="large" color="#007AFF" />
-```
+Android의 뒤로 가기는 `onRequestClose`로 들어온다.
 
 ### Alert
 
-OS 기본 다이얼로그.
+OS 기본 다이얼로그. **JSX가 아니라 명령형 API**라는 게 함정이다.
 
 ```tsx
 import { Alert } from 'react-native';
@@ -232,59 +227,51 @@ Alert.alert('삭제할까요?', '되돌릴 수 없습니다.', [
 ]);
 ```
 
-**JSX가 아니라 명령형 API**라는 게 함정. 시간이 좀 지나면 디자인이 강제되므로, 커스텀 디자인이 필요하면 `Modal`이나 라이브러리.
+모양은 OS가 정한다. 커스텀 디자인이 필요하면 `Modal`이나 라이브러리를 쓴다.
 
-### StatusBar
+### 속성만 알면 되는 것들
 
-상단 상태바(시간/배터리 영역) 스타일링.
+- `Switch` — 네이티브 토글. `value`와 `onValueChange`를 준다
+- `ActivityIndicator` — 로딩 스피너. `size`와 `color`를 준다
+- `Button` — OS 기본 버튼. 거의 꾸밀 수 없어서 보통 `Pressable`로 만든다
+- `StatusBar` — 상단 시간·배터리 영역. `barStyle`로 글자색을 정한다
 
-```tsx
-<StatusBar barStyle="dark-content" backgroundColor="#fff" />
-```
+`StatusBar`의 `backgroundColor`는 RN 0.87에서 제거됐다. 상태바 뒤의 색은 화면 맨 바깥 `View`의 배경색으로 칠한다. Expo라면 `expo-status-bar`의 `<StatusBar style="dark" />`를 쓴다.
 
-### KeyboardAvoidingView
+## 한쪽 OS에만 있는 것
 
-키보드가 입력창을 가리지 않도록. 자세한 패턴은 [[react-native-conventions|컨벤션 노트]] 키보드 섹션.
+- iOS: `ActionSheetIOS` — 액션 시트
+- Android: `BackHandler` — 백 버튼 처리, `ToastAndroid` — 토스트, `PermissionsAndroid` — 권한 요청
 
-## 플랫폼 전용 컴포넌트
+직접 쓰기보다 양쪽 OS를 추상화한 라이브러리를 쓰는 게 보통 더 깔끔하다. 권한은 Expo 모듈마다 들어 있는 API로 요청한다. 카메라라면 `expo-camera`의 `useCameraPermissions`다.
 
-### iOS만
+## 0.88에서 쓰면 경고가 나는 것
 
-- `SafeAreaView` — 내장 버전보다는 `react-native-safe-area-context` 권장
-- `ActionSheetIOS` — iOS 액션 시트
-- `InputAccessoryView` — 키보드 위에 붙는 액세서리 뷰
+코어에서 빠질 예정인 컴포넌트다. 옛 예제를 옮겨 올 때 걸린다.
 
-### Android만
+- `SafeAreaView` → `react-native-safe-area-context`
+- `ImageBackground` → `View`와 절대 위치 `Image`
+- `DrawerLayoutAndroid` → `react-native-drawer-layout`
+- `ProgressBarAndroid` → `@react-native-community/progress-bar-android`
+- `InputAccessoryView` → 공식 대체 안내는 없다
 
-- `BackHandler` — 하드웨어 백 버튼 처리
-- `ToastAndroid` — 안드로이드 토스트
-- `PermissionsAndroid` — 권한 요청 (보통은 `expo-permissions` 같은 추상화를 더 많이 씀)
-- `TouchableNativeFeedback` — 머터리얼 ripple 효과
-- `DrawerLayoutAndroid` — 안드로이드 드로어
+## 라이브러리로 바꿔 쓰는 영역
 
-플랫폼 전용 컴포넌트를 직접 쓰기보다, 양쪽 OS를 추상화한 라이브러리(react-navigation, react-native-safe-area-context 등)를 쓰는 게 보통 더 깔끔.
+| 코어에서는           | 보통 쓰는 라이브러리              |
+| -------------------- | --------------------------------- |
+| `FlatList`           | @shopify/flash-list               |
+| `Animated`           | react-native-reanimated           |
+| `PanResponder`       | react-native-gesture-handler      |
+| `Image`              | expo-image                        |
+| `Alert`, `Modal`     | 디자인 시스템의 자체 Dialog       |
+| 폰트 (코어에 없음)   | expo-font                         |
+| 아이콘 (코어에 없음) | @react-native-vector-icons 패키지 |
 
-## 좋은 라이브러리로 확장하는 것들
-
-코어가 약하거나 디자인이 강제돼서 거의 항상 라이브러리로 갈아끼우는 영역:
-
-| 영역       | 코어          | 거의 항상 쓰는 라이브러리                   |
-| ---------- | ------------- | ------------------------------------------- |
-| 리스트     | FlatList      | @shopify/flash-list                         |
-| 애니메이션 | Animated      | react-native-reanimated                     |
-| 제스처     | PanResponder  | react-native-gesture-handler                |
-| 이미지     | Image         | expo-image (혹은 react-native-fast-image)   |
-| 안전 영역  | SafeAreaView  | react-native-safe-area-context              |
-| 다이얼로그 | Alert / Modal | 디자인 시스템의 자체 Dialog 컴포넌트        |
-| 폰트       | (없음)        | expo-font                                   |
-| 아이콘     | (없음)        | @expo/vector-icons 또는 lucide-react-native |
-
-웹에서도 코어 `<input type="date">`보다 라이브러리를 쓰는 것과 비슷한 맥락.
+웹에서 코어 `<input type="date">`보다 라이브러리를 쓰는 것과 비슷한 맥락이다. 아이콘은 많은 예제가 `@expo/vector-icons`를 쓰지만, Expo 문서가 곧 deprecated될 거라며 권하지 않는다.
 
 ## 관련 노트
 
 - [[react-native-basics-for-react-devs|RN 기초 (React 개발자용)]]
-- [[react-native-platform-agnostic|RN이 어떻게 iOS/Android를 동시에 다루는가]]
 - [[react-native-navigation|RN 네비게이션]]
 - [[react-native-animations-and-gestures|RN 애니메이션과 제스처]]
 - [[react-native-performance-and-debugging|RN 성능과 디버깅]]
@@ -292,5 +279,6 @@ Alert.alert('삭제할까요?', '되돌릴 수 없습니다.', [
 
 ## 참고
 
-- [Core Components and APIs (공식)](https://reactnative.dev/docs/components-and-apis)
+- [Core Components and APIs - React Native 공식](https://reactnative.dev/docs/components-and-apis)
+- [Keyboard handling - Expo](https://docs.expo.dev/guides/keyboard-handling/)
 - [FlashList - Shopify](https://shopify.github.io/flash-list/)
