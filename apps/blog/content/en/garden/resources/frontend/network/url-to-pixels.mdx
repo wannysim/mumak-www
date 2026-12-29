@@ -1,38 +1,46 @@
 ---
 title: 'From URL to Pixels: Everything That Happens in a Single Navigation'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['frontend', 'network', 'browser', 'navigation']
 ---
 
-In the half second between typing `https://example.com` into the address bar and hitting Enter, the browser walks through dozens of steps in order. This note traces, step by step, exactly what happens and in what order before a pixel is drawn — and why each step exists in the first place.
+Type `https://example.com` into the address bar, press Enter, and the browser walks through a series of steps in order before the page appears. This note traces what happens and in what order until a pixel is drawn — and why each step exists in the first place.
 
-> One-line summary: **A single line of URL goes through a fixed pipeline: "interpret the text → find the address → make a connection → make it secure → receive the data → draw it." No step holds up without the one before it, and a cache slips into nearly every step to make the next visit faster.**
+> One-line summary: **A single line of URL goes through a fixed pipeline: "interpret the text → find the address → make a connection → make it secure → receive the data → draw it." A cache slips into nearly every step to make the next visit faster.**
 
 ## Step 0 — The Big Picture First
 
-```
-[Parse & decide URL] → [DNS] → [TCP] → [TLS] → [HTTP request/response] → [Renderer parse~paint]
-   Search? URL?       Find IP   Connect Encrypt    Receive bytes              Pixels
-   Check HSTS                  Establish
-```
+Most of the time spent on the network comes down to the number of round trips (RTTs). Here is how many each step costs, and what gets skipped when you come back.
 
-The key point is that this is **not just a list of steps but a chain of dependencies**. Without an IP there's nowhere to connect (DNS→TCP); without a connection there's no channel to encrypt (TCP→TLS); without a secure channel you can't send the request (TLS→HTTP). That's why the order can't be rearranged.
+| Step                             | Round trips on a first visit                         | On a return visit                         |
+| -------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
+| Interpret the URL, check HSTS    | None. It all happens inside the browser              | Same                                      |
+| DNS: name to IP                  | 1 to the resolver, more if the resolver doesn't know | Skipped while the TTL lasts               |
+| TCP: connect                     | 1                                                    | Skipped if the connection is still open   |
+| TLS: encrypt and verify identity | 1 (2 with TLS 1.2)                                   | Skipped if the connection is still open   |
+| HTTP: request and response       | 1, plus server work and transfer                     | Skipped if the cache is fresh, else `304` |
+| Rendering                        | None. The device does the work                       | Drawn again                               |
+
+This is not just a list of steps but a **chain of dependencies**. Without an IP there's nowhere to connect; without a connection there's no channel to encrypt; without a secure channel you can't send the request. That's why the order can't be rearranged.
+
+Steps can be **merged**, though. HTTP/3 uses QUIC instead of TCP and finishes the connection and TLS in a single round trip. Steps 3 and 4 below describe HTTP/1.1 and HTTP/2; HTTP/3 is covered in [[http-versions]].
 
 ## Step 1 — URL Parsing and Decision: Is This a Search Query or an Address?
 
-The address bar is really an "address bar that doubles as a search box." So the very first thing the browser does the moment you press Enter is **decide whether the input is a URL or a search query**.
+The address bar is really an "address bar that doubles as a search box." So the very first thing the browser does when you press Enter is **decide whether the input is a URL or a search query**.
 
 - `react rendering` → no dot, no scheme → send it to the default search engine
 - `localhost:3000` → can be interpreted as a host → treat it as a URL
-- `example.com` → has a dot and looks like a TLD → treat it as a URL
+- `example.com` → has a dot and looks like it ends in a TLD → treat it as a URL
 
-**Why this decision comes first**: every step that follows (DNS, TCP, …) assumes "there is a destination host." If it's a search query there's no host, so it branches off down an entirely different path (navigation to a search results page).
+**Why this decision comes first**: every step that follows assumes "there is a destination host." For a search query, the search engine becomes the destination.
 
-Once it's judged to be a URL, the browser immediately checks the **HSTS list**. HSTS (HTTP Strict Transport Security) is a list the browser remembers that says "always connect to this site over HTTPS only." Even if you type `http://example.com`, if it's on this list it gets rewritten to `https://` inside the browser before anything goes out onto the network (a 307 Internal Redirect).
+Once it's judged to be a URL, the browser immediately checks the **HSTS list**. HSTS (HTTP Strict Transport Security) is a list the browser remembers that says "always connect to this site over HTTPS only." It holds sites whose servers said so on an earlier visit, plus sites that ship preloaded with the browser. Even if you type `http://example.com`, a site on this list gets rewritten to `https://` inside the browser.
 
-**Why this step exists**: if even a single plaintext request goes out over `http://`, a man in the middle (a café Wi-Fi, etc.) could intercept it and keep you from reaching the HTTPS page (SSL stripping). HSTS forcibly upgrades the request inside the browser **before it ever hits the network**, closing this gap. The fuller security context connects to [[web-security-xss-csrf]].
+**Why this step exists**: if even a single plaintext request goes out over `http://`, a man in the middle (a café Wi-Fi, etc.) could intercept it and keep you from reaching the HTTPS page (SSL stripping). HSTS closes this gap by changing the address **before the request ever hits the network**. The fuller security context connects to [[web-security-xss-csrf]].
 
 ## Step 2 — DNS Resolution: Finding the IP Where example.com Lives
 
@@ -40,51 +48,47 @@ The browser can't communicate using a name like `example.com`. To actually send 
 
 The lookup walks **from the nearest cache outward**.
 
-```
-Browser DNS cache → OS DNS cache → Resolver (usually ISP/public DNS, recursive query)
-                                        │
-                          Root (.) → TLD (.com) → Authoritative server (example.com)
-```
+1. The browser's DNS cache
+2. The OS's DNS cache
+3. The resolver, usually your ISP's or a public DNS. If it doesn't know either, it goes and asks on your behalf.
+   - **Root server** — tells it which TLD server knows about `.com`
+   - **TLD server** — tells it which authoritative server knows about `example.com`
+   - **Authoritative server** — gives the final answer, the IP of `example.com`
 
-- **Root server**: tells you "which TLD server knows about .com"
-- **TLD server (.com)**: tells you "which authoritative server knows about example.com"
-- **Authoritative server**: gives the final answer, "the IP of example.com is this"
+**Why the hierarchy**: it's impossible for one server to hold the information for every domain in the world. Delegating responsibility level by level keeps each server small, and when a new domain appears you only add the authoritative server for that domain.
 
-**Why the hierarchy**: it's impossible for one server to hold the information for every domain in the world. By delegating responsibility level by level (the root only needs to know TLDs, a TLD only needs to know domains), each server stays small, and when new domains are added you only add the authoritative server for that domain. It's a partitioning for scalability.
-
-**Why caching is central**: asking all the way from the root every time would pile up several round trips per single connection. So each step's response carries a TTL (time to live) and gets cached. From the second visit on, the IP comes straight out of the browser/OS cache, so the DNS step effectively disappears. This is the first source of "only the first time is slow, after that it's fast."
+**Why caching is central**: asking all the way from the root every time would pile up several round trips. So each response carries a TTL (time to live) and gets cached. While the TTL lasts, the IP comes straight out of the browser or OS cache. This is the first source of "only the first time is slow, after that it's fast."
 
 ## Step 3 — TCP 3-Way Handshake: Why Shake Hands Three Times?
 
 Now that we know the IP, we open a **reliable channel** to that server. TCP guarantees "what you send arrives complete and in order," and to do that both sides must confirm they're ready before communication begins.
 
-```
-Client                Server
-   │   ── SYN ──────▶  │   "I'm going to send; my starting number is x"
-   │  ◀─ SYN-ACK ───   │   "Got x. I'll send too; my starting number is y"
-   │   ── ACK ──────▶  │   "Got y. Let's begin"
-   Connection established
-```
+1. **SYN** — client: "I'm going to send. My starting number is x."
+2. **SYN-ACK** — server: "Got x. I'll send too. My starting number is y."
+3. **ACK** — client: "Got y. Let's begin."
 
-**Why exactly 3**: both sides need to confirm to each other that "I can send (transmit) and the other side can receive (reception)." When the client sends a SYN and the server replies with SYN-ACK, the "client→server" direction is verified. But the server still doesn't know whether what it sent reaches the client. So one more ACK from the client is needed. In other words, **confirming each direction takes at least 3 messages** (the server's ACK and SYN are combined into a single SYN-ACK, so it's 3 rather than 4).
+**Why exactly 3**: both sides need to confirm that "what I send reaches the other side." The client has its confirmation once it receives the SYN-ACK. But the server still doesn't know whether what it sent gets through. So one more ACK from the client is needed. The server's ACK and SYN travel together, so it's 3 messages rather than 4.
 
-This one round trip (RTT) is "the cost of opening a new connection." That's why the **connection reuse** that comes later matters so much.
+The client can send data right after its ACK, so the cost of opening a new connection is one round trip. That's why the **connection reuse** that comes later matters so much.
 
 ## Step 4 — TLS Handshake: Making the Channel Secure
 
 TCP has opened the channel, but it's still plaintext. If it's `https`, a TLS encryption layer goes on top of it. There are two goals.
 
-1. **Authentication**: "Is the party I just connected to really example.com?" — receive the server certificate and verify that a trusted CA signed it, that the domain matches, and that it hasn't expired.
-2. **Key exchange**: securely create a **shared secret key** to encrypt the data exchanged from here on (so that even an eavesdropper can't figure out the key).
+- **Key exchange**: create a **shared secret key** to encrypt the data exchanged from here on, in a way that even an eavesdropper can't figure out.
+- **Authentication**: confirm that "the party I just connected to is really example.com." The browser receives the server certificate and verifies that a trusted CA signed it, that the domain matches, and that it hasn't expired.
 
-**Why authentication matters before key exchange**: if you only encrypt without verifying who you're talking to, you might be "securely" carrying on an encrypted conversation with a man in the middle. So you nail down "who you're communicating with" first.
+**Why encryption alone isn't enough**: if you don't check who you're talking to, you might be "securely" carrying on an encrypted conversation with a man in the middle. So the certificate is verified before any application data is exchanged, and the connection is dropped if that fails. In terms of order, TLS 1.3 finishes the key exchange first, so even the certificate arrives encrypted.
 
-```
-TLS 1.2: TCP 1RTT + TLS 2RTT  → long round trip to the first byte
-TLS 1.3: TCP 1RTT + TLS 1RTT  → handshake cut to 1 round trip, even 0-RTT possible on revisit
-```
+**Why TLS 1.3 got faster**: 1.2 spent separate round trips on "negotiating the cipher suite" and "key exchange." In 1.3 the client sends its key exchange material along in the first message, cutting it down to a single round trip. Compare how long it takes before the first request can go out:
 
-**Why TLS 1.3 got faster**: 1.2 made separate round trips for "negotiate cipher suite → key exchange," but 1.3 has the client send the key exchange material along in its first message, cutting it down to a single round trip. A large part of the "connection delay" people feel is this handshake RTT, so this shortening lands hard.
+| Setup (round trips) | RTT 20ms | RTT 200ms |
+| ------------------- | -------- | --------- |
+| TCP + TLS 1.2 (3)   | 60ms     | 600ms     |
+| TCP + TLS 1.3 (2)   | 40ms     | 400ms     |
+| QUIC in HTTP/3 (1)  | 20ms     | 200ms     |
+
+With a nearby server you won't notice, but the farther away it is, the more each round trip hurts. For a server you've connected to before, 0-RTT is also possible: the first data goes out without waiting for the handshake.
 
 ## Step 5 — HTTP Request/Response: Finally Exchanging Data
 
@@ -101,106 +105,50 @@ The server response comes back with a status code, headers, and a body.
 
 | Status code | Meaning             | Browser's next action                 |
 | ----------- | ------------------- | ------------------------------------- |
-| 200         | Success             | Send the body (HTML) to renderer      |
+| 200         | Success             | Send the body (HTML) to the renderer  |
 | 301 / 308   | Moved permanently   | Re-request at the new URL in Location |
 | 304         | Not modified        | Reuse the local cached body           |
-| 404 / 500   | Client/server error | Draw an error page                    |
+| 404 / 500   | Client/server error | Draw the body the server sent         |
 
-The `Accept-Encoding: gzip, br` header is a signal that "it's fine to send this compressed." **Why compression slips in**: HTML/CSS/JS are text and full of repetition, so they shrink well (often by more than 70%). Less data to transfer means a shorter time to receive the last byte. How each protocol version multiplexes this request/response is covered in [[http-versions]].
+The `Accept-Encoding: gzip, br` header is a signal that "it's fine to send this compressed." HTML/CSS/JS are text full of repetition, so they shrink well. Less data to transfer means a shorter time to receive the last byte. How each protocol version multiplexes this request/response is covered in [[http-versions]].
 
 ## Step 6 — Browser Architecture: Who Handles the Work That Comes In?
 
-Here we step back and look at "who inside the browser was doing what all this time." A modern browser is not a single process but is **split across several processes**.
+Here we step back and look at "who inside the browser was doing what all this time." A modern browser is not a single process but is **split across several processes**. Take Chrome as an example.
 
-```
-┌─────────────────┐   Oversees tabs/address bar/navigation
-│ Browser process  │ ──────────────┐
-└─────────────────┘               │
-        │ Delegate request         │ Deliver HTML
-        ▼                          ▼
-┌─────────────────┐        ┌─────────────────┐
-│ Network process  │ ─────▶ │ Renderer process │  (isolated per site)
-│  DNS/TCP/TLS/HTTP│  bytes │  parse·layout·paint│
-└─────────────────┘        └─────────────────┘
-```
-
-- **Browser process**: coordinates the address bar, tabs, and the whole of navigation
-- **Network process**: actually performs Steps 2–5 above (DNS/TCP/TLS/HTTP)
-- **Renderer process**: parses the received HTML and turns it into the screen — **a separate process per site** (site isolation)
+- **Browser process**: coordinates the address bar, tabs, and the whole of navigation.
+- **Network process**: actually performs Steps 2 through 5 above.
+- **Renderer process**: parses the received HTML and turns it into the screen. There is **a separate process per site** (site isolation).
 
 **Why multi-process**:
 
-- **Stability**: if one tab's renderer dies, only that tab dies and the whole browser survives
-- **Security/isolation**: the renderer is where untrusted web content runs, so it's locked in a sandbox. Site Isolation splits a.com and b.com into **different processes** so one site can't peek at another's memory (defense against Spectre-class attacks)
-- **Responsiveness**: a single heavy page doesn't eat up the responsiveness of other tabs
-
-In other words, Step 6 is not new work but **a fresh look at who executes the earlier steps, from a security perspective**.
+- **Stability**: if one tab's renderer dies, the browser as a whole survives.
+- **Security/isolation**: the renderer is where untrusted web content runs, so it's locked in a sandbox. Site Isolation splits a.com and b.com into **different processes** so one site can't peek at another's memory (defense against Spectre-class attacks).
+- **Responsiveness**: a single heavy page doesn't eat up the responsiveness of other tabs.
 
 ## Step 7 — The Renderer Turns HTML into Pixels
 
-When the Renderer process receives the HTML bytes, the familiar rendering pipeline kicks in.
+The Renderer process turns HTML into the DOM and CSS into the CSSOM, then combines the two into a Render Tree. From there it goes through Layout, Paint, and Composite to become the screen. The details live in [[browser-rendering-pipeline]].
 
-```
-HTML → DOM → (CSSOM) → Render Tree → Layout → Paint → Composite
-```
-
-A deep explanation of this process itself lives in [[browser-rendering-pipeline]], so here we'll just summarize. The key point is that **HTML parsing is streaming**. It doesn't wait for the last byte; as much as it receives, it builds the DOM right away and progressively fills the screen. That feeling of "being drawn from the top down" comes from this.
+What to remember here is that **HTML parsing is streaming**. It doesn't wait for the last byte; it builds the DOM from whatever has arrived and fills the screen progressively. That feeling of "being drawn from the top down" comes from this.
 
 ## Step 8 — Loading Additional Resources During Navigation
 
-Embedded in the HTML are **resources that still need to be fetched**, like `<link>`, `<script>`, and `<img>`. The page isn't complete until all of these arrive. The browser keeps a **preload scanner**: while the main parser is blocked on a `<script>`, a separate lightweight scanner runs ahead through the HTML and **starts downloading** resources like CSS and images in advance.
+Embedded in the HTML are **resources that still need to be fetched**, like `<link>`, `<script>`, and `<img>`. But a synchronous `<script>` halts DOM parsing. If nothing is fetched in the meantime, that time is wasted.
 
-**Why this is needed**: a synchronous `<script>` halts DOM parsing. If nothing is being fetched in the meantime, that time is wasted. The preload scanner pulls in later resources during that idle window so the network doesn't sit idle. Why scripts block parsing and the difference between `async`/`defer` are covered in [[browser-script-loading]].
+So the browser keeps a **preload scanner**. While the main parser is blocked on a `<script>`, a separate lightweight scanner runs ahead through the HTML and **starts downloading** CSS and images in advance. Why scripts block parsing and the difference between `async` and `defer` are covered in [[browser-script-loading]].
 
-## The Whole Timeline at a Glance
+## Why the Second Visit Is Fast
 
-```
-t0  Press Enter
-│   Parse URL + check HSTS (inside the browser, nothing goes to the network)
-│
-├─ DNS    [near 0 on cache hit] ─ otherwise recursive query (root→TLD→authoritative)
-│
-├─ TCP    SYN → SYN-ACK → ACK            (1 RTT)
-│
-├─ TLS    ClientHello → ... → Finished   (1.3: 1 RTT, 0-RTT on revisit)
-│
-├─ HTTP   GET → 200 + HTML (gzip/br)     (server processing + transfer)
-│         first byte arrives = TTFB
-│
-├─ Render HTML streaming parse → DOM/CSSOM → Layout → Paint
-│         preload scanner downloads CSS/JS/IMG in parallel
-│
-▼   First Paint → pixels start to show
-```
+The last column of the Step 0 table is the answer. There's a cache in nearly every step.
 
-## Where Caches Slip In
-
-There's a cache in nearly every step. Here's "why the second visit is fast" laid out all at once.
-
-| Step    | What it caches                 | Effect                               |
-| ------- | ------------------------------ | ------------------------------------ |
-| HSTS    | "This domain is HTTPS-only"    | Instant upgrade, no http request     |
-| DNS     | Name→IP mapping (TTL)          | Skips the recursive query round trip |
-| TCP/TLS | Reuse of a live connection     | Skips the handshake RTT itself       |
-| HTTP    | Response body/validation token | Skips transfer via 304 or disk cache |
-
-**Connection reuse** is especially important. When a TCP+TLS channel opened once via keep-alive is shared by many requests, from the second resource on you skip the RTTs of Steps 3 and 4 entirely. The behavior rules of the HTTP cache (which headers decide what) are covered in detail in [[http-caching]].
-
-## Common Misconceptions
-
-- **Misconception: the address bar only takes URLs.** Reality: the address bar doubles as a search box, and in Step 1 it first decides whether the input is a URL or a search query. It splits on things like the presence of a dot or a scheme.
-- **Misconception: since I typed `http://`, a plaintext request goes out at least once.** Reality: for a domain on the HSTS list, it gets rewritten to https inside the browser before it hits the network. The plaintext request never even occurs.
-- **Misconception: just turning on TLS makes it safe.** Reality: before encrypting, TLS first verifies via the certificate "whether the other party is genuine." With encryption but no authentication, you end up communicating "safely"(?) with a man in the middle.
-- **Misconception: the page is drawn all at once after it's fully received.** Reality: HTML parsing is streaming, so it progressively builds and draws the DOM as much as it receives. That's why it fills in from the top down.
+**Connection reuse** is especially important. When a TCP+TLS channel opened once is kept alive and shared by many requests, everything from the second resource on skips the round trips of Steps 3 and 4 entirely. You don't even have to come back later; it pays off within the same page. The behavior rules of the HTTP cache (which headers decide what) are covered in detail in [[http-caching]].
 
 ## Check Yourself
 
-- Typing just `react` into the address bar doesn't go to the DNS step. Why?
-- Can you explain why the TCP handshake is 3 messages rather than 2, from the angle of "confirming both directions"?
-- In TLS, which matters first — authentication or key exchange — and why?
-- What are the three reasons a browser bothers to split the renderer into a separate process per site?
-- While a synchronous `<script>` blocks parsing, what keeps the network from sitting idle?
-- When you explain "the second visit is fast" via per-step caches, which step's cache is the one that eliminates the RTT itself?
+- The RTT to a server is 150ms. Connecting for the first time with TLS 1.3 and HTTP/2, what is the minimum time before the first request goes out? (DNS is cached.)
+- If you visit a site for the very first time over `http://`, does HSTS protect you?
+- What's the danger of encrypting without verifying the certificate?
 
 ## Related Notes
 
@@ -211,7 +159,7 @@ There's a cache in nearly every step. Here's "why the second visit is fast" laid
 
 ## References
 
-- [What happens when you type a URL — web.dev / related guide](https://web.dev/articles/howbrowserswork)
-- [Inside look at modern web browser (multi-process architecture) — Chrome Developers](https://developer.chrome.com/blog/inside-browser-part1)
-- [Strict-Transport-Security (HSTS) — MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security)
-- [TLS 1.3 handshake — Cloudflare Learning](https://www.cloudflare.com/learning/ssl/why-use-tls-1.3/)
+- [How browsers work — web.dev](https://web.dev/articles/howbrowserswork)
+- [Inside look at modern web browser (multi-process architecture) — Chrome for Developers](https://developer.chrome.com/blog/inside-browser-part1)
+- [Strict-Transport-Security (HSTS) — MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security)
+- [RFC 8446: TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html)

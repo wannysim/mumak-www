@@ -1,6 +1,7 @@
 ---
 title: '웹 인증: 세션과 토큰은 같은 문제를 어떻게 다르게 푸는가'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['frontend', 'network', 'security', 'auth', 'jwt', 'session']
@@ -16,12 +17,10 @@ HTTP 요청은 하나하나가 독립적이다. 방금 로그인했어도, 2초 
 
 그래서 "로그인"은 한 가지 동작이 아니라 다음 흐름 **전체**를 가리킨다.
 
-```
-1. 인증   비밀번호로 "나 진짜 OOO 맞아"를 한 번 증명한다
-2. 발급   서버가 그 대가로 증표(ticket)를 발급한다
-3. 첨부   그 다음부터 매 요청에 증표를 첨부 → 서버는 증표만 보고 "아 OOO구나" 복원
-4. 인가   OOO인 건 알겠고, 그래서 이 작업을 할 권한이 있는가?
-```
+1. **인증**: 비밀번호로 "나 진짜 OOO 맞아"를 한 번 증명한다.
+2. **발급**: 서버가 그 대가로 증표(ticket)를 발급한다.
+3. **첨부**: 그다음부터 매 요청에 증표를 붙인다. 서버는 증표만 보고 "아 OOO구나"를 복원한다.
+4. **인가**: OOO인 건 알겠고, 그래서 이 작업을 할 권한이 있는가?
 
 비밀번호를 매 요청마다 보내도 되긴 하지만 위험하고 비효율적이라 안 한다. 그래서 **"한 번 인증 → 증표 발급 → 증표로 계속 다닌다"** 구조를 쓰며, 이 **"증표를 무엇으로 할 것이냐"** 가 모든 갈림길의 시작이다.
 
@@ -40,11 +39,9 @@ HTTP 요청은 하나하나가 독립적이다. 방금 로그인했어도, 2초 
 
 증표를 발급했어도, 그게 매 요청에 자동으로 실려야 의미가 있다. 가장 기본적인 답이 **쿠키**다. 쿠키는 한 번 심어두면 그 도메인으로 가는 모든 요청에 브라우저가 알아서 첨부한다.
 
-```
-1. 서버가 응답에 Set-Cookie로 쿠키를 심는다
-2. 브라우저가 저장한다
-3. 이후 그 도메인으로 가는 요청마다 → 브라우저가 Cookie 헤더에 자동 첨부
-```
+1. 서버가 응답의 `Set-Cookie` 헤더로 쿠키를 심는다.
+2. 브라우저가 저장한다.
+3. 이후 그 도메인으로 가는 요청마다 브라우저가 `Cookie` 헤더에 자동으로 붙인다.
 
 이 "자동 첨부"가 양날의 검이라는 점, 그리고 쿠키가 다른 저장소(localStorage·메모리)와 어떻게 다른지는 [[browser-storage]]에서, 자동 첨부가 CSRF로 악용되는 메커니즘은 [[web-security-xss-csrf]]에서 깊게 다룬다. 여기서는 **"증표를 운반하는 가장 흔한 수단이 쿠키다"** 정도만 들고 가면 충분하다.
 
@@ -102,7 +99,8 @@ app.post('/login', async (req, res) => {
 
 function auth(req, res, next) {
   try {
-    const payload = jwt.verify(req.cookies.token, process.env.JWT_SECRET); // ← 서명만 검증
+    // ← 서명만 검증
+    const payload = jwt.verify(req.cookies.token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     req.userId = payload.userId;
     next();
   } catch {
@@ -115,35 +113,34 @@ function auth(req, res, next) {
 
 ### JWT 구조
 
-JWT는 점으로 구분된 세 덩어리다: `xxxxx.yyyyy.zzzzz`
+JWT는 점으로 구분된 세 덩어리다: `header.payload.signature`
 
-```
-eyJhbGciOiJIUzI1NiJ9 . eyJ1c2VySWQiOjQyfQ . dBjftJeZ4CVP-mB92K27uhbUJU1p1r
-   └─ Header              └─ Payload           └─ Signature
-```
-
-| 부분      | 내용                                  | 예                                              |
-| --------- | ------------------------------------- | ----------------------------------------------- |
-| Header    | 서명 알고리즘 정보                    | `{"alg":"HS256","typ":"JWT"}`                   |
-| Payload   | 실제 데이터(claims)                   | `{"userId":42,"role":"admin","exp":1699999999}` |
-| Signature | Header+Payload를 secret으로 서명한 값 | 위조 방지용                                     |
+| 부분      | 들어 있는 것                                           |
+| --------- | ------------------------------------------------------ |
+| Header    | 서명 알고리즘 정보. 예: `{"alg":"HS256"}`              |
+| Payload   | 실제 데이터(claims). 예: `{"userId":42}`               |
+| Signature | Header와 Payload를 secret으로 서명한 값. 위조를 막는다 |
 
 claim에는 표준 claim(`sub` 주체, `exp` 만료시각, `iat` 발급시각, `iss` 발급자)과 직접 넣는 커스텀 claim(`userId`, `role`)이 있다.
 
 ### 가장 흔한 오해 — JWT는 암호화가 아니다
 
-**JWT는 암호화가 아니라 그냥 base64 인코딩이다.** payload는 secret 없이도 누구나 디코딩해서 읽을 수 있다.
+**흔히 쓰는 서명된 JWT는 암호화가 아니라 base64url 인코딩이다.** payload는 secret 없이도 누구나 디코딩해서 읽을 수 있다.
 
 ```js
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOjQyfQ.xxx';
-JSON.parse(atob(token.split('.')[1]));
+
+// base64url을 atob가 아는 base64로 바꾸고, 한글이 깨지지 않게 UTF-8로 읽는다
+const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+JSON.parse(new TextDecoder().decode(bytes));
 // → { userId: 42 }   ← secret 없어도 그냥 읽힘
 ```
 
 그래서 두 가지가 따라온다.
 
 - **민감정보를 넣지 말 것** — 비번, 주민번호, 개인정보. payload는 다 보인다고 생각하라.
-- **위조는 불가능** — 내용 한 글자만 바꿔도 signature가 안 맞아 `jwt.verify`에서 터진다. secret 없이는 다시 서명할 수 없다.
+- **내용을 바꾸면 들킨다** — 한 글자만 바꿔도 signature가 안 맞아 `jwt.verify`에서 터진다. secret 없이는 다시 서명할 수 없다. 단, secret이 짐작하기 쉬운 문자열이면 대입해서 찾아낼 수 있다. 긴 랜덤 값을 쓰고, 위 코드처럼 받아들일 알고리즘을 `algorithms`로 고정한다(RFC 8725).
 
 > JWT가 보장하는 건 "비밀(기밀성)"이 아니라 **"위변조 안 됨(무결성)"** 이다. 이 한 줄을 놓치면 "토큰에 담았으니 안전하다"는 위험한 착각으로 빠진다.
 
@@ -156,14 +153,14 @@ JSON.parse(atob(token.split('.')[1]));
 | 정보 위치 | 서버 저장소                     | 토큰 안                  |
 | 검증 방식 | 저장소 조회(DB/Redis 왕복)      | 서명 계산만(왕복 없음)   |
 | 무효화    | **즉시 가능**(레코드 삭제)      | **만료 전까진 불가**     |
-| 확장성    | 서버 여러 대면 공유 저장소 필요 | secret만 공유하면 끝     |
+| 확장성    | 서버 여러 대면 공유 저장소 필요 | 키만 있으면 각자 검증    |
 | 크기      | 작음(~32B)                      | 큼(수백 B), 매 요청 전송 |
 | 정보 노출 | 안 됨(번호표만 보임)            | payload 다 보임          |
 
 결정적인 두 축은 무효화와 확장성이다.
 
 - **무효화**: "지금 당장 이 사람 로그아웃" → 세션은 레코드 삭제로 끝. JWT는 이미 발급한 토큰을 회수할 방법이 없다(만료까지 유효). 그래서 JWT는 access token 수명을 짧게(15분) 가져간다. 즉시 차단이 꼭 필요하면 blacklist를 서버에 둬야 하는데 — 그 순간 "서버가 아무것도 저장 안 함"이라는 JWT의 장점이 사라진다(모순). 이것이 JWT의 근본 약점이다.
-- **확장성**: 서버 10대 → 세션은 10대가 같은 저장소(Redis)를 봐야 함. JWT는 secret만 공유하면 각자 독립 검증. 그래서 대규모·MSA에선 JWT가 유리하다.
+- **확장성**: 서버 10대 → 세션은 10대가 같은 저장소(Redis)를 봐야 함. JWT는 키만 있으면 각자 독립 검증. 그래서 대규모·MSA에선 JWT가 유리하다. 다만 같은 secret을 나눠 가지면 어느 서버든 토큰을 **만들** 수도 있다. 서비스가 여러 개라면 인증 서버만 비공개 키로 서명하고, 나머지는 공개 키로 검증만 하게 한다.
 
 > 우열 문제가 아니라 상황 문제다. 단일~중규모 + 즉시 로그아웃이 중요 → 세션. 대규모 분산 + stateless를 원함 → JWT. 그리고 현실의 많은 서비스는 둘을 섞는다([[access-refresh-token-pattern]]에서 다루는 access(JWT) + refresh 패턴이 그 절충이다).
 
@@ -176,22 +173,20 @@ JSON.parse(atob(token.split('.')[1]));
 따라서 **"토큰을 쓰면 더 안전하다"는 말은 틀렸다.** 차이는 *훔쳤을 때의 대응*에 있을 뿐이다.
 
 - 세션ID 탈취 → 서버에서 세션 삭제하면 **즉시 무력화**
-- JWT 탈취 → 만료될 때까지 **막을 방법 없음**(그래서 access token 수명을 짧게)
+- JWT 탈취 → 서버에 상태를 두지 않는 한, 만료될 때까지 **막을 방법 없음**(그래서 access token 수명을 짧게)
 
 진짜 보안은 **"애초에 못 훔치게 하는 것"** 이고, 그 방어는 세 단이다.
 
-```
-1. 못 훔치게      httpOnly(XSS로 못 읽게), secure(HTTPS 도청 차단)
-2. 훔쳐도 못 쓰게  sameSite(CSRF 차단)
-3. 훔쳐도 금방 무력화  짧은 만료, 세션 삭제, 의심스러운 기기/IP 변화 시 재인증
-```
+1. **못 훔치게**: `httpOnly`(XSS로 못 읽게), `secure`(암호화 안 된 HTTP로는 안 보내서 도청 차단)
+2. **훔쳐도 못 쓰게**: 증표를 기기에 있는 비밀 키에 묶는다. 값만 복사해서는 쓸 수 없다. DPoP와 DBSC가 이 방식인데, 아직 어디서나 되는 기본값은 아니다. DBSC는 2026년 12월 기준 Windows·macOS의 Chrome, Edge 같은 Chromium 계열에서만 된다.
+3. **훔쳐도 금방 무력화**: 짧은 만료, 세션 삭제, 의심스러운 기기/IP 변화 시 재인증
 
-1·2단의 쿠키 옵션(httpOnly·secure·sameSite)이 각각 무엇을 막는지는 [[web-security-xss-csrf]]에서 구체적으로 다룬다. 여기서 잡을 한 문장은 **"증표는 다 훔치면 끝이고, 보안은 훔치기 전·후·사후의 다층 방어다"** 이다.
+`sameSite`는 이 세 단에 들어가지 않는다. 증표를 훔친 사람은 자기 도구로 그대로 보낼 수 있어서 `sameSite`가 막지 못한다. `sameSite`가 줄이는 것은 **훔치지 않고 피해자의 브라우저가 대신 보내게 하는 공격**, CSRF다. 쿠키 옵션이 각각 무엇을 막는지는 [[web-security-xss-csrf]]에서 구체적으로 다룬다.
+
+여기서 잡을 한 문장은 **"증표는 다 훔치면 끝이고, 보안은 훔치기 전과 후를 겹겹이 막는 일이다"** 이다.
 
 ## 흔한 오해
 
-- **오해**: "토큰이 세션보다 안전하다." → **실제**: 증표는 세션ID든 JWT든 훔치면 똑같이 끝이다. 오히려 세션은 즉시 무효화가 되니 사후 대응은 더 낫다. 보안 우열이 아니라 트레이드오프다.
-- **오해**: "JWT는 암호화돼 있으니 payload에 정보를 넣어도 된다." → **실제**: JWT는 인코딩이지 암호화가 아니다. `atob` 한 줄이면 다 읽힌다. 민감정보 금지.
 - **오해**: "JWT는 로그아웃하면 즉시 무효화된다." → **실제**: 이미 발급된 JWT는 만료 전까지 회수할 수 없다. 즉시 무효화가 필요하면 서버 측 blacklist가 필요하고, 그 순간 stateless라는 장점이 깨진다.
 - **오해**: "세션 ID는 짧고 의미 없으니 노출돼도 괜찮다." → **실제**: 세션 ID는 사물함 열쇠다. 의미가 없어도 그걸 쥐면 사물함이 열린다(세션 하이재킹). 노출 자체를 막아야 한다.
 
@@ -215,6 +210,9 @@ JSON.parse(atob(token.split('.')[1]));
 ## 참고
 
 - [RFC 7519 — JSON Web Token (JWT)](https://datatracker.ietf.org/doc/html/rfc7519)
+- [RFC 8725 — JSON Web Token Best Current Practices](https://datatracker.ietf.org/doc/html/rfc8725)
+- [RFC 9449 — OAuth 2.0 Demonstrating Proof of Possession (DPoP)](https://datatracker.ietf.org/doc/html/rfc9449)
+- [Device Bound Session Credentials - W3C](https://www.w3.org/TR/dbsc/)
 - [Introduction to JSON Web Tokens - jwt.io](https://jwt.io/introduction)
 - [HTTP cookies - MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies)
 - [Session hijacking - OWASP](https://owasp.org/www-community/attacks/Session_hijacking_attack)

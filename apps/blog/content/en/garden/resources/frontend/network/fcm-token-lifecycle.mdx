@@ -1,67 +1,137 @@
 ---
 title: 'The Lifecycle of an FCM Token — When It Changes, and Who Tells You'
 created: '2026-07-09'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-network'
 tags: ['push-notification', 'fcm', 'mobile', 'architecture']
 ---
 
-Once you understand which gateway a push token addresses ([[push-token-apns-vs-fcm|APNs tokens and FCM tokens are different]]), the natural next question is: **when does that address change, and how do we find out when it does?** Miss this, and you'll confuse "token rotation" with auth-token refresh, or try to check expiry yourself and hit a wall.
+Once you understand which gateway a push token addresses ([[push-token-apns-vs-fcm|APNs tokens and FCM tokens are different]]), the natural next question is this: **when does that address change, and how do we find out when it does?**
 
-> One-line summary: **An FCM token is an opaque address whose expiry you can't read. You don't predict or poll for changes — you subscribe to the event the platform fires when the token changes, and update the server's address book only then.**
+FCM is currently moving this address from **registration tokens** to the **Firebase Installation ID (FID)**. This note follows the documentation as of December 2026, puts the new approach at the center, and collects what token-based apps still need to do in one place.
+
+> One-line summary: **A push address is a string whose expiry you can't read. When it changes, the SDK tells you through a callback. Even when it hasn't changed, you need to re-upload it periodically so the server can weed out dead addresses.**
 
 ## First: it is a completely different thing from an auth token
 
-Both are called "tokens" and both use the word "rotate," so they're easy to conflate. But their purpose, lifetime, and owner all differ.
+Both get called "tokens" and both use the word "rotate," so they're easy to conflate. But their purpose, lifetime, and owner all differ.
 
-|              | Auth token (access/refresh)      | Push token (FCM)                           |
-| ------------ | -------------------------------- | ------------------------------------------ |
-| What         | Proves "who this user is"        | Address for "where to send to this device" |
-| Expiry       | Time-based from issuance (short) | Not time-based (event-based)               |
-| Verify/renew | Your server issues & verifies    | The platform (FCM/OS) issues & manages     |
+|            | Auth token       | Push address                |
+| ---------- | ---------------- | --------------------------- |
+| What it is | Proof of "who"   | Address for "where to send" |
+| Changes    | After a set time | On events like a reinstall  |
+| Managed by | Your server      | Firebase                    |
 
-The rotate in [[access-refresh-token-pattern|access/refresh tokens]] is your server's policy: "when access expires, get a new pair with the refresh token." There's no reason to hang FCM token rotation off of that — they're unrelated systems.
+The rotate in [[access-refresh-token-pattern|access/refresh tokens]] is your server's policy: "when access expires, get a new pair with the refresh token." A push address changing has nothing to do with that. Don't tie the two together in one piece of logic.
 
-## FCM tokens do not change "periodically"
+## From registration tokens to FIDs
 
-A common misconception is that the token is renewed every N days. It isn't. The token is normally **stable** and changes only on specific _events_:
+In React Native Firebase (RNFB), the two sets of APIs pair up like this.
 
-- App reinstall / app data cleared
-- Device restore (backup → new device)
-- The platform invalidating a stale token after a long period of inactivity
-- The app explicitly deleting the token
+- **Register** — `getToken` → `register`
+- **Receive the address via a callback** — `onTokenRefresh` → `onRegistered`
+- **Unregister** — `deleteToken` → `unregister`
+- **Field the server sends to** — `token` → `fid`
 
-So it's **event-driven**, not a timer — and for an active user it effectively almost never changes.
+`register` only starts the registration and doesn't return the FID. The FID arrives through the `onRegistered` callback.
 
-One more thing — **an FCM token is scoped to the device + app install, not to the login session.** Logout/re-login isn't in the event list above; on re-login, `getToken()` **reuses the same token** you had before logout (it is not reissued). So to stop a logged-out device from receiving the previous account's pushes, you need an explicit client-side `deleteToken()` or server-side deregistration — it does not auto-invalidate with the session the way an auth token does.
+It's worth separating what is settled from what is still optional.
+
+- **The token APIs are deprecated on every platform.** They still work for now. On the server side, the `token` field stays only for the transition period and will then be removed.
+- **On Android and iOS, the FID approach is still opt-in.** Native apps turn on `firebase_messaging_installation_id_enabled` in `AndroidManifest.xml` and `FirebaseMessagingInstallationIdEnabled` in `Info.plist`. With RNFB, turn on `messaging_installation_id_enabled` in `firebase.json`, or the plugin's `installationIdEnabled` if you use Expo. It's off by default.
+- **RNFB lets you use only one side.** Turn it on, and `getToken` and `deleteToken` reject while `onTokenRefresh` throws. Leave it off, and it's the new APIs that fail.
+
+Once an app instance registers with an FID, messages sent to its old token fail. Users update at different times, so the server has to handle both kinds for a while. Record whether each stored address is a token or an FID, and delete the old token when an FID comes in.
+
+## When does the address change?
+
+"It's renewed every N days" is a common misconception. The address is normally **stable** and changes only on specific _events_. An FID changes when:
+
+- The app is deleted and reinstalled, or installed on a new device
+- The app's data is cleared
+- Firebase deletes the FID after 270 days without use
+- The app calls the FID deletion API itself
+
+### Logging out doesn't change it
+
+A push address belongs to **the app installation**, not to the login session. If A logs out and B logs in on the same device, the address stays the same. Unless the server cleans up, A's notifications show up on B's screen.
+
+Calling `unregister()` stops messages, but it doesn't change the FID. Register again and the same FID is used. On top of that, if auto-initialization is on (the default), the SDK re-registers by itself on the next launch. So the heart of logout handling is **removing the link between that user and the address on the server**.
 
 ## What "inactivity expiry" really means
 
-The platform treats a token as stale if "the app instance hasn't connected to the push gateway for a long time" (~270 days on Google's FCM). Two things matter:
+FCM has two thresholds.
 
-- **The clock is about _inactivity_, not time-since-issuance.** And it resets whenever the app communicates with the gateway.
-- **Who keeps the connection alive differs by platform.** On Android, Google Play services keeps a persistent background connection to FCM, so the token stays "active" via check-ins even without the user opening the app. iOS is different — there is no persistent FCM connection of its own (the only persistent connection the device keeps is to APNs); an iOS FCM token's freshness is refreshed **when the app runs and the Firebase SDK checks in with Google.** Either way, the 270-day expiry realistically only fires on a **fully abandoned** install (one that hasn't even run in a long time).
+- **One month** — a registration that hasn't connected to FCM for over a month is considered stale. It isn't deleted yet.
+- **270 days** — applies only to Android. After this much inactivity, FCM deletes the registration and rejects sends to it. iOS relies on APNs and has no such expiry.
+
+Both are measured from **the last connection**, not from the day of issue. On iOS in particular, waiting won't clean anything up, so the server has to pick out stale addresses itself.
 
 ## So how do we learn about a change?
 
-We don't decode an expiry date (impossible — it's opaque) or poll periodically. **The platform SDK tells us via a callback when it generates a new token.** The app has exactly two touchpoints:
+There's no way to decode an expiry date. **The SDK tells us through a callback.** In the new approach, subscribing to `onRegistered` is all you need.
 
-- `getToken` — asks "what's the token right now?" (used for the initial registration on app entry)
-- `onTokenRefresh` — the event the SDK **pushes** when the token has changed. Subscribe to it, and the callback fires exactly at the moment the token actually changes.
+```js
+import { getMessaging, onRegistered, register } from '@react-native-firebase/messaging';
 
-iOS caveat: calling `getToken` before APNs registration completes fails with `No APNS token specified` — there's no APNs token to map yet. Call it only after notification permission is granted and APNs registration is done. Android has no such constraint.
+async function startPushRegistration() {
+  const messaging = getMessaging();
 
-At that moment you re-register the new token with the server. Because **a write happens only when there's an actual change**, there are no wasted server transactions — far cheaper than "re-register on every request" or "poll periodically." And this API is shared across iOS/Android, so no platform branching is needed (the native SDK absorbs the APNs↔FCM difference).
+  const unsubscribe = onRegistered(messaging, installationId => {
+    // Upload to our server, which stores the time it was received
+    uploadPushAddress(installationId);
+  });
 
-## The other side: the server prunes dead tokens too
+  await register(messaging);
+  return unsubscribe;
+}
+```
 
-If the client's re-registration is half of freshness, the server is the other half. When the server sends to an already-dead token, the gateway returns a dead-token error (`UNREGISTERED` in the FCM v1 API, `NotRegistered` in the legacy API). The server uses that signal to prune the token. Client (re-register on change) and server (prune on failure) keep the address book current from both ends.
+`onRegistered` doesn't fire only when the FID changes. It also fires on routine syncs at app startup, so you'll receive the same FID many times. **Uploading it every time is the right thing to do.** The upload time tells the server "this device was alive recently." If you block it with "we already uploaded this value," there's no way to recover when the last upload failed or the server deleted the address. To cut down on uploads, throttle by time, for example once a week.
+
+### On iOS, APNs registration comes first
+
+`register()` doesn't take care of APNs registration. RNFB registers with APNs automatically by default; if you turned that off, you have to call `registerDeviceForRemoteMessages` yourself.
+
+**Permission to display notifications** is yet another step. The permission asks whether you may show banners or play sounds; what a push address needs is APNs registration. A user who denied the permission can still have an address.
+
+### On Android, the receiver service delivers the callback
+
+On Android, RNFB's `onRegistered` arrives through RNFB's receiver service (as of the 27.2.0 source). If you removed that service from the manifest to resolve a [[rn-fcm-receiver-conflict|receiver service conflict]], the registration goes through but the callback carrying the FID never arrives. Before moving to FIDs, check which library's service is still in place.
+
+### If you're still on registration tokens
+
+- Check with `getToken` at app startup and subscribe to `onTokenRefresh` too. RNFB calls `onTokenRefresh` **only while the app is in the foreground**, so relying on it alone can miss a change.
+- Even if the token hasn't changed, re-upload it **about once a month** to refresh the timestamp on the server. With tokens, the SDK doesn't call you back on routine syncs, so the app has to take care of it. There's no need to do it more than once a week.
+- On iOS, calling `getToken` before APNs registration rejects with `messaging/unregistered`.
+
+## The other side: the server prunes dead addresses too
+
+If the client's uploads are half of freshness, the server is the other half. It has two signals.
+
+- **Send responses** — on `UNREGISTERED` (404), delete the address. `INVALID_ARGUMENT` (400) also comes back when the message itself is malformed, so delete only when you're sure the message is valid.
+- **Last upload time** — treat an address that hasn't been uploaded for over a month as stale and clean it up. One month is FCM's default threshold; adjust it to how often your app is used.
 
 ## Summary
 
-- FCM tokens are **opaque** → the client can't read expiry → **subscribe to events, don't predict or poll**.
-- They change only on _events_ (reinstall, restore, long inactivity), never periodically.
-- "Staying active/connected" is done by the **OS**; our only touchpoints are `getToken` and `onTokenRefresh`.
-- It's a **different system** from the auth refresh token — don't couple them.
+What the client does:
 
-Related: [[push-token-apns-vs-fcm|APNs tokens and FCM tokens are different]] · [[access-refresh-token-pattern|The access/refresh token pattern]]
+- Upload to the server every time `onRegistered` fires
+- On iOS, make sure the app is registered with APNs
+- On logout, ask the server to remove the link
+
+What the server does:
+
+- Store the user, the kind (token or FID), and the last upload time along with the address
+- Delete dead addresses based on send responses
+- Clean up addresses that haven't been uploaded in a long time
+
+Related: [[push-token-apns-vs-fcm|APNs tokens and FCM tokens are different]] · [[access-refresh-token-pattern|The access/refresh token pattern]] · [[rn-fcm-receiver-conflict|FCM receiver service conflict]]
+
+## References
+
+- [Best practices for FCM registration management - Firebase](https://firebase.google.com/docs/cloud-messaging/manage-tokens)
+- [Migrate from Registration Tokens to FIDs - Firebase](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)
+- [Manage Firebase installations - Firebase](https://firebase.google.com/docs/projects/manage-installations)
+- [Cloud Messaging - React Native Firebase](https://rnfirebase.io/messaging/usage)

@@ -1,6 +1,7 @@
 ---
 title: '푸시 토큰의 정체 — APNs 토큰과 FCM 토큰은 다른 것이다'
 created: '2026-07-08'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-network'
 tags: ['push-notification', 'fcm', 'apns', 'mobile', 'architecture']
@@ -8,62 +9,59 @@ tags: ['push-notification', 'fcm', 'apns', 'mobile', 'architecture']
 
 "푸시 토큰"이라고 뭉뚱그려 부르지만, iOS 기기 하나에도 서로 다른 두 종류의 토큰이 있을 수 있다. 이 구분을 모르면 "이 패키지 왜 못 지워?"라는 질문에 답할 수 없다.
 
-> 한 줄 요약: **무선 구간은 플랫폼 게이트웨이(APNs/FCM)가 독점하고, 토큰은 그 게이트웨이의 주소 체계다. 어느 게이트웨이로 발송하느냐가 클라이언트가 등록해야 할 토큰을 결정한다.**
+> 한 줄 요약: **기기까지 가는 마지막 구간은 플랫폼 게이트웨이(APNs/FCM)가 독점하고, 토큰은 그 게이트웨이의 주소다. 서버가 어느 길로 발송하느냐가 클라이언트가 등록해야 할 주소를 결정한다.**
 
 ## 게이트웨이와 토큰
 
-앱은 백그라운드에서 서버와 상시 연결을 유지할 수 없다. 대신 OS가 기기당 하나의 상시 연결을 자기 벤더의 게이트웨이와 유지하고, 모든 앱의 푸시가 그 연결을 공유한다. 그래서 푸시의 마지막 무선 구간은 OS 벤더의 게이트웨이만 쓸 수 있다:
+앱은 백그라운드에서 자기 서버와 상시 연결을 유지할 수 없다. 대신 기기가 플랫폼의 게이트웨이와 연결 하나를 유지하고, 모든 앱의 푸시가 그 연결을 공유한다. 그래서 푸시의 마지막 구간은 플랫폼마다 정해져 있다.
 
 - **iOS → APNs** (Apple Push Notification service) → APNs 디바이스 토큰
 - **Android → FCM** (Firebase Cloud Messaging) → FCM 토큰
 
-여기까지면 단순한데, FCM이 **APNs 위에 얹는 추상화 계층**도 제공하면서 헷갈리기 시작한다. 서버가 "FCM 하나로 iOS·Android 모두 발송"할 수 있는데(FCM이 iOS 분은 APNs로 릴레이), 이때 iOS 기기도 **FCM 토큰**으로 식별된다.
+여기까지면 단순한데, FCM이 **APNs 위에 얹는 추상화 계층**도 제공하면서 헷갈리기 시작한다. 서버는 FCM 하나로 iOS와 Android에 모두 발송할 수 있고, iOS 분은 FCM이 APNs로 넘겨준다. 이때는 iOS 기기도 **FCM의 주소**로 식별된다.
+
+FCM의 주소는 지금 바뀌는 중이다. 등록 토큰은 deprecated됐고 Firebase Installation ID(FID)가 그 자리를 잇는다. 아래에서 "FCM 토큰"이라고 쓴 곳은 FID로 바꿔 읽어도 구조가 같다. 다만 expo-notifications는 SDK 58 기준으로 Android에서 아직 등록 토큰만 준다. 옮기는 방법은 [[fcm-token-lifecycle|FCM 토큰의 수명주기]]에 있다.
 
 ## iOS의 FCM 토큰은 어디서 나오나
 
-iOS의 FCM 토큰은 raw APNs 토큰을 Firebase가 자기 주소 체계로 매핑한 것이다. 이 매핑은 **기기에 Firebase SDK를 심어야만** 클라이언트에서 일어난다. expo-notifications의 `getDevicePushTokenAsync`는 iOS에서 raw APNs 토큰만 준다 — FCM 발송용으로는 쓸 수 없다.
+iOS의 FCM 토큰은 APNs 토큰을 Firebase가 자기 주소로 매핑한 것이다. 이 매핑은 **앱에 들어 있는 Firebase SDK**가 한다. expo-notifications의 `getDevicePushTokenAsync`는 iOS에서 APNs 토큰을 그대로 준다. FCM으로 보낼 때는 쓸 수 없다.
 
-(참고로 `getExpoPushTokenAsync`가 주는 `ExponentPushToken[...]`은 또 다른 제3의 토큰이다. Expo Push Service라는 별도 게이트웨이의 주소라서, 서버가 Expo Push Service로 발송할 때만 의미가 있다. 이 글의 APNs/FCM 토큰과 혼동하지 말 것.)
+그래서 이런 의존성 사슬이 생긴다.
 
-그래서 이런 의존성 사슬이 생긴다:
+1. 서버가 "FCM으로만 발송"하기로 정한다
+2. iOS 기기도 FCM 토큰이 필요하다
+3. iOS에서 FCM 토큰은 Firebase SDK가 발급한다
+4. 클라이언트에서 Firebase SDK를 지울 수 없다
 
-```
-서버가 "FCM으로만 발송" 결정
-  → iOS 기기도 FCM 토큰 필요
-  → FCM 토큰은 Firebase SDK만 발급
-  → 클라이언트에서 Firebase SDK 제거 불가
-```
-
-클라이언트 패키지 구성이 클라이언트만의 결정이 아니라 **서버 발송 아키텍처와 한 몸**이라는 것. "이 라이브러리 지우면 안 되나?"의 답이 서버 계약에 달려 있는 경우다.
+클라이언트 패키지 구성이 클라이언트만의 결정이 아니라 **서버 발송 아키텍처와 한 몸**이라는 것이다.
 
 ## iOS 발송은 두 홉을 거친다
 
-iOS로 FCM 발송하면 배달이 두 단계를 탄다:
+FCM으로 iOS에 보내면 메시지는 우리 서버에서 FCM으로, FCM에서 APNs로, APNs에서 기기로 간다. FCM은 저장해 둔 매핑으로 FCM 토큰을 APNs 토큰으로 바꿔 APNs에 대신 넣어준다.
 
-```
-서버 → FCM(Google) → APNs(Apple) → 기기
-              ↑
-      FCM 토큰 → APNs 토큰 변환
-```
+이 릴레이가 성립하려면 **Firebase 콘솔에 APNs 인증 키(.p8)를 업로드**해 둬야 한다. 키가 없거나 잘못됐으면 FCM은 `THIRD_PARTY_AUTH_ERROR`(HTTP 401)를 돌려준다. 서버가 발송 응답을 확인하지 않으면 이 에러가 묻히고, 겉으로는 "보냈는데 iOS만 안 온다"로 보인다. iOS만 조용하면 메시지별 발송 응답부터 확인한다.
 
-FCM이 저장해둔 매핑으로 FCM 토큰을 APNs 토큰으로 바꿔 APNs에 대신 넣어준다. 이 릴레이가 성립하려면 **Firebase 콘솔에 APNs 인증 키(.p8)를 업로드**해둬야 한다. 안 되어 있으면 FCM이 APNs로 넘기지 못하고 **iOS 푸시가 조용히 폐기된다** — 발송은 성공으로 보이는데 기기엔 안 오고 에러도 안 나서, 이 계층 구조를 모르면 원인을 찾기 어렵다.
+## Firebase SDK를 지워도 되나
 
-## 사슬을 끊는 법 (서버 측)
+답은 서버가 어느 길로 보내는지에 달려 있다.
 
-Firebase SDK 의존을 클라이언트에서 걷어내려면 서버가 움직여야 한다:
+| 서버가 보내는 길          | 필요한 주소                         | 클라이언트에 필요한 것 |
+| ------------------------- | ----------------------------------- | ---------------------- |
+| 둘 다 FCM                 | 둘 다 FCM 토큰                      | iOS에도 Firebase SDK   |
+| iOS는 APNs, Android는 FCM | iOS는 APNs 토큰, Android는 FCM 토큰 | expo-notifications     |
+| Expo Push Service         | ExpoPushToken                       | expo-notifications     |
 
-1. **APNs 토큰 서버측 변환** — FCM의 batchImport API로 APNs 토큰을 서버에서 FCM 토큰으로 변환해 저장
-2. **iOS만 APNs 직발송** — 발송 경로를 플랫폼별로 분리
+ExpoPushToken은 `getExpoPushTokenAsync`가 주는 `ExponentPushToken[...]` 모양의 값이다. Expo Push Service라는 별도 게이트웨이의 주소라서 APNs나 FCM에 직접 보낼 때는 쓸 수 없다.
 
-둘 중 하나가 되면 클라이언트는 expo-notifications 하나로 단일화할 수 있고, [[rn-fcm-receiver-conflict|FCM 수신 서비스 충돌]] 같은 공존 문제도 원천적으로 사라진다.
+첫 번째 길에 있다면 SDK를 걷어내기 위해 서버가 먼저 움직여야 한다. 직접 발송을 유지하고 싶다면 **iOS만 APNs로 직접 보내도록** 발송 경로를 나눈다. 그러면 클라이언트는 expo-notifications 하나로 단일화할 수 있고, [[rn-fcm-receiver-conflict|FCM 수신 서비스 충돌]] 같은 공존 문제도 사라진다.
 
-## 정리
+예전에는 길이 하나 더 있었다. 서버에서 `batchImport` API로 APNs 토큰을 FCM 토큰으로 바꾸는 방법이다. 이 API는 2026년 9월에 deprecated됐고 **2027년 9월 29일부터는 요청이 실패한다.** 새로 고를 방법은 아니고, 쓰고 있다면 그 전에 옮겨야 한다.
 
-|                              | iOS                              | Android  |
-| ---------------------------- | -------------------------------- | -------- |
-| 게이트웨이                   | APNs                             | FCM      |
-| 네이티브 토큰                | APNs 디바이스 토큰               | FCM 토큰 |
-| FCM 경유 발송 시 필요한 토큰 | **FCM 토큰 (Firebase SDK 필수)** | FCM 토큰 |
-| expo가 주는 토큰             | raw APNs 토큰                    | FCM 토큰 |
+## 참고
 
-관련: 이 토큰이 **언제 바뀌고 어떻게 갱신되는지**는 [[fcm-token-lifecycle|FCM 토큰의 수명주기]]에서 다룬다.
+- [Set up a Firebase Cloud Messaging client app on Apple platforms - Firebase](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
+- [FCM v1 ErrorCode - Firebase](https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode)
+- [Instance ID server API (deprecated) - Google](https://developers.google.com/instance-id/reference/server)
+- [Registering your app with APNs - Apple](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns)
+- [Send notifications with FCM and APNs - Expo](https://docs.expo.dev/push-notifications/sending-notifications-custom/)
+- [expo-notifications의 PushTokenModule.kt (SDK 58)](https://github.com/expo/expo/blob/sdk-58/packages/expo-notifications/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt)

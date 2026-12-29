@@ -1,6 +1,7 @@
 ---
 title: 'What a Push Token Really Is — APNs Tokens and FCM Tokens Are Different Things'
 created: '2026-07-08'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-network'
 tags: ['push-notification', 'fcm', 'apns', 'mobile', 'architecture']
@@ -8,62 +9,59 @@ tags: ['push-notification', 'fcm', 'apns', 'mobile', 'architecture']
 
 We casually say "push token" as if it were one thing, but a single iOS device can carry two different kinds of tokens. Without this distinction, you can't answer the question "why can't we just remove this package?"
 
-> One-line summary: **The last wireless hop is monopolized by the platform gateway (APNs/FCM), and a token is that gateway's addressing scheme. Which gateway your server sends through determines which token the client must register.**
+> One-line summary: **The last stretch to the device is monopolized by the platform gateway (APNs/FCM), and a token is an address at that gateway. Which route your server sends through determines which address the client must register.**
 
 ## Gateways and tokens
 
-An app can't keep a persistent connection to your server in the background. Instead, the OS maintains one persistent connection per device to its own vendor's gateway, and every app's pushes share that connection. That's why the last wireless hop of a push can only go through the OS vendor's gateway:
+An app can't keep a persistent connection to its own server in the background. Instead, the device maintains one connection to the platform's gateway, and every app's pushes share that connection. That's why the last stretch of a push is fixed per platform.
 
 - **iOS → APNs** (Apple Push Notification service) → APNs device token
 - **Android → FCM** (Firebase Cloud Messaging) → FCM token
 
-So far so simple — until FCM also offers an **abstraction layer on top of APNs**, which is where the confusion starts. A server can "send to both iOS and Android through FCM alone" (FCM relays the iOS portion to APNs), and in that setup, iOS devices are also identified by an **FCM token**.
+So far so simple — until FCM also offers an **abstraction layer on top of APNs**, which is where the confusion starts. A server can send to both iOS and Android through FCM alone, and FCM hands the iOS portion over to APNs. In that setup, iOS devices are also identified by **an FCM address**.
+
+The FCM address itself is changing right now. Registration tokens are deprecated, and the Firebase Installation ID (FID) takes their place. Wherever this note says "FCM token," you can read FID instead and the structure stays the same. One exception: as of SDK 58, expo-notifications still gives you only a registration token on Android. How to move over is covered in [[fcm-token-lifecycle|The lifecycle of an FCM token]].
 
 ## Where does an iOS FCM token come from?
 
-An iOS FCM token is a raw APNs token that Firebase has mapped into its own addressing scheme. That mapping only happens on the client **if the Firebase SDK is embedded in the device**. expo-notifications' `getDevicePushTokenAsync` gives you only the raw APNs token on iOS — it cannot be used for FCM delivery.
+An iOS FCM token is an APNs token that Firebase has mapped to an address of its own. That mapping is done by **the Firebase SDK inside the app**. expo-notifications' `getDevicePushTokenAsync` gives you the APNs token as is on iOS. You can't use it to send through FCM.
 
-(Note that the `ExponentPushToken[...]` returned by `getExpoPushTokenAsync` is yet a third kind of token. It's the address for a separate gateway — the Expo Push Service — and only means something when your server sends through Expo Push Service. Don't confuse it with the APNs/FCM tokens in this note.)
+This creates a dependency chain.
 
-This creates a dependency chain:
+1. The server decides to send through FCM only
+2. iOS devices need FCM tokens too
+3. On iOS, the Firebase SDK issues FCM tokens
+4. The Firebase SDK can't be removed from the client
 
-```
-Server decides "we send through FCM only"
-  → iOS devices also need FCM tokens
-  → only the Firebase SDK can issue FCM tokens
-  → the Firebase SDK cannot be removed from the client
-```
-
-Your client package composition is not a client-only decision — it's **joined at the hip with the server's delivery architecture**. This is a case where the answer to "can't we just delete this library?" lives in the server contract.
+Your client package composition is not a client-only decision — it's **joined at the hip with the server's delivery architecture**.
 
 ## iOS delivery takes two hops
 
-Sending to an iOS device through FCM takes two stages:
+When you send to iOS through FCM, the message goes from your server to FCM, from FCM to APNs, and from APNs to the device. FCM uses its stored mapping to turn the FCM token into the APNs token and hands the message to APNs on your behalf.
 
-```
-Server → FCM (Google) → APNs (Apple) → device
-              ↑
-      FCM token → APNs token conversion
-```
+For this relay to work, you must **upload an APNs auth key (.p8) to the Firebase console**. If the key is missing or invalid, FCM returns `THIRD_PARTY_AUTH_ERROR` (HTTP 401). If the server doesn't check send responses, that error gets buried, and from the outside it looks like "we sent it, but only iOS gets nothing." When only iOS is silent, start with the send response for each message.
 
-FCM uses its stored mapping to convert the FCM token into the APNs token and hands it to APNs on your behalf. For this relay to work, you must **upload an APNs auth key (.p8) to the Firebase console**. If it isn't set up, FCM can't hand off to APNs and **iOS pushes are silently dropped** — the send looks successful, nothing arrives on the device, and no error is raised, so without knowing this layered structure the cause is hard to find.
+## Can we remove the Firebase SDK?
 
-## Breaking the chain (server side)
+The answer depends on which route the server sends through.
 
-To remove the Firebase SDK dependency from the client, the server has to move:
+| Route the server uses         | Address needed                          | What the client needs       |
+| ----------------------------- | --------------------------------------- | --------------------------- |
+| FCM for both                  | FCM tokens on both                      | The Firebase SDK on iOS too |
+| APNs for iOS, FCM for Android | APNs token on iOS, FCM token on Android | expo-notifications          |
+| Expo Push Service             | ExpoPushToken                           | expo-notifications          |
 
-1. **Server-side APNs token conversion** — use FCM's batchImport API to convert APNs tokens into FCM tokens on the server and store those
-2. **Direct APNs delivery for iOS** — split the delivery path per platform
+An ExpoPushToken is the `ExponentPushToken[...]` value you get from `getExpoPushTokenAsync`. It's an address at a separate gateway, the Expo Push Service, so you can't use it to send directly to APNs or FCM.
 
-Once either is in place, the client can consolidate on expo-notifications alone, and coexistence problems like the [[rn-fcm-receiver-conflict|FCM receiver service conflict]] disappear at the root.
+If you're on the first route, the server has to move first before the SDK can go. If you want to keep sending directly, split the delivery path so that **only iOS goes straight to APNs**. The client can then consolidate on expo-notifications alone, and coexistence problems like the [[rn-fcm-receiver-conflict|FCM receiver service conflict]] disappear too.
 
-## Summary
+There used to be one more route: converting APNs tokens into FCM tokens on the server with the `batchImport` API. That API was deprecated in September 2026, and **requests will fail starting September 29, 2027.** It's not something to pick now, and if you're using it, you need to move off before then.
 
-|                                    | iOS                                   | Android   |
-| ---------------------------------- | ------------------------------------- | --------- |
-| Gateway                            | APNs                                  | FCM       |
-| Native token                       | APNs device token                     | FCM token |
-| Token required for FCM-relay sends | **FCM token (Firebase SDK required)** | FCM token |
-| Token Expo gives you               | raw APNs token                        | FCM token |
+## References
 
-Related: when and how this token changes is covered in [[fcm-token-lifecycle|The lifecycle of an FCM token]].
+- [Set up a Firebase Cloud Messaging client app on Apple platforms - Firebase](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
+- [FCM v1 ErrorCode - Firebase](https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode)
+- [Instance ID server API (deprecated) - Google](https://developers.google.com/instance-id/reference/server)
+- [Registering your app with APNs - Apple](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns)
+- [Send notifications with FCM and APNs - Expo](https://docs.expo.dev/push-notifications/sending-notifications-custom/)
+- [PushTokenModule.kt in expo-notifications (SDK 58)](https://github.com/expo/expo/blob/sdk-58/packages/expo-notifications/android/src/main/java/expo/modules/notifications/tokens/PushTokenModule.kt)
