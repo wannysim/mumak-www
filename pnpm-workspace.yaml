@@ -8,32 +8,33 @@ pmOnFail: download
 # blog는 jsdom 26을 직접 고정한다. jsdom 31은 CSS 없이 span을 inline으로 계산해 `inline-flex` 링크의
 # 접근성 이름을 "All12"로 만든다(실제 Chromium은 "All 12"). 올리면 테스트가 실제 브라우저와 다른 이름을 기대하게 된다.
 catalog:
-  '@playwright/test': 1.63.0
+  '@playwright/test': 1.66.1
   '@tailwindcss/vite': '^4.3.5'
   '@testing-library/jest-dom': '^8.0.0'
   '@testing-library/react': '^16.3.3'
-  '@testing-library/user-event': '^14.6.13'
-  '@types/node': '^26.6.11'
-  '@types/react': '^19.3.0'
+  '@testing-library/user-event': '^14.6.15'
+  '@types/node': '^26.6.12'
+  '@types/react': '^19.3.4'
   '@types/react-dom': '^19.3.0'
-  '@vitejs/plugin-react': '^6.3.0'
+  '@vitejs/plugin-react': '^6.4.0'
   '@vitest/coverage-v8': '^5.1.2'
   '@vitest/ui': '^5.1.2'
-  'jsdom': '^31.0.1'
-  'lucide-react': '^1.79.0'
-  'next': '^16.4.6'
+  # Vitest 5.1.2는 jsdom 31.3의 Blob을 읽지 못해 URL.createObjectURL이 던진다(vitest-dev/vitest#12353).
+  # 수정이 담긴 Vitest가 나올 때까지 정확한 버전으로 고정한다.
+  'jsdom': 31.2.0
+  'lucide-react': '^1.96.0'
+  'next': '^16.5.3'
   'next-themes': '^0.4.6'
   'react': '^19.3.1'
   'react-dom': '^19.3.1'
-  'typescript': '^7.0.2'
-  'vite': '^8.4.0'
+  'typescript': '^7.1.2'
+  'vite': '^8.4.6'
   'vitest': '^5.1.2'
   'zod': '^4.6.7'
 overrides:
-  # Keep the browser matrix on 1.63 until WebKit's native-select CSP regression is fixed.
-  # https://github.com/microsoft/playwright/issues/43497
-  '@axe-core/playwright>playwright-core': 1.63.0
-  '@types/react': 19.3.1
+  # catalog의 @playwright/test와 같은 버전이어야 playwright-core가 하나만 설치된다.
+  '@axe-core/playwright>playwright-core': 1.66.1
+  '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
   'brace-expansion@>=1.0.0 <1.1.21': 1.1.21
   'brace-expansion@>=2.0.0 <2.1.7': 2.1.7
@@ -56,4 +57,4 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
 patchedDependencies:
-  '@dnd-kit/dom@0.5.3': patches/@dnd-kit__dom@0.5.3.patch
+  '@dnd-kit/dom@0.5.4': patches/@dnd-kit__dom@0.5.4.patch
