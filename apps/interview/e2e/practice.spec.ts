@@ -558,6 +558,17 @@ test('grades the await question and compares its examples at 320px', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
+test('opens a study note from the exercise tab without overflowing at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page);
+  await tab(page, '문제');
+  const trace = page.getByRole('region', { name: /손으로 따라가기/ });
+  await expect(trace).toBeHidden();
+  await page.getByText('요약노트 · async/await 한 장 정리').click();
+  await expect(trace).toContainText('pay가 끝나야 그 Promise가 완료되고');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test('changes the nesting direction and shows the inner registration as its own step', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await login(page);
