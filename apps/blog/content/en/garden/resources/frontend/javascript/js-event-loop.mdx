@@ -87,6 +87,20 @@ The event loop repeats the same steps.
 
 The key is the asymmetry. Tasks go one at a time, but microtasks run until their queue is empty. So if `then` callbacks are chained one after another, the next task and rendering both wait until all of them are done.
 
+Two timers show it. When the first one finishes, the microtask it just queued runs next, not the second timer.
+
+<EventLoopSteps example="one-task">
+
+```js
+setTimeout(() => {
+  console.log('A');
+  queueMicrotask(() => console.log('B'));
+}, 0);
+setTimeout(() => console.log('C'), 0);
+```
+
+</EventLoopSteps>
+
 ## Why setTimeout(fn, 0) Does Not Run Immediately
 
 ```js
@@ -129,7 +143,9 @@ Until the timer callback runs, the code that registers the `then` has not run ei
 
 ## Execution Order Quiz
 
-Predict the output order, then check it against the table below.
+Predict the output order first, then press "Next" to check it one step at a time.
+
+<EventLoopSteps example="quiz">
 
 ```js
 console.log('1');
@@ -150,18 +166,9 @@ run();
 console.log('6');
 ```
 
-The answer is **1 → 4 → 6 → 3 → 5 → 2**. Here is what sits in each queue after every step.
+</EventLoopSteps>
 
-| What ran               | Output | Micro queue | Task queue |
-| ---------------------- | ------ | ----------- | ---------- |
-| First line             | 1      |             |            |
-| Timer set              |        |             | 2          |
-| `then`                 |        | 3           | 2          |
-| First line of `run()`  | 4      | 3           | 2          |
-| `await null`           |        | 3, 5        | 2          |
-| Last line              | 6      | 3, 5        | 2          |
-| All of the micro queue | 3, 5   |             | 2          |
-| One task               | 2      |             |            |
+The answer is **1 → 4 → 6 → 3 → 5 → 2**.
 
 `await` is not magic. The code after `await` is the same as `.then(() => the code after)`. That is why `5` lines up behind `3` and comes out before `2`, which is a task. How `await` cuts a function in two is covered in [[js-promise-and-async-await]], and tips for getting the order right are in [[js-async-await-cheatsheet]].
 
