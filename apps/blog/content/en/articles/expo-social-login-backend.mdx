@@ -1,12 +1,15 @@
 ---
 title: 'Expo Social Login (3/3) — Backend Integration: OIDC, nonce, and Apple Code 1000'
 date: '2026-06-15'
+updated: '2026-12-29'
 description: 'Wiring the token to the backend brought struggles in concepts (OIDC/nonce) and inside the build (entitlement). The real culprit behind Apple Code 1000 is revealed here too'
 tags: ['react-native', 'expo', 'auth', 'mobile', 'troubleshooting']
 series: 'Expo Social Login'
 part: 3
 draft: false
 ---
+
+> **Update, December 29, 2026:** In section 14 I skipped nonce verification for Kakao because the native `login()` in `@react-native-kakao/user` didn't accept a nonce at the time, and using one meant patching the native code. Since version 2.4.6, released in July 2026, the native `login()` accepts one too. I've kept the original decision as a record and added what I'd do today at the end of section 14.
 
 In [Part 2](/en/blog/articles/expo-social-login-build) I got to a token via the native SDK (Phase A).
 
@@ -114,11 +117,21 @@ I kept both paths (accessToken/oidc) alive and let a single `EXPO_PUBLIC_KAKAO_A
 
 But I decided not to verify the nonce for Kakao specifically. Two reasons.
 
-`@react-native-kakao/user`'s native `login()` doesn't expose a nonce. The nonce parameter exists only in the web variant, with no related issues/PRs upstream. To use a nonce with Kakao, the only option was patching the native code with `patch-package`.
+At the time, `@react-native-kakao/user`'s native `login()` didn't expose a nonce. The nonce parameter existed only in the web variant, with no related issues/PRs upstream. To use a nonce with Kakao, the only option was patching the native code with `patch-package`.
 Judging the cost not worth it, we agreed with the backend to verify the Kakao idToken only by signature + iss/aud/exp and omit the nonce (replay defense).
 
 I documented the rationale in the `kakaoProvider` comments.
 Leaving "why we didn't" next to the code matters. Otherwise the next person misreads it as "nonce is missing, a bug?"
+
+Things are different now. Since `@react-native-kakao/user` 2.4.6, released in July 2026, the native `login()` also takes a `nonce` and passes it to the Kakao SDK on both iOS and Android.
+No patch is needed anymore, so if I were wiring this up today, I'd turn the nonce on for Kakao too and verify it on the backend.
+
+```typescript
+const kakaoToken = await login({ nonce }); // the nonce is issued by the backend
+```
+
+Section 13 says the client creates the nonce. Here that role belongs to the backend, not the app: the backend does the verifying, so it should also create and store the nonce. The app only passes it along.
+According to the [Kakao docs](https://developers.kakao.com/docs/latest/en/kakaologin/rest-api), a nonce has no fixed format, and the value you send comes back unchanged in the idToken's `nonce` claim. On top of signature + iss/aud/exp, the backend checks that this value is a nonce it issued and that it hasn't been used yet.
 
 ## 15. The Apple simulator worked this time — Code 1000's real culprit was the entitlement
 
