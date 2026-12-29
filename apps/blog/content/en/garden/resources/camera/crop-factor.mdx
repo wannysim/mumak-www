@@ -1,34 +1,28 @@
 ---
 title: 'Crop Factor and 35mm Equivalence'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'lens-basics'
 tags: ['camera', 'sensor', 'crop-factor', 'full-frame']
 ---
 
-The same focal length **gives a narrower angle on a smaller sensor**, because the smaller sensor is effectively **cropping out the center** of the full-frame image.
+The same focal length **gives a narrower angle on a smaller sensor**. The lens projects the same image either way; the smaller sensor just **catches the center of it (a crop)**.
 
-## The mental picture
+## Only the center is caught
 
-```
-┌────────────────────────┐  ← What full-frame sees
-│   ┌────────────┐       │
-│   │  APS-C     │       │  ← Smaller sensor sees only the center
-│   │ ┌──────┐   │       │
-│   │ │ m43  │   │       │
-│   │ └──────┘   │       │
-│   └────────────┘       │
-└────────────────────────┘
-```
+A full-frame sensor is 36×24mm. From the same projected image, Sony and Fuji APS-C catches the central 23.5×15.6mm, and Micro 4/3 catches 17.3×13mm.
+
+You then view both photos at the same size. The cropped center gets enlarged more, so the subject looks as if you had zoomed in.
 
 Same 50mm lens on different sensors:
 
-| Sensor            | Crop factor | Angle equivalent (FF) |
+| Sensor            | Crop factor | On full-frame, that's |
 | ----------------- | ----------- | --------------------- |
 | Full-frame        | 1.0×        | 50mm                  |
-| APS-C (Sony/Fuji) | 1.5×        | **75mm equivalent**   |
-| APS-C (Canon)     | 1.6×        | 80mm equivalent       |
-| Micro 4/3         | 2.0×        | **100mm equivalent**  |
+| APS-C (Sony/Fuji) | 1.5×        | the view of **75mm**  |
+| APS-C (Canon)     | 1.6×        | the view of 80mm      |
+| Micro 4/3         | 2.0×        | the view of **100mm** |
 
 ## What "35mm equivalent" means
 
@@ -36,24 +30,31 @@ A way to **compare different sensor systems by translating focal length to a ful
 
 > Actual focal length × crop factor = 35mm-equivalent focal length
 
-A 25mm prime on a crop body → "35mm equivalent 50mm" → same angle of view as a 50mm on full-frame.
+A 25mm lens on a Micro 4/3 body is a 50mm equivalent: the same angle of view as 50mm on full-frame. On APS-C (1.5×) that same 25mm is a 37.5mm equivalent. To get a 50mm equivalent on APS-C you need about 33mm.
 
 When a spec sheet says "**equivalent 24–72mm**," this is what it means.
 
 ## Common misconceptions
 
-- **Crop only narrows the angle — it doesn't turn the lens into a real telephoto.** Putting a 200mm lens on APS-C frames like a 300mm equivalent, but the cost is **resolution (fewer pixels)**. [[perspective-compression|Perspective compression]] is determined by distance, so at the same distance compression is identical.
-- **DoF needs to be converted too.** To compare at matched angle of view, multiply aperture by crop factor too. APS-C f/1.8 ≈ full-frame f/2.7 in background blur.
+- **"Cropping makes it a real telephoto"** — A 200mm lens on APS-C only narrows to the view of a 300mm. Compared with an actual 300mm on full-frame, the smaller sensor collects less total light (worse for noise), and at the same F-number the background blurs less.
+- **"A crop sensor loses pixels"** — An APS-C camera uses every pixel on its own sensor. Pixels are lost when you crop a full-frame photo, or run a full-frame body in crop mode.
+- **"Cropping compresses perspective"** — [[perspective-compression|Perspective compression]] is set by distance. From the same spot, perspective is the same on any sensor.
 
-## If you've only used full-frame
+## Convert background blur too
 
-You've been living at crop factor 1.0×, so this concept rarely shows up. But when you read specs for:
+To compare at a matched angle of view, multiply the F-number by the crop factor as well, and background blur lines up.
+
+> APS-C f/1.8 × 1.5 ≈ full-frame f/2.7
+
+Use the converted F-number only for comparing blur. Exposure is not converted: f/1.8 is f/1.8 for exposure on any sensor.
+
+## When you need the conversion
+
+If you only shoot full-frame, the crop factor is always 1.0× and this never comes up. You need it to compare specs for:
 
 - Cinema cameras (Super 35 ≈ 1.5×)
 - Action cameras / drones
-- Smartphones (sensors smaller than m4/3)
-
-…you need the equivalence to compare them apples-to-apples.
+- Most smartphones (sensors even smaller than Micro 4/3)
 
 ## Related
 
