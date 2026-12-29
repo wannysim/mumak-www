@@ -296,5 +296,37 @@
     "exposure": "Exposure",
     "stops": "{stops} stops",
     "showClipping": "Show clipping"
+  },
+  "eventLoop": {
+    "stack": "Call stack",
+    "micro": "Microtasks",
+    "tasks": "Tasks",
+    "output": "Console",
+    "rest": "rest of {name}",
+    "previous": "Back",
+    "next": "Next",
+    "restart": "Start over",
+    "why": {
+      "start": "Guess the output order first. Press Next to run one step at a time.",
+      "log": "Prints {subject}. Code on the stack runs right away.",
+      "timer": "Hands the callback to a timer. At 0 ms it soon lines up in the task queue, but it does not run yet.",
+      "micro": "The callback goes into the microtask queue. It does not run yet.",
+      "call": "Calls {subject}. Even an async function runs right away until it reaches an await.",
+      "await": "Hits an await and leaves {subject}. The rest of its code waits in the microtask queue.",
+      "awaitPending": "Leaves {subject} too. The Promise it waits for has not settled, so the rest of its code is not even in a queue.",
+      "scriptEnd": "The synchronous code is done and the stack is empty. The microtask queue comes first.",
+      "settle": "{subject} is done, so its Promise is fulfilled. Only now does the rest of the waiting function enter the microtask queue.",
+      "runMicro": "Takes the first microtask and runs it. This repeats until the queue is empty.",
+      "runTask": "The microtask queue is empty. Takes just one task and runs it.",
+      "end": "Every queue is empty. Compare the output with your guess."
+    }
+  },
+  "stateQueue": {
+    "queue": "Update queue",
+    "screen": "On screen",
+    "render": "Next render",
+    "reset": "Start over",
+    "queued": "{size} queued. While the handler runs, count stays {count} and so does the screen.",
+    "rendered": "Applied in order, the queue gives {count}. A value overwrites the result so far, a function builds on it. The screen changes once."
   }
 }
