@@ -1,6 +1,7 @@
 ---
 title: 'React Native 네비게이션 — expo-router와 React Navigation'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'mobile', 'navigation', 'expo-router']
@@ -8,59 +9,98 @@ tags: ['react-native', 'mobile', 'navigation', 'expo-router']
 
 웹에서 `react-router` 또는 Next.js의 file-based routing을 쓰던 감각을 RN으로 가져오는 방법.
 
-> RN 기초는 [[react-native-basics-for-react-devs|기초 노트]] 먼저.
+> RN 기초는 [[react-native-basics-for-react-devs|기초 노트]] 먼저. 이 노트는 Expo SDK 58 기준이다.
 
-## 큰 그림 — 두 가지 선택지
+## 웹과 가장 다른 점 — 이전 화면이 남아 있다
 
-| 라이브러리                       | 멘탈 모델                 | 비유               |
-| -------------------------------- | ------------------------- | ------------------ |
-| **React Navigation**             | 컴포넌트로 navigator 정의 | react-router       |
-| **expo-router** (React Nav 기반) | 파일 기반 라우팅          | Next.js App Router |
+웹에서는 페이지를 옮기면 보통 이전 페이지 컴포넌트가 언마운트된다. 앱에서는 새 화면이 이전 화면 **위에 쌓인다.** 이전 화면은 보이지 않을 뿐 그대로 살아 있다.
 
-`expo-router`는 React Navigation 위에 얹힌 layer다. 같은 동작을 다른 방식(코드 vs 파일 구조)으로 표현한다. **이 저장소(`apps/mumak-native`)는 expo-router 기반.**
+| 이동               | 떠난 화면                     | `useEffect` cleanup |
+| ------------------ | ----------------------------- | ------------------- |
+| `push`로 들어가기  | 아래에 남는다. state도 그대로 | 돌지 않는다         |
+| 다른 탭으로 전환   | 남는다. state도 그대로        | 돌지 않는다         |
+| `back`으로 나오기  | 언마운트된다                  | 돈다                |
+| `replace`로 바꾸기 | 언마운트된다                  | 돈다                |
+
+여기서 두 가지 놀라움이 나온다.
+
+- 목록에서 상세로 들어갔다 돌아와도 목록의 `useEffect`는 다시 돌지 않는다. **데이터가 옛것으로 남는다.**
+- 카메라나 위치 구독을 `useEffect`로 열었다면, 다른 화면이 덮어도 **계속 돌고 있다.**
+
+### 화면이 보일 때 실행하기 — useFocusEffect
+
+`useFocusEffect`는 화면이 앞으로 나올 때마다 실행되고, 가려질 때 cleanup이 돈다.
+
+```tsx
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
+
+useFocusEffect(
+  useCallback(() => {
+    refetch(); // 돌아왔을 때 새로 받기
+    const subscription = startTracking();
+
+    return () => subscription.remove(); // 가려지면 정리
+  }, [refetch])
+);
+```
+
+화면이 처음 열릴 때도 한 번 실행된다. 첫 요청과 겹치는 게 싫으면 첫 실행은 건너뛴다. TanStack Query 문서에 그렇게 만든 훅이 있다.
+
+### 앱으로 돌아왔을 때는 따로 처리한다
+
+다른 앱에 갔다 돌아오는 것은 화면 전환이 아니다. TanStack Query의 `refetchOnWindowFocus`도 RN에서는 저절로 동작하지 않는다. RN에는 브라우저 창 포커스가 없어서 `AppState`를 직접 연결해야 한다.
+
+```tsx
+import { focusManager } from '@tanstack/react-query';
+import { AppState, Platform } from 'react-native';
+
+useEffect(() => {
+  const subscription = AppState.addEventListener('change', status => {
+    if (Platform.OS !== 'web') {
+      focusManager.setFocused(status === 'active');
+    }
+  });
+  return () => subscription.remove();
+}, []);
+```
+
+이렇게 연결해도 반응하는 건 **앱이 다시 앞으로 올 때**뿐이다. 화면 사이를 오갈 때는 위의 `useFocusEffect`를 쓴다.
+
+### 가려진 화면을 쉬게 하려면
+
+expo-router 58에는 `activityEnabled`라는 실험 옵션이 있다. 켜면 가려진 화면의 state는 두고 effect만 정리한다. 기본은 꺼져 있어서 위 표가 기본 동작이다.
+
+## 두 가지 선택지
+
+| 라이브러리           | 멘탈 모델                 | 비유               |
+| -------------------- | ------------------------- | ------------------ |
+| **React Navigation** | 컴포넌트로 navigator 정의 | react-router       |
+| **expo-router**      | 파일 기반 라우팅          | Next.js App Router |
+
+expo-router는 React Navigation과 같은 동작을 파일 구조로 표현한다. SDK 58에서는 그 코드를 패키지 안에 품고 있어서 `@react-navigation/*`를 따로 설치하지 않는다. 필요한 API는 `expo-router/react-navigation`에서 가져온다. **이 저장소(`apps/mumak-native`)는 expo-router 기반이다.**
 
 ## 네비게이터 3종
 
-화면 전환의 기본 패턴은 3가지뿐이다.
+- **Stack** — 새 화면을 쌓고 뒤로 간다. iPhone 설정 앱에서 항목을 누르면 오른쪽에서 들어오는 그것이다.
+- **Tab** — 하단 탭바로 전환한다. Home 탭에서 스크롤한 뒤 Profile로 갔다가 돌아오면 그 자리다.
+- **Drawer** — 왼쪽에서 밀려 나오는 메뉴. 모바일에서는 점점 잘 안 쓰는 패턴이다.
 
-### 1. Stack — 새 화면을 쌓고 뒤로 가기
-
-가장 많이 쓰는 형태. iPhone 설정 앱에서 항목 누르면 오른쪽에서 들어오는 그것.
-
-```
-[Home] → push → [Detail] → push → [Edit]
-                       ← back ← back
-```
-
-### 2. Tab — 하단 탭바로 전환
-
-스택과 다른 점: **상태가 보존된다.** Home 탭에서 스크롤한 뒤 Profile로 갔다가 돌아오면 그 자리.
-
-### 3. Drawer — 좌측 슬라이드 메뉴
-
-햄버거 메뉴에서 슬라이드해서 나오는 사이드 메뉴. 모바일에서는 점점 잘 안 쓰는 패턴.
-
-이 세 가지를 **중첩해서** 만든다. 예: 루트는 Tab, 각 탭 안에 Stack.
+이 세 가지를 **중첩해서** 만든다. 예: 루트는 Stack, 그 안에 Tab, 각 탭 안에 다시 Stack.
 
 ## expo-router로 시작하기
 
-파일 구조 자체가 라우트가 된다. Next.js App Router와 거의 동일.
+파일 구조 자체가 라우트가 된다. Next.js App Router와 거의 같다.
 
-```
-app/
-├── _layout.tsx              ← 루트 레이아웃 (Stack)
-├── index.tsx                ← /
-├── login.tsx                ← /login
-├── (tabs)/                  ← 그룹: URL에는 안 보임
-│   ├── _layout.tsx          ← 탭 레이아웃
-│   ├── home.tsx             ← /home
-│   ├── profile.tsx          ← /profile
-│   └── settings.tsx         ← /settings
-├── posts/
-│   ├── index.tsx            ← /posts
-│   └── [id].tsx             ← /posts/123 (dynamic)
-└── +not-found.tsx           ← 404
-```
+| `app/` 아래 파일     | 주소 또는 역할             |
+| -------------------- | -------------------------- |
+| `_layout.tsx`        | 루트 레이아웃 (Stack)      |
+| `login.tsx`          | `/login`                   |
+| `(tabs)/_layout.tsx` | 탭 레이아웃                |
+| `(tabs)/index.tsx`   | `/` (괄호는 주소에서 빠짐) |
+| `(tabs)/profile.tsx` | `/profile`                 |
+| `posts/[id].tsx`     | `/posts/123`               |
+| `+not-found.tsx`     | 없는 주소                  |
 
 ### 루트 레이아웃
 
@@ -80,24 +120,44 @@ export default function RootLayout() {
 
 ### 탭 레이아웃
 
+OS의 탭바를 그대로 쓰려면 네이티브 탭을 고른다. SDK 58부터 경로에서 `unstable-`이 빠졌다.
+
 ```tsx
 // app/(tabs)/_layout.tsx
-import { Tabs } from 'expo-router';
+import { NativeTabs } from 'expo-router/native-tabs';
 
 export default function TabsLayout() {
   return (
-    <Tabs>
-      <Tabs.Screen name="home" options={{ title: '홈' }} />
-      <Tabs.Screen name="profile" options={{ title: '프로필' }} />
-      <Tabs.Screen name="settings" options={{ title: '설정' }} />
-    </Tabs>
+    <NativeTabs>
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
+        <NativeTabs.Trigger.Label>홈</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="profile">
+        <NativeTabs.Trigger.Icon sf="person.fill" md="person" />
+        <NativeTabs.Trigger.Label>프로필</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 }
 ```
 
+탭바 모양을 직접 꾸미려면 JS로 그리는 탭을 쓴다.
+
+```tsx
+import { Tabs } from 'expo-router/js-tabs';
+
+<Tabs>
+  <Tabs.Screen name="index" options={{ title: '홈' }} />
+  <Tabs.Screen name="profile" options={{ title: '프로필' }} />
+</Tabs>;
+```
+
+`import { Tabs } from 'expo-router'`는 SDK 58에서 deprecated됐다. 둘은 화면을 만드는 때도 다르다. JS 탭은 탭을 처음 누를 때 그 화면을 만들고, 네이티브 탭은 시작할 때 모든 탭 화면을 한꺼번에 만든다.
+
 ### 화면 간 이동
 
-Next.js의 `<Link>` 또는 `useRouter()`와 거의 동일.
+Next.js의 `<Link>` 또는 `useRouter()`와 거의 같다.
 
 ```tsx
 import { Link, useRouter } from 'expo-router';
@@ -118,6 +178,7 @@ router.dismiss(); // 모달 닫기
 ```tsx
 // app/posts/[id].tsx
 import { useLocalSearchParams } from 'expo-router';
+import { Text } from 'react-native';
 
 export default function PostDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -125,7 +186,13 @@ export default function PostDetail() {
 }
 ```
 
-쿼리스트링은 `useLocalSearchParams`의 같은 객체로 들어온다. 웹과 동일하게 `/posts/123?ref=feed`도 처리된다.
+쿼리스트링도 같은 객체로 들어온다. `/posts/123?ref=feed`면 `ref`를 함께 꺼낸다.
+
+### 딥링크
+
+앱 설정에 `"scheme": "myapp"`을 적으면 `myapp://posts/123`으로 앱을 열 수 있다. 파일 경로가 그대로 매핑되어 `app/posts/[id].tsx`가 열린다.
+
+`https://` 링크도 받게 하려면(Universal Links / App Links) iOS와 Android의 도메인 인증이 따로 필요하다.
 
 ## React Navigation으로 시작하기
 
@@ -149,100 +216,38 @@ function App() {
 }
 ```
 
-이동은 `useNavigation`으로:
-
-```tsx
-const navigation = useNavigation();
-navigation.navigate('Profile', { userId: 123 });
-```
+이동은 `useNavigation()`으로 받은 객체의 `navigation.navigate('Profile', { userId: 123 })`로 한다.
 
 `@react-navigation/native-stack`은 iOS에서 `UINavigationController`, Android에서 `Fragment`를 그대로 사용한다. **성능과 모션이 OS 네이티브**라서 가능하면 이걸 쓰는 게 좋다.
 
-## 모달 표시
+## 모달과 헤더
 
-화면을 모달처럼 띄우는 건 코어 `<Modal>`이 아니라 네비게이션의 `presentation` 옵션으로 처리하는 게 깔끔하다.
+화면을 모달처럼 띄우는 건 코어 `<Modal>`이 아니라 네비게이션의 `presentation: 'modal'` 옵션으로 처리하는 게 깔끔하다. 모달도 라우트가 되어서 뒤로 가기와 딥링크가 다른 화면과 똑같이 동작한다. 위의 `login` 화면이 그 예다.
 
-```tsx
-// expo-router
-<Stack.Screen name="new-post" options={{ presentation: 'modal' }} />
-```
+헤더는 화면 안에서 `Stack.Screen`을 렌더하면 데이터에 맞춰 바꿀 수 있다.
 
 ```tsx
-// React Navigation
-<Stack.Screen name="NewPost" component={NewPostScreen} options={{ presentation: 'modal' }} />
-```
-
-이렇게 하면 뒤로 가기, 스와이프 dismiss, 백그라운드 dim 등이 OS 표준대로 자동 처리된다.
-
-## 헤더 커스터마이즈
-
-```tsx
-<Stack.Screen
-  name="profile"
-  options={{
-    title: '프로필',
-    headerStyle: { backgroundColor: '#000' },
-    headerTintColor: '#fff',
-    headerBackTitle: '뒤로',
-    headerRight: () => <Button title="저장" onPress={...} />,
-  }}
-/>
-```
-
-각 화면 안에서 동적으로 바꾸려면:
-
-```tsx
-// expo-router
 import { Stack } from 'expo-router';
 
-<Stack.Screen options={{ title: title }} />;
+<Stack.Screen
+  options={{
+    title: post.title,
+    headerRight: () => <SaveButton />,
+  }}
+/>;
 ```
-
-## 딥링크
-
-`myapp://posts/123` 같은 URL로 앱을 열고 특정 화면으로 보내기.
-
-```ts
-// app.json (Expo)
-{
-  "expo": {
-    "scheme": "myapp"
-  }
-}
-```
-
-`expo-router`는 파일 경로 그대로 딥링크가 매핑된다 — `app/posts/[id].tsx` ↔ `myapp://posts/123`. 별도 설정 거의 없음.
-
-`https://` 링크도 받게 하려면 (Universal Links / App Links) iOS/Android 도메인 인증이 별도로 필요.
 
 ## 자주 헷갈리는 것
 
-### "왜 화면이 매번 새로 마운트되나"
-
-Stack에서 push로 들어간 화면은 unmount된 게 아니라 그냥 뒤에 깔린 거다. 다시 push하면 새 인스턴스가 mount된다. Tab은 반대로 mount 상태가 유지된다.
-
-화면이 다시 보일 때 데이터 갱신하고 싶다면 React Query의 `refetchOnWindowFocus`나 `useFocusEffect`:
-
-```tsx
-import { useFocusEffect } from 'expo-router';
-
-useFocusEffect(
-  useCallback(() => {
-    refresh();
-    return () => {
-      // 화면 떠날 때 cleanup
-    };
-  }, [refresh])
-);
-```
-
 ### "탭 이동 시 상태가 사라진다"
 
-기본 동작은 보존이지만, `unmountOnBlur` 같은 옵션을 켜면 사라진다. 의도한 게 아니면 옵션을 다시 확인.
+기본 동작은 보존이다. 사라진다면 `popToTopOnBlur`를 켰는지 본다. 탭을 떠날 때 그 탭 안의 Stack을 첫 화면으로 되돌리는 옵션이라, 위에 쌓인 화면의 상태가 함께 사라진다.
+
+옛 글에 나오는 `unmountOnBlur`는 React Navigation 7과 expo-router의 `Tabs`에서 없어졌다. 커스텀 탭인 `expo-router/ui`에만 남아 있다. 떠난 탭을 완전히 언마운트하고 싶으면 `useIsFocused()`로 직접 렌더를 끊는다.
 
 ### "Android 백 버튼이 안 먹는다"
 
-대부분 자동 처리되지만, 특정 모달/입력 상태에서 백 버튼을 가로채야 할 때:
+대부분 자동 처리되지만, 직접 만든 시트나 입력 상태에서 백 버튼을 가로채야 할 때가 있다.
 
 ```tsx
 import { BackHandler } from 'react-native';
@@ -261,24 +266,18 @@ useEffect(() => {
 
 ### "헤더가 두 번 그려진다"
 
-부모(Stack)와 자식(Stack) 양쪽에서 헤더를 보여주는 경우. 한쪽을 `headerShown: false`로 끄는 게 보통.
-
-## 멘탈 모델 요약
-
-- **Next.js App Router 멘탈 모델 거의 그대로** (expo-router의 경우)
-- 화면 단위 모달은 코어 `<Modal>`이 아니라 `presentation: 'modal'`
-- Stack ↔ Tab ↔ Drawer를 중첩해서 앱 구조를 짠다
-- 데이터 갱신은 `useFocusEffect` 또는 React Query에 맡긴다
+부모 Stack과 자식 Stack이 둘 다 헤더를 보여주는 경우다. 한쪽을 `headerShown: false`로 끈다.
 
 ## 관련 노트
 
 - [[react-native-basics-for-react-devs|RN 기초]]
 - [[react-native-core-components|RN 핵심 컴포넌트]]
 - [[react-native-conventions|RN 컨벤션과 함정]]
-- [[frontend]]
 
 ## 참고
 
 - [Expo Router 공식 문서](https://docs.expo.dev/router/introduction/)
+- [Native tabs - Expo Router](https://docs.expo.dev/router/advanced/native-tabs/)
+- [Manage inactive routes with React Activity - Expo Router](https://docs.expo.dev/router/advanced/react-activity/)
+- [React Native - TanStack Query](https://tanstack.com/query/latest/docs/framework/react/react-native)
 - [React Navigation 공식 문서](https://reactnavigation.org/)
-- [Navigation - React Native 공식](https://reactnative.dev/docs/navigation)

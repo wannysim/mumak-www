@@ -1,6 +1,7 @@
 ---
 title: 'React Native for React Developers — The Basics'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'mobile', 'frontend', 'basics']
@@ -10,7 +11,7 @@ Coming from web React/TypeScript, the first thing you notice when you open a Rea
 
 > One-line summary: **React stays the same. What changes is _what_ you render and _where_ it ends up.**
 
-## What's the same, what's different
+## React vs React Native: what's the same, what's different
 
 React itself — function components, hooks, state, props, context, suspense — is almost entirely unchanged. What changes is that the tree React produces is **not a DOM tree**.
 
@@ -23,14 +24,12 @@ React itself — function components, hooks, state, props, context, suspense —
 | Routing       | react-router …    | expo-router / RN Navigation |
 | Bundler       | Vite · webpack    | Metro                       |
 
-The point: **your React mental model carries over**. Only the rendered output is different.
-
 ## No DOM — different primitives
 
 Where the web uses `<div>` for almost everything, RN has purpose-built primitives.
 
 ```tsx
-import { View, Text, Image, ScrollView, Pressable } from 'react-native';
+import { View, Text, Image, Pressable } from 'react-native';
 
 export function Profile() {
   return (
@@ -49,41 +48,41 @@ The ones you'll use most:
 
 - `View` — the `<div>` equivalent. A layout container
 - `Text` — every piece of text must live inside one of these
-- `Image` — images. **You must specify width/height or it won't show**
-- `ScrollView` — a scrollable region
-- `FlatList` / `SectionList` — long lists (needed for performance)
-- `Pressable` / `TouchableOpacity` — tappable areas
+- `Image` — images. A remote image **won't show unless you set width/height**
+- `Pressable` — tappable areas. The event is `onPress`, not `onClick`
 - `TextInput` — input fields
+- `ScrollView` — a scrollable region
+- `FlatList` — long lists
 
-There's **no** `<div>`, `<span>`, `<button>`, `<a>`. If you're stuck, "text goes in Text, boxes are View" gets you 80% of the way.
+There's **no** `<div>`, `<span>`, `<button>`, `<a>`. If you're stuck, "text goes in Text, boxes are View" is enough to get going. For the rest, look up the web element's name in the [[react-native-core-components|core component map]].
 
 ## "Text must be inside a Text" — what that means
 
-What worked silently on the web throws an error in RN.
+What just worked on the web is an error in RN.
 
 ```tsx
-// ❌ runtime error
+// Error: Text strings must be rendered within a <Text> component.
 <View>Hello</View>
 
-// ✅
+// Wrap it like this
 <View>
   <Text>Hello</Text>
 </View>
 ```
 
-The reason is simple: `View` is just "a rectangular region." It doesn't know how to draw glyphs. That's the job of `UILabel` / `TextView` underneath, and `<Text>` is the abstraction that owns them.
+The reason is simple: `View` is just "a rectangular region." It doesn't know how to draw text. Drawing glyphs is the job of a separate native view, and `<Text>` is the abstraction for it.
+
+Write `{count && <Badge />}` and when `count` is `0`, the number 0 gets rendered as is and causes the same error. On the web, that mistake only prints a 0 on the page.
 
 ## Scrolling is not automatic
 
-On the web, `overflow: auto` did it. In RN, you have to explicitly create a scrollable area.
+On the web, the page scrolls by itself once the content gets long. In RN, you have to create a scrollable area explicitly.
 
 ```tsx
-import { ScrollView } from 'react-native';
-
-<ScrollView>{/* scrolls when content overflows */}</ScrollView>;
+<ScrollView>{children}</ScrollView>
 ```
 
-If the list is long (>20-ish items), use `FlatList` instead of `ScrollView`. See [[react-native-conventions]] for the why.
+`ScrollView` renders all of its children. If the list is long (>20-ish items), use `FlatList`.
 
 ## Styles are JS objects, not CSS
 
@@ -107,87 +106,77 @@ const styles = StyleSheet.create({
 </View>;
 ```
 
-Key differences from CSS:
-
-- **Unitless numbers** by default (translated to pt on iOS, dp on Android)
-- **Every component is `display: flex` by default**, and **`flexDirection` defaults to `column`** (web defaults to `row`)
-- No cascading/inheritance — parent styles don't flow into children automatically (exception: `Text` inside `Text` inherits font props)
-- No `:hover`, `:focus`, `::before` pseudo-classes/elements
-- Use `style` prop, not `className`
-- Want Tailwind-style? Install `nativewind` separately
+- Sizes are **unitless numbers**. They mean density-independent pixels (pt on iOS, dp on Android).
+- Parent styles don't flow into children. The exception is `Text` inside `Text`, which inherits font props.
+- There are no pseudo-classes or pseudo-elements like `:hover`, `:focus`, `::before`.
+- You pass a `style` prop, not `className`. If you want Tailwind, you need a separate library called `nativewind`.
 
 If you carry a full CSS mental model over, you'll fight it. Think of RN styling as **"inline styles with only Flexbox available."**
 
-## Flexbox is mostly the same, with different defaults
+The Flexbox rules are mostly the same, but the defaults differ.
 
-```tsx
-<View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between' }}>
-  <Text>Left</Text>
-  <Text>Right</Text>
-</View>
-```
+| Property        | Web               | RN         |
+| --------------- | ----------------- | ---------- |
+| `display`       | Varies by element | flex       |
+| `flexDirection` | row               | column     |
+| `flexShrink`    | 1                 | 0          |
+| `position`      | static            | relative   |
+| `boxSizing`     | content-box       | border-box |
 
-What's different from the web:
+Just remembering the first two rows makes layout much more intuitive. To lay things out horizontally, write `flexDirection: 'row'` yourself.
 
-- `flexDirection: 'column'` is the default (web: `row`)
-- Every View is already a flex container
+## What replaces the things you used on the web
 
-Just remembering those two saves a lot of layout confusion.
+Only the component layer changes. Most of the rest comes along.
+
+| On the web               | In RN                                       |
+| ------------------------ | ------------------------------------------- |
+| Zustand, Jotai, Redux    | The same                                    |
+| React Query              | The same (you wire up refetch on focus)     |
+| react-hook-form          | The same (inputs are `TextInput`)           |
+| `localStorage`           | `@react-native-async-storage/async-storage` |
+| Tokens, sensitive values | `expo-secure-store`                         |
+| IndexedDB                | `expo-sqlite`                               |
+| `NEXT_PUBLIC_*` env vars | `EXPO_PUBLIC_*`                             |
+
+AsyncStorage is asynchronous, as in `await getItem(key)`. SecureStore and expo-sqlite also have synchronous APIs, but a synchronous call blocks the JS thread until it finishes.
+
+`EXPO_PUBLIC_*` values are baked into the app bundle at build time and shipped. **Never put a real secret there.** The rule is the same as for a web client.
 
 ## Dev environment: Metro and Expo
 
-Just like web uses Vite/Webpack, RN uses **Metro** as its bundler. You rarely touch it directly — think of it as "RN's dev server."
+Just like web uses Vite/Webpack, RN uses **Metro** as its bundler. You rarely touch it directly — think of it as "RN's dev server." **Fast Refresh**, which shows a saved change on screen right away, is on by default.
 
 This repo (`apps/mumak-native`) is built on **Expo**, which is roughly:
 
-- RN + bundled native modules (camera/location/push/file/audio …)
+- RN + a set of commonly used native modules (camera/location/push/file …). One `expo-camera` covers the camera on both OSes
 - Build infrastructure (EAS), routing (`expo-router`), OTA updates
 
-Think of Expo as "the Next.js of RN." Most modern RN projects start with Expo.
+Think of Expo as "the Next.js of RN." If you're new to RN, you almost always start with Expo.
 
-`expo-router` uses file-based routing — almost the same mental model as Next.js App Router:
+`expo-router` has nearly the same mental model as Next.js file-based routing.
 
-```
-app/
-├── _layout.tsx     ← RootLayout
-├── index.tsx       ← /
-├── login.tsx       ← /login
-└── (tabs)/
-    ├── _layout.tsx ← Tab Layout
-    ├── home.tsx
-    └── profile.tsx
-```
+| File under `app/`    | Path or role                               |
+| -------------------- | ------------------------------------------ |
+| `_layout.tsx`        | Root layout                                |
+| `login.tsx`          | `/login`                                   |
+| `(tabs)/_layout.tsx` | Tab layout                                 |
+| `(tabs)/index.tsx`   | `/` (parentheses are left out of the path) |
+| `(tabs)/profile.tsx` | `/profile`                                 |
 
-If you've done Next.js, the adoption cost is near zero.
+Current Expo docs put their examples under `src/app/`. This repo uses `app/`. Both work.
 
-## Hot reload still works
+## What to read next
 
-There's **Fast Refresh** out of the box (similar to Vite/Next HMR). Save the file and the simulator/device reflects it instantly, preserving component state when it can.
-
-## So what should you focus on starting out?
-
-- Bring your React/TS knowledge as-is
-- Use `<View>` instead of `<div>`, put text inside `<Text>`
-- Style with JS objects + Flexbox + unitless numbers
-- Use `FlatList` for long lists
-- Use `expo-router` (same brain as Next.js)
-- When stuck, ask "is this a mobile-shaped problem, not a web one?"
-
-For how the same JSX renders on both iOS and Android, see [[react-native-platform-agnostic|How cross-platform actually works]].
-
-For pitfalls and RN-only conventions, see [[react-native-conventions|RN conventions and pitfalls]].
-
-## Related notes
-
-- [[react-native-platform-agnostic|How RN handles iOS and Android with one codebase]]
-- [[react-native-core-components|RN core component map]]
-- [[react-native-navigation|RN navigation]]
-- [[react-native-animations-and-gestures|RN animations and gestures]]
-- [[react-native-performance-and-debugging|RN performance and debugging]]
-- [[react-native-conventions|RN conventions and pitfalls]]
-- [[frontend]]
+- [[react-native-core-components|Core component map]] — which component you're reaching for right now
+- [[react-native-navigation|Navigation]] — the previous screen stays alive after you move on
+- [[react-native-conventions|Conventions and pitfalls]] — a list to search by symptom when you're stuck
+- [[react-native-platform-agnostic|How cross-platform works]] — why the same JSX runs on both iOS and Android
+- [[react-native-animations-and-gestures|Animations and gestures]]
+- [[react-native-performance-and-debugging|Performance and debugging]]
 
 ## References
 
-- [React Native — The Basics (official)](https://reactnative.dev/docs/getting-started)
+- [Height and Width - React Native](https://reactnative.dev/docs/height-and-width)
+- [Layout with Flexbox - React Native](https://reactnative.dev/docs/flexbox)
 - [Expo Router docs](https://docs.expo.dev/router/introduction/)

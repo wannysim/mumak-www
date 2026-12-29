@@ -1,6 +1,7 @@
 ---
 title: 'XSS and CSRF: The Two Attacks the Browser Security Model Tries to Stop'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['frontend', 'network', 'security', 'xss', 'csrf']
@@ -12,21 +13,18 @@ XSS and CSRF are the two pillars of frontend security incidents. What does each 
 
 ## What Makes the Two Attacks Different
 
-Let's start with the big picture. Both are incidents where a "trust boundary" is breached, but the location of the breach differs.
+Both are incidents where a "trust boundary" is breached, but the location of the breach differs.
 
-```
-XSS:  attacker's code ──runs──▶ [inside my page] ──▶ takes over cookies, tokens, the DOM
-                                 (the browser believes "this is our site's code")
-
-CSRF: attacker's site ──request──▶ [my server] ──▶ cookies auto-attached, looks authenticated
-                                 (the server believes "this is a request from a logged-in user")
-```
+| Attack | Where the attacker's code runs | Who is fooled, and what they believe                 |
+| ------ | ------------------------------ | ---------------------------------------------------- |
+| XSS    | inside my page                 | the browser: "this is our site's code"               |
+| CSRF   | the attacker's site            | my server: "this is a request from a logged-in user" |
 
 XSS steals **code execution** privileges. Once it succeeds, the attacker can do anything that page can do. CSRF cannot execute code. It merely forges and sends a **single request** in the user's name. This difference drives the defense strategy.
 
 ## XSS: Someone Else's Script Runs on My Site
 
-XSS (Cross-Site Scripting) is when a script planted by an attacker runs **in the victim's browser, with that site's privileges**. The key part is "with that site's privileges." Because the browser treats scripts from the same origin as family, any code running inside my page can read cookies, modify the DOM, and send fetch requests.
+XSS (Cross-Site Scripting) is when a script planted by an attacker runs **in the victim's browser, with that site's privileges**. The key part is "with that site's privileges." Because the browser treats scripts from the same origin as family, any code running inside my page can read cookies (unless they are httpOnly), modify the DOM, and send fetch requests.
 
 ### Why It Happens — The Moment Data Masquerades as Code
 
@@ -34,11 +32,11 @@ The root cause is a single thing: **the boundary where a string that came in as 
 
 It splits into three branches, and the dividing criterion is "through which path the malicious string enters and where it executes."
 
-| Type      | Where it enters        | Who gets hit            | Goes through server? |
-| --------- | ---------------------- | ----------------------- | -------------------- |
-| Reflected | Carried in URL params  | Whoever clicks the link | Yes                  |
-| Stored    | Saved in the DB        | Everyone who views it   | Yes                  |
-| DOM-based | URL/input → front code | Whoever runs that code  | No                   |
+| Type      | Where it enters           | Who gets hit        | Via server? |
+| --------- | ------------------------- | ------------------- | ----------- |
+| Reflected | Carried in URL params     | Whoever clicks it   | Yes         |
+| Stored    | Saved in the DB           | Anyone who views it | Yes         |
+| DOM-based | URL or input → front code | Whoever runs it     | No          |
 
 Reflected is when "a value carried in the request is immediately reflected back in the response," like a search results page echoing the search term verbatim. Stored is the most dangerous. Plant it once in a comment and it fires at **every** visitor who reads that post. DOM-based blows up when the server response is fine but the frontend JS takes a value like `location.hash` and injects it straight into the DOM. That's why server-side defenses alone can't stop it.
 
@@ -86,7 +84,7 @@ Another gap that escaping doesn't cover is the **attribute context**, especially
 <a href={userProvidedUrl}>link</a>
 ```
 
-From React 19 onward, if a `javascript:` URL goes into `href`/`src`, React throws an error to block it (older versions only printed a console warning). But this only closes the single branch of the `javascript:` scheme; the attribute context as a whole is still something you must handle yourself. For example, React won't filter out a page starting with a `data:` URL or an open redirect to an external domain a user supplied. This is a concrete instance of the principle that "escaping must differ by context." HTML body, attribute values, URLs, JS strings, and CSS each have different dangerous characters. When you accept a URL, you must first verify it's an `http`/`https` scheme.
+From React 19 onward, if a `javascript:` URL goes into `href`/`src`, React throws an error to block it (older versions only printed a console warning). But this only closes the single branch of the `javascript:` scheme; the attribute context as a whole is still something you must handle yourself. For example, React won't filter out a link to an external domain that a user supplied. This is a concrete instance of the principle that "escaping must differ by context." HTML body, attribute values, URLs, JS strings, and CSS each have different dangerous characters. When you accept a URL, you must first verify it's an `http`/`https` scheme.
 
 ### Defense Is Not One Layer but Many
 
@@ -136,43 +134,58 @@ The most important difference is that **CSRF cannot read the response**. Because
 
 The shared idea behind CSRF defenses is to demand proof that "this request **really originated from our site**." A malicious site can't produce that proof, so it's blocked.
 
-- **SameSite cookies**: Attaching `SameSite=Lax`/`Strict` to a cookie limits the cookie from being automatically attached to requests originating from another origin. In other words, it narrows the auto-send weakness itself (the exception `Lax` leaves open is covered below).
+- **SameSite cookies**: Attaching `SameSite=Lax`/`Strict` to a cookie limits it from being automatically attached to requests that start from another **site**. The boundary is the registrable domain (`example.com`), not the origin. So a request from `evil.example.com` to `app.example.com` still carries the cookie.
 - **CSRF tokens**: The server makes you include an unpredictable token it issued in the form/header. A malicious site doesn't know this token value, so it can't complete the forged request.
-- **Origin/Referer validation**: The server checks whether the request header's origin is our domain.
+- **Checking Sec-Fetch-Site**: The browser itself labels every request with a value like `same-origin` or `cross-site`. The server rejects state-changing requests labeled `cross-site`. All major browsers have sent it since March 2023.
+- **Origin/Referer validation**: The server checks whether the request header's origin is our domain. This is the fallback for older browsers that don't send `Sec-Fetch-Site`.
 
 ### How SameSite Lax Changed the Game, and the Hole That Still Remains
 
-Modern browsers effectively treat cookies with an unspecified `SameSite` as `Lax`. This default change blocked **cross-origin POSTs** like the transfer form above by default. It was a decisive event that greatly shrank CSRF's classic attack surface.
+`SameSite=Lax` blocks **cross-site POSTs** like the transfer form above. That alone removed much of CSRF's classic attack surface.
 
-That said, `Lax` isn't complete. It still attaches cookies to **top-level GET navigations** (a user clicking a link to navigate to a page directly). So if the server was built to change state on a GET request — say `GET /logout` or `GET /delete?id=1` — an attacker can trigger that side effect with a single line, `<img src="https://bank.com/delete?id=1">`.
+But you don't get `Lax` just by leaving the attribute out. Only Chromium-based browsers such as Chrome and Edge treat unspecified cookies as `Lax`, and even they attach the cookie to cross-site form POSTs for about two minutes after it's set. In Firefox and Safari the default isn't `Lax`. So **always write `SameSite` explicitly.**
+
+Even with `Lax`, one case still carries the cookie. Here are requests sent from another site, by type.
+
+| Request sent from another site       | Strict       | Lax          |
+| ------------------------------------ | ------------ | ------------ |
+| Requests inside a page, like `<img>` | not attached | not attached |
+| An auto-submitted POST form          | not attached | not attached |
+| A link click                         | not attached | **attached** |
+
+`Lax` cookies are attached to GET navigations that change the address bar (top-level navigations), such as a link click. Changing `location.href` or opening a page with `window.open` works the same way. So if the server was built to change state on a GET request (`GET /logout` or `GET /delete?id=1`), an attacker can trigger that side effect with a single link.
 
 ```html
-<!-- Lax cookies attach to top-level GETs too, so if GET changes state, this gets you -->
-<img src="https://bank.com/delete?id=1" />
+<!-- A link planted on evil.com. Clicking it navigates to bank.com with the Lax cookie attached -->
+<a href="https://bank.com/delete?id=1">See if you won</a>
 ```
 
-Here you can see that the HTTP principle "don't put side effects on safe methods like GET" is not a mere recommendation but has a **security basis**. If you keep GET truly read-only, nothing can come in through this hole that `Lax` left. The meaning of HTTP methods is also covered in [[http-versions]].
+`<img src="https://bank.com/delete?id=1">`, on the other hand, doesn't work. An image is a request inside a page, so `Lax` cookies aren't attached.
 
-## Revisiting the Token Storage Debate: localStorage vs httpOnly Cookies
+Here you can see that the HTTP principle "don't put side effects on safe methods like GET" is not a mere recommendation but has a **security basis**. If you keep GET truly read-only, nothing can come in through this hole that `Lax` left.
 
-Where to keep an auth token ultimately comes down to choosing "which attack you reduce your exposure to." The two options have exactly opposite weaknesses.
+## Comparing Token Storage: localStorage, Memory, httpOnly Cookies
 
-| Aspect                     | localStorage                          | httpOnly cookies                  |
-| -------------------------- | ------------------------------------- | --------------------------------- |
-| Exposure to XSS            | High (JS reads it directly)           | Low (JS can't read it)            |
-| Exposure to CSRF           | Low (not auto-sent)                   | High (auto-sent)                  |
-| How it's added to requests | Code attaches it to the header itself | Browser attaches it automatically |
+Where to keep an auth token ultimately comes down to choosing "which attack you reduce your exposure to." Each location has a different weakness.
 
-`localStorage` has no auto-send, so it's free from CSRF, but once XSS goes off, the token is read out as-is. `httpOnly` cookies can't be read by JS, so they're strong against XSS theft, but since they're auto-sent, you must always pair them with CSRF countermeasures (SameSite, CSRF tokens).
+| Location             | On reload                          | If XSS happens                                                   |
+| -------------------- | ---------------------------------- | ---------------------------------------------------------------- |
+| localStorage         | survives                           | the token is read right away                                     |
+| sessionStorage       | survives; gone when the tab closes | the token is read right away                                     |
+| Memory (JS variable) | vanishes                           | not in storage, but calling the re-issue API returns a new token |
+| httpOnly cookie      | survives                           | can't read the value, but can send requests with the cookie      |
 
-So the question "which is more secure" is itself slightly wrong. The answer is closer to **knowing which attack each storage location is strong and weak against, and shoring up the weak side with another layer**. The trade-offs between tokens and storage are covered in more depth in [[browser-storage]].
+With CSRF, the picture flips. The first three are never attached to requests automatically, so they're free from CSRF. An `httpOnly` cookie is auto-sent, so you must always pair it with CSRF countermeasures (SameSite, CSRF tokens).
+
+Wherever you keep the token, once XSS happens the attacker can send requests as the user from inside that page. What the storage location reduces is the damage from the token leaking out.
+
+So the question "which is more secure" is itself slightly wrong. The answer is closer to **knowing which attack each storage location is strong and weak against, and shoring up the weak side with another layer**. Splitting them up, with access in memory and refresh in an httpOnly cookie, is implemented in [[access-refresh-token-pattern]]; the characteristics of each storage API are covered in [[browser-storage]].
 
 ## Common Misconceptions
 
 - **Misconception**: "If I use React, I don't need to worry about XSS." → **Reality**: Default escaping is powerful, but `dangerouslySetInnerHTML`, attribute/URL contexts (such as external URLs whose scheme isn't validated), and DOM-based paths are still open. React 19 blocking the `javascript:` scheme is just one of those branches.
 - **Misconception**: "If I just validate input, XSS is done." → **Reality**: The key is **context-specific escaping at output time** rather than input filtering. The same data has different dangerous characters in HTML body, attributes, and URLs.
-- **Misconception**: "With SameSite=Lax, CSRF is completely over." → **Reality**: It blocks cross-origin POSTs but cookies still attach to top-level GETs. If GET changes state, you can still be hit.
-- **Misconception**: "CSRF can read my data too." → **Reality**: CSRF can't read the response (same-origin policy). It only forges state-changing requests; it can't take away the query results.
+- **Misconception**: "With SameSite=Lax, CSRF is completely over." → **Reality**: It blocks cross-site POSTs, but cookies still attach to top-level GET navigations such as link clicks. It doesn't stop requests from subdomains either, because they count as the same site.
 
 ## Check Yourself
 
@@ -186,13 +199,15 @@ So the question "which is more secure" is itself slightly wrong. The answer is c
 ## Related Notes
 
 - [[browser-storage]]
+- [[access-refresh-token-pattern]]
+- [[oauth-callback-security]]
 - [[cors-explained]]
-- [[http-versions]]
 - [[frontend-network]]
 
 ## References
 
 - [Cross-site scripting (XSS) - MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/XSS)
 - [Cross-site request forgery (CSRF) - MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/CSRF)
+- [Cross-Site Request Forgery Prevention Cheat Sheet - OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [Content Security Policy (CSP) - MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP)
 - [SameSite cookies explained - web.dev](https://web.dev/articles/samesite-cookies-explained)

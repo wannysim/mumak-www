@@ -1,135 +1,143 @@
 ---
 title: 'React Native 성능과 디버깅'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'performance', 'debugging', 'hermes']
 ---
 
-웹 React에서는 "느리네" 정도였던 게 RN에서는 끊김으로 바로 보인다. 모바일은 60fps가 기본이고, 한 프레임이 16.67ms라 여유가 적다.
+웹 React에서는 "느리네" 정도였던 게 RN에서는 끊김으로 바로 보인다. 모바일은 60fps가 기본이고, 한 프레임이 16.67ms라 여유가 적다. 120Hz 화면이면 8.3ms다.
 
-> 기초는 [[react-native-basics-for-react-devs|RN 기초]], 원리는 [[react-native-platform-agnostic|크로스플랫폼 작동 원리]] 참고.
+> 기초는 [[react-native-basics-for-react-devs|RN 기초]], 원리는 [[react-native-platform-agnostic|크로스플랫폼 작동 원리]] 참고. 버전은 RN 0.88과 Expo SDK 58 기준이다.
 
-## 멘탈 모델 — 두 스레드를 같이 봐야 한다
+## 증상에서 시작한다
 
-RN 앱은 보통 두 스레드에서 돌아간다.
+"느리다"를 고치려면 먼저 **어느 스레드가 막혔는지** 갈라야 한다.
 
-| 스레드        | 무엇을 한다                                  | 막히면                            |
-| ------------- | -------------------------------------------- | --------------------------------- |
-| **JS 스레드** | React 로직, 이벤트 핸들러, fetch, setState   | 화면은 그려지지만 상호작용이 굳음 |
-| **UI 스레드** | 네이티브 렌더링, 스크롤, 네이티브 애니메이션 | 화면 자체가 뚝뚝 끊김             |
+| 증상                                 | 의심할 곳      | 고칠 것                        |
+| ------------------------------------ | -------------- | ------------------------------ |
+| 스크롤은 되는데 버튼이 늦게 반응한다 | JS 스레드      | 긴 동기 작업, 잦은 리렌더      |
+| 빠르게 내리면 목록에 빈칸이 보인다   | JS 스레드      | 목록 항목과 `FlatList` 옵션    |
+| 스크롤이나 화면 전환이 뚝뚝 끊긴다   | UI 스레드      | 큰 이미지, 레이아웃 애니메이션 |
+| 앱이 늦게 켜진다                     | 시작할 때의 JS | 첫 화면의 import와 초기화      |
 
-웹의 메인 스레드 하나 모델과 다르다. **스크롤은 JS가 막혀도 잘 돌아간다** (네이티브) — 그래서 "스크롤은 되는데 버튼이 안 눌리네"가 RN에서 흔한 증상.
+진단은 이 순서로 한다.
 
-새 아키텍처(JSI/Fabric)에서는 이 분리가 좀 더 흐려지지만 멘탈 모델은 비슷하게 유지된다.
-
-## 60fps의 의미
-
-화면 갱신 주기는 보통 16.67ms (60fps) 혹은 8.3ms (120fps, 일부 iPad/안드로이드). **한 프레임 안에서 JS가 다음 프레임에 필요한 변경을 못 보내면 그 프레임이 떨어진다 (dropped frame).**
-
-UI 스레드 쪽 dropped frame은 더 치명적이다 — 사용자가 직접 느낀다.
-
-## 가장 흔한 함정 7가지
-
-### 1. dev 빌드에서 성능 판단
-
-dev 모드는 의도적으로 느리다 (소스맵, JSX 위치 추적, warning 검사 등). 성능을 평가할 때는 **release 빌드로 실행해야 한다**.
+1. **release 빌드에서도 느린지 본다.** 개발 빌드는 경고와 검사 때문에 JS가 훨씬 느리다. release에서 멀쩡하면 여기서 멈춘다.
+2. **개발 빌드로 돌아와 Perf Monitor를 켠다.** JS FPS와 UI FPS 중 먼저 떨어지는 쪽을 찾는다.
+3. **JS FPS라면** React Native DevTools의 Performance와 Profiler로 오래 걸린 함수와 리렌더를 찾는다.
+4. **UI FPS라면** 이미지와 애니메이션부터 보고, 안 풀리면 Xcode Instruments나 Android Studio Profiler로 네이티브 쪽을 본다.
 
 ```bash
-# Expo
+# release 빌드로 실행 (Expo)
 npx expo run:ios --configuration Release
 npx expo run:android --variant release
 
-# 베어 RN
+# Expo 없이
 npx react-native run-ios --mode Release
 ```
 
-체감으로 2~10배 빨라지는 경우도 흔하다.
+## 멘탈 모델 — 두 스레드를 같이 봐야 한다
 
-### 2. console.log를 잔뜩 남김
+| 스레드        | 무엇을 한다                                     | 막히면                            |
+| ------------- | ----------------------------------------------- | --------------------------------- |
+| **JS 스레드** | React 렌더, 이벤트 핸들러, 데이터 가공          | 화면은 그려지지만 상호작용이 굳음 |
+| **UI 스레드** | 네이티브 뷰 그리기, 스크롤, 네이티브 애니메이션 | 화면 자체가 뚝뚝 끊김             |
 
-`console.log`는 dev/release 모두에서 JS 스레드를 잡는다. 특히 객체를 직렬화하는 비용이 크다. 프로덕션 빌드에서 자동으로 제거되도록 babel 플러그인을 둔다.
+웹의 메인 스레드 하나 모델과 다르다. **스크롤은 JS가 막혀도 잘 돌아간다.** 그래서 "스크롤은 되는데 버튼이 안 눌리네"가 RN에서 흔한 증상이다. JS가 200ms 막혔을 때 두 움직임이 어떻게 갈라지는지는 [[react-native-animations-and-gestures|애니메이션과 제스처]] 노트에 예로 적었다.
 
-```jsonc
-// babel.config.js
-{
-  "env": {
-    "production": {
-      "plugins": ["transform-remove-console"],
-    },
-  },
-}
-```
+RN 0.82부터는 New Architecture만 돈다. 급한 UI 이벤트는 렌더까지 UI 스레드에서 동기로 처리할 수 있게 됐지만, 평소에는 위 그림이 그대로 맞는다.
 
-### 3. FlatList 미세 조정 안 함
+## JS 스레드가 막힐 때
 
-긴 리스트에서는 `FlatList`만 쓰는 걸로는 부족할 때가 있다.
+### 매 프레임 setState
+
+스크롤이나 제스처 핸들러에서 `setState`를 매 프레임 부르면 React 렌더가 쌓인다. 화면에 다시 그릴 내용이 없다면 Reanimated의 shared value로 옮긴다.
 
 ```tsx
-<FlatList
-  data={items}
-  keyExtractor={keyExtractor} // 안정된 참조
-  renderItem={renderItem} // useCallback
-  getItemLayout={getItemLayout} // 높이가 고정이면 필수
-  removeClippedSubviews
-  initialNumToRender={10}
-  windowSize={5}
-  maxToRenderPerBatch={5}
-/>
-```
+// 스크롤할 때마다 리렌더
+<ScrollView onScroll={e => setScrollY(e.nativeEvent.contentOffset.y)} />;
 
-성능이 안 나오면 `@shopify/flash-list`로 교체.
-
-### 4. 매 프레임 setState
-
-스크롤/입력/제스처 핸들러에서 `setState`를 매 프레임 호출하면 React 렌더가 쌓인다. 이런 건 Reanimated의 `useSharedValue`로 옮기는 게 정석.
-
-```tsx
-// ❌ 60fps setState
-onScroll={(e) => setScrollY(e.nativeEvent.contentOffset.y)}
-
-// ✅ shared value
+// 리렌더 없이 UI 스레드에서 갱신
 const scrollY = useSharedValue(0);
 const onScroll = useAnimatedScrollHandler({
-  onScroll: (e) => { scrollY.value = e.contentOffset.y; },
+  onScroll: e => {
+    scrollY.value = e.contentOffset.y;
+  },
 });
+
+<Animated.ScrollView onScroll={onScroll} />;
 ```
 
-[[react-native-animations-and-gestures|애니메이션 노트]] 참고.
+### 긴 작업을 한 번에 실행
 
-### 5. Animated에서 useNativeDriver 누락
-
-`useNativeDriver: false`(기본값)는 매 프레임 JS → 네이티브 메시지를 보낸다. JS가 막히면 애니가 멈춘다.
+탭 직후에 무거운 동기 작업을 하면 눌림 표시조차 늦게 나온다. 급하지 않은 일은 잘게 나눠 JS 스레드가 한가할 때 처리한다.
 
 ```ts
-Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }).start();
-```
+function processWhenIdle<T>(items: T[], process: (item: T) => void) {
+  const queue = [...items];
 
-### 6. 무거운 작업을 onPress 안에서 즉시 실행
+  function work(deadline: { timeRemaining: () => number }) {
+    while (queue.length > 0 && deadline.timeRemaining() > 0) {
+      process(queue.shift()!);
+    }
+    if (queue.length > 0) requestIdleCallback(work);
+  }
 
-탭 직후 무거운 동기 작업을 하면 ripple/transition이 끊긴다. `requestAnimationFrame` 또는 `InteractionManager`로 한 프레임 미룬다.
-
-```ts
-function handlePress() {
-  requestAnimationFrame(() => {
-    doExpensiveWork();
-  });
+  requestIdleCallback(work);
 }
 ```
 
-또는:
+눌림 표시가 먼저 보이기만 하면 되는 정도라면 `onPress` 안의 일을 `requestAnimationFrame`으로 한 프레임 미룬다.
 
-```ts
-import { InteractionManager } from 'react-native';
+옛 글에 나오는 `InteractionManager.runAfterInteractions`는 쓸 수 없다. RN 0.87에서 제거됐고, 0.88 개발 빌드에서는 import해 쓰는 순간 예외가 난다.
 
-InteractionManager.runAfterInteractions(() => {
-  doExpensiveWork();
-});
+### 목록
+
+긴 목록은 `FlatList`로 그린다([[react-native-core-components|핵심 컴포넌트]] 노트). 그래도 느리면 이 순서로 본다.
+
+1. **항목을 가볍게 만들고 다시 그리는 일을 줄인다.** 항목은 `React.memo`로 감싸고 `renderItem`은 안정된 참조로 넘긴다. React Compiler를 켠 프로젝트라면 대부분 컴파일러가 대신한다.
+2. **높이가 고정이면 `getItemLayout`을 준다.** 항목을 재는 일이 사라진다.
+3. **미리 그리는 양을 조절한다.** `windowSize`(기본 21, 위아래로 10화면씩)를 줄이면 메모리와 렌더가 줄고, 빠르게 내릴 때 빈칸이 늘 수 있다.
+4. 그래도 안 되면 `@shopify/flash-list`로 바꾼다.
+
+```tsx
+const renderItem = useCallback(({ item }: { item: Item }) => <Row item={item} onPress={handlePress} />, [handlePress]);
+
+<FlatList
+  data={items}
+  renderItem={renderItem}
+  keyExtractor={item => item.id}
+  getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+/>;
 ```
 
-### 7. 이미지 처리 부주의
+### console.log를 잔뜩 남김
 
-원격 이미지 캐싱이 약하면 같은 이미지를 반복 다운로드한다. `expo-image` 또는 `react-native-fast-image`로 교체:
+`console.log`는 release 빌드에서도 JS 스레드를 잡는다. 플러그인을 설치하고 프로덕션에서만 지우게 한다.
+
+```bash
+pnpm add -D babel-plugin-transform-remove-console
+```
+
+```js
+// babel.config.js
+module.exports = {
+  presets: ['babel-preset-expo'],
+  env: {
+    production: {
+      plugins: ['transform-remove-console'],
+    },
+  },
+};
+```
+
+## UI 스레드가 막힐 때
+
+- **큰 이미지** — 작게 보여 줄 이미지를 원본 크기로 받지 않는다. 원격 이미지는 캐시를 다루는 `expo-image`가 편하다.
+- **레이아웃 애니메이션** — `width`나 `top`을 움직이면 프레임마다 레이아웃을 다시 계산한다. `transform`과 `opacity`로 바꿀 수 있는지 본다.
+- **너무 많은 뷰** — 화면 밖 항목까지 `ScrollView`에 다 그려 두지 않았는지 본다.
 
 ```tsx
 import { Image } from 'expo-image';
@@ -137,106 +145,45 @@ import { Image } from 'expo-image';
 <Image source={uri} style={{ width: 64, height: 64 }} contentFit="cover" cachePolicy="memory-disk" />;
 ```
 
-## Hermes 엔진
+코어 `Animated`를 쓰는 화면이라면 `useNativeDriver`도 확인한다. 기본값이 있는 옵션이 아니라 꼭 적어야 하는 값이고, 빠뜨리면 경고가 뜨고 JS로 돈다. 버전별로 되는 속성은 애니메이션 노트에 있다.
 
-기본 JS 엔진. RN 0.70+에서 기본 활성화. **앱 시작 시간과 메모리에 큰 영향**을 준다.
+## 시작이 느리거나 번들이 클 때
 
-확인:
+JS 엔진은 0.70부터 Hermes가 기본이다. 빌드할 때 JS를 바이트코드로 바꿔 두기 때문에 시작이 빠르다. 그 위에서 할 일은 이렇다.
 
-```ts
-const isHermes = !!global.HermesInternal;
-console.log('Hermes:', isHermes);
-```
+- 첫 화면에서 큰 라이브러리를 import하지 않는다. 무거운 초기화는 첫 렌더 뒤로 미룬다.
+- 나중에 여는 화면은 `React.lazy`나 동적 import로 나눈다.
+- 로컬 PNG는 WebP로 줄이고, 폰트는 쓰는 굵기만 넣는다.
+- 쓰지 않는 export가 저절로 빠진다고 기대하지 않는다. Expo의 tree shaking은 SDK 58에서도 환경변수로 켜야 하는 실험 기능이다. 큰 라이브러리는 필요한 경로만 import한다.
 
-Hermes의 이점:
+EAS Update로 내려보내는 크기는 별개다. `updates.assetPatternsToBeBundled`로 업데이트에 넣을 에셋을 고른다.
 
-- 더 빠른 시작 시간 (precompiled bytecode)
-- 더 작은 메모리 풋프린트
-- 더 작은 앱 사이즈
+## 도구
 
-요즘은 그냥 켜져 있다고 생각하고 시작하면 된다.
+| 알고 싶은 것                                | 도구                                       |
+| ------------------------------------------- | ------------------------------------------ |
+| 어느 스레드가 느린가                        | Perf Monitor                               |
+| 로그, 중단점, 네트워크, JS 타임라인, 메모리 | React Native DevTools                      |
+| 어떤 컴포넌트가 다시 그려지나               | DevTools의 Components, Profiler 탭         |
+| 네이티브 CPU, 메모리, GPU                   | Xcode Instruments, Android Studio Profiler |
 
-## 프로파일링 도구
+- **개발 메뉴**는 기기를 흔들거나 iOS 시뮬레이터에서 `Ctrl+Cmd+Z`, Android 에뮬레이터에서 `Cmd+M`(macOS)으로 연다. Perf Monitor는 여기의 "Show Perf Monitor"다.
+- **React Native DevTools**는 개발 메뉴의 "Open DevTools"나 터미널에서 `j`로 연다. React DevTools가 안에 들어 있어서 따로 설치하지 않는다.
+- **콘솔 로그**는 DevTools의 Console에서 본다. RN 0.77부터 Metro 터미널에는 찍히지 않고, Expo CLI만 계속 보여 준다.
 
-### Performance Monitor (내장)
-
-dev 메뉴(시뮬레이터에서 `Cmd+D` / 디바이스에서 흔들기) → "Perf Monitor" 활성화. 화면 위에 작은 오버레이가 뜬다.
-
-- **JS FPS / UI FPS** — 둘 다 60 근처여야 한다
-- **RAM** — 메모리 사용량
-
-JS FPS가 떨어지면 JS 쪽 로직, UI FPS가 떨어지면 네이티브 렌더링이 문제.
-
-### React DevTools
-
-웹과 똑같이 컴포넌트 트리/props/profiler 다 본다.
-
-```bash
-pnpm dlx react-devtools
-```
-
-별도 창에서 열리고, RN 앱에 자동 연결.
-
-### Flipper
-
-페이스북이 만든 모바일 디버거. 네트워크 인스펙터, 레이아웃 인스펙터, 로그 뷰어 등. RN 0.73 이후로 공식 통합은 약해졌지만 여전히 쓰는 사람 많음.
-
-### Reactotron
-
-가벼운 RN 전용 디버거. Redux/MobX 상태 보기, API 호출 추적, 로그.
-
-### Chrome DevTools (Hermes)
-
-Hermes는 Chrome DevTools와 연결 가능. dev 메뉴 → "Open Debugger" → Chrome에서 `chrome://inspect`.
-
-### Xcode Instruments / Android Studio Profiler
-
-진짜 깊게 봐야 할 때. 메모리 누수, 네이티브 CPU 사용량, GPU 등. JS만으로는 안 풀리는 문제 (네이티브 모듈 의심) 일 때 꺼낸다.
-
-## 번들 사이즈 줄이기
-
-- **Tree-shaking** — ES 모듈 쓰는 라이브러리만 들어오게 (lodash는 `lodash-es` 같은 식)
-- **이미지 최적화** — 로컬 PNG 큰 거 주의. WebP 권장
-- **폰트** — 필요한 weight만 깐다
-- **`assetBundlePatterns`** (Expo) — 번들에 포함할 에셋 패턴 명시
-- `npx expo-doctor`로 잘못된 의존성 점검
-
-## 시작 시간 줄이기
-
-- Hermes 켜기 (기본)
-- 초기 화면을 가볍게 — 첫 화면에서 큰 라이브러리 import 지양
-- 동적 import / `React.lazy`로 화면 단위 코드 스플릿
-- 무거운 초기화는 첫 렌더 이후로 미루기
-
-## "어디가 느린가" 진단 순서
-
-1. release 빌드로 봤는가? (아니면 거기서 멈춤)
-2. Perf Monitor에서 JS FPS / UI FPS 어디가 떨어지나?
-3. JS FPS면 → React Profiler로 리렌더 추적, useCallback/memo 검토
-4. UI FPS면 → 애니메이션 native driver, 이미지, FlatList 옵션 검토
-5. 그래도 안 풀리면 → Instruments / Android Profiler
-
-## 체크리스트
-
-- [ ] release 빌드에서 테스트했는가?
-- [ ] 프로덕션에서 `console.log` 자동 제거되는가?
-- [ ] 모든 `Animated`에 `useNativeDriver: true`인가?
-- [ ] 긴 리스트는 FlatList + 옵션 튜닝 / FlashList인가?
-- [ ] 이미지 캐싱 라이브러리를 쓰는가?
-- [ ] Hermes가 켜져 있는가?
-- [ ] 매 프레임 setState 하는 핸들러는 없나?
+옛 글에 나오는 Flipper는 2026년 10월에 저장소가 보관 처리됐다. 옛 프로젝트에 남아 있으면 DevTools로 옮긴다. `chrome://inspect`로 붙이던 방법도 지금 문서에는 없다.
 
 ## 관련 노트
 
-- [[react-native-basics-for-react-devs|RN 기초]]
-- [[react-native-platform-agnostic|크로스플랫폼 작동 원리]] — Bridge/JSI/Fabric
 - [[react-native-animations-and-gestures|애니메이션과 제스처]]
+- [[react-native-core-components|핵심 컴포넌트 지도]] — 목록과 이미지 고르기
+- [[react-native-platform-agnostic|크로스플랫폼 작동 원리]] — JSI와 렌더링 단계
 - [[react-native-conventions|RN 컨벤션과 함정]]
-- [[frontend]]
 
 ## 참고
 
 - [Performance - React Native 공식](https://reactnative.dev/docs/performance)
-- [Profiling - React Native 공식](https://reactnative.dev/docs/profiling)
-- [Hermes - React Native 공식](https://reactnative.dev/docs/hermes)
-- [FlashList - Shopify](https://shopify.github.io/flash-list/)
+- [Debugging Basics - React Native 공식](https://reactnative.dev/docs/debugging)
+- [React Native DevTools](https://reactnative.dev/docs/react-native-devtools)
+- [Optimizing FlatList Configuration](https://reactnative.dev/docs/optimizing-flatlist-configuration)
+- [Tree shaking - Expo](https://docs.expo.dev/guides/tree-shaking/)

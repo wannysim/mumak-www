@@ -1,31 +1,34 @@
 ---
 title: 'React Native core components — a map'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'mobile', 'frontend', 'components', 'reference']
 ---
 
-Where the web uses `<div>` for almost everything, RN has purpose-built components. This is a map so you can quickly answer "which one should I reach for right now?"
+Where web React handles everything with one `<div>`, RN uses a different component for each purpose. This is a map for quickly recalling "which component am I reaching for right now?"
 
-> Start with [[react-native-basics-for-react-devs|RN basics]] if you haven't.
+> See the [[react-native-basics-for-react-devs|RN basics]] note for the foundation. Based on RN 0.88.
 
-## Four families of components
+## Look up by web element
 
-RN's core components fall roughly into four families.
-
-1. **Layout/display** — View, Text, Image
-2. **Input/interaction** — TextInput, Pressable, Switch, Button
-3. **Lists/scroll** — ScrollView, FlatList, SectionList
-4. **System/overlay** — Modal, ActivityIndicator, Alert, StatusBar, KeyboardAvoidingView
-
-Platform-specific ones (`SafeAreaView` on iOS, `BackHandler` on Android) are covered separately.
+| On the web          | In RN        | Common pitfall                          |
+| ------------------- | ------------ | --------------------------------------- |
+| `div`               | `View`       | Can't hold text directly                |
+| `p`, `span`         | `Text`       | All text goes in here                   |
+| `img`               | `Image`      | A remote image needs a size to show     |
+| `button`, `onClick` | `Pressable`  | The event is called `onPress`           |
+| `input`, `textarea` | `TextInput`  | The keyboard covers the input           |
+| `overflow: auto`    | `ScrollView` | Renders every child                     |
+| A long list         | `FlatList`   | State of items far away is lost         |
+| `dialog`            | `Modal`      | Separate from the screen history (back) |
 
 ## Layout/display
 
 ### View
 
-The `<div>` of RN. A rectangular container. It's a flex container, defaulting to `flexDirection: 'column'`.
+A rectangular container. It's a flex container, and `flexDirection` defaults to `column`.
 
 ```tsx
 <View style={{ flex: 1, padding: 16 }}>{children}</View>
@@ -33,66 +36,43 @@ The `<div>` of RN. A rectangular container. It's a flex container, defaulting to
 
 ### Text
 
-All text lives inside one of these. Font props are inherited by nested `<Text>` (unlike View).
+Font props are inherited by nested `<Text>`. Styles on a View are not. `numberOfLines` does the job of `text-overflow: ellipsis` on the web.
 
 ```tsx
-<Text style={{ fontSize: 18, fontWeight: '600' }}>
+<Text numberOfLines={2} style={{ fontSize: 18, fontWeight: '600' }}>
   Hello <Text style={{ color: 'red' }}>Younha</Text>
-</Text>
-```
-
-Ellipsis with `numberOfLines`:
-
-```tsx
-<Text numberOfLines={2} ellipsizeMode="tail">
-  long text...
 </Text>
 ```
 
 ### Image
 
-Remote images need explicit width/height. Local ones via `require` know their size.
+RN can't know the size of a remote image ahead of time, so without an explicit size it's drawn at 0×0. In other words, invisible. A local image brought in with `require` knows its size, so it shows even if you leave the size out.
 
 ```tsx
 <Image source={{ uri: 'https://...' }} style={{ width: 64, height: 64 }} />
 <Image source={require('./icon.png')} />
 ```
 
-`resizeMode` controls how the image fills its frame: `cover` / `contain` / `stretch` / `center`.
-
-### ImageBackground
-
-When you want a background image with children stacked on top (the CSS `background-image` equivalent).
+To fill the parent's width, set the height by ratio. Choose how it fills with `resizeMode` (`cover`, `contain`, `stretch`, `center`).
 
 ```tsx
-<ImageBackground source={...} style={{ flex: 1 }}>
+<Image source={{ uri }} style={{ width: '100%', aspectRatio: 16 / 9 }} resizeMode="cover" />
+```
+
+For a background image, lay an absolutely positioned `Image` inside a `View` and put the content on top. `ImageBackground`, the dedicated component, is deprecated.
+
+```tsx
+<View style={{ flex: 1 }}>
+  <Image source={require('./bg.png')} style={StyleSheet.absoluteFill} resizeMode="cover" />
   <Text>Content on top</Text>
-</ImageBackground>
+</View>
 ```
 
 ## Input/interaction
 
-### TextInput
-
-The combined `<input>` + `<textarea>` of RN. See the keyboard section in [[react-native-conventions|conventions]] for production patterns.
-
-```tsx
-<TextInput
-  value={text}
-  onChangeText={setText}
-  placeholder="Name"
-  keyboardType="default" // email-address, numeric, phone-pad, etc.
-  secureTextEntry={false}
-  autoCapitalize="none"
-  multiline={false}
-/>
-```
-
-Note: it's `onChangeText` (gives you the string), not `onChange` (gives you an event).
-
 ### Pressable
 
-The currently recommended tappable component. Gradually replacing the older `TouchableOpacity` / `TouchableHighlight`.
+Most things you can press are built with this. Pass a function as `style` and you can change the look while it's pressed. It's close to `:active` on the web.
 
 ```tsx
 <Pressable
@@ -100,128 +80,143 @@ The currently recommended tappable component. Gradually replacing the older `Tou
   onLongPress={handleLongPress}
   style={({ pressed }) => [styles.button, pressed && { opacity: 0.6 }]}
 >
-  <Text>Tap</Text>
+  <Text>Save</Text>
 </Pressable>
 ```
 
-You can pass a function as `style` and read `pressed` — close to the web's `:active`.
+`TouchableOpacity` and `TouchableHighlight` in older code are gradually giving way to `Pressable`.
 
-### Button
+### TextInput
 
-The simplest possible button using OS defaults. **Almost no styling options.** For real product UI, most teams build their own with `Pressable`.
-
-```tsx
-<Button title="Save" onPress={handleSave} color="#007AFF" />
-```
-
-### Switch
-
-Native iOS/Android toggle.
+The web's `<input>` and `<textarea>` in one. The key point is that it's `onChangeText`, not `onChange`. You get the string directly instead of an event object.
 
 ```tsx
-<Switch value={isOn} onValueChange={setIsOn} />
+<TextInput
+  value={email}
+  onChangeText={setEmail}
+  placeholder="Email"
+  keyboardType="email-address"
+  autoCapitalize="none"
+/>
 ```
+
+Turn on `secureTextEntry` for passwords and `multiline` for several lines.
+
+### When the keyboard covers the input
+
+An input low on the screen gets covered by the keyboard. Wrap it in `KeyboardAvoidingView` and give it a `behavior`.
+
+```tsx
+<KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+  <TextInput placeholder="Message" />
+</KeyboardAvoidingView>
+```
+
+Older examples give `behavior` only on iOS or use a different value per OS. Expo apps now fill the screen edge to edge on Android too, and the window doesn't shrink when the keyboard comes up. So give `behavior` **on both**.
+
+On a screen with a navigation header, the content rises short by the height of the header. Pass the value of `useHeaderHeight()` (`expo-router/react-navigation`) to `keyboardVerticalOffset`. For screens that move with the keyboard, like a chat, `react-native-keyboard-controller` is easier.
 
 ## Lists/scroll
 
-Pick based on item count and dynamism:
+Pick based on the number of items and how dynamic they are.
 
-| Situation                     | Use                   |
-| ----------------------------- | --------------------- |
-| Static, fits one screen       | `View` + .map         |
-| Beyond one screen but short   | `ScrollView` + .map   |
-| Long or dynamic               | `FlatList`            |
-| Sectioned list (with headers) | `SectionList`         |
-| Need extra speed              | `FlashList` (Shopify) |
+| Situation                          | Use                   |
+| ---------------------------------- | --------------------- |
+| A static list that fits one screen | `View` + `.map`       |
+| A short list a bit over one screen | `ScrollView` + `.map` |
+| A long or dynamic list             | `FlatList`            |
+| A list with sections (headers)     | `SectionList`         |
+| When you need something faster     | `FlashList` (Shopify) |
 
 ### ScrollView
 
-Basic scroll. Renders all children (no virtualization).
+It renders all of its children. With many items, native views get created even for what is off screen, which hurts memory and scrolling.
 
-```tsx
-<ScrollView horizontal={false} showsVerticalScrollIndicator={true} contentContainerStyle={{ padding: 16 }}>
-  {children}
-</ScrollView>
-```
+It has two places for styles, which is easy to mix up.
 
-`style` vs `contentContainerStyle` — get this right:
-
-- `style` — the scroll view's own box (e.g. `flex: 1`)
-- `contentContainerStyle` — the inner content wrapper (e.g. `padding`)
+- `style` — the scroll view's own box (things like `flex: 1`)
+- `contentContainerStyle` — the container for the content inside (things like `padding`)
 
 ### FlatList
 
-Virtualized list. Items outside the viewport unmount.
+A virtualized list that renders only what's near the visible area.
 
 ```tsx
 <FlatList
   data={items}
   keyExtractor={item => item.id}
   renderItem={({ item }) => <Card item={item} />}
-  ItemSeparatorComponent={() => <Divider />}
   ListEmptyComponent={<Empty />}
-  ListHeaderComponent={<Header />}
-  ListFooterComponent={<Footer />}
   onEndReached={loadMore}
-  onEndReachedThreshold={0.5}
   refreshing={isRefreshing}
   onRefresh={refresh}
 />
 ```
 
-Performance dials (when it isn't fast enough):
+Items don't disappear the moment they leave the screen. By default it keeps about 10 screens above and below (`windowSize` 21) and unmounts items farther away than that. At that point **the state inside the item is lost too.** Keep anything that has to survive, like whether it's expanded or what was typed, outside the list.
 
-- `getItemLayout` — required if you can compute item height; removes measuring cost
-- `removeClippedSubviews` — detach offscreen items
-- `initialNumToRender`, `windowSize`, `maxToRenderPerBatch` — render window tuning
+Add separators with `ItemSeparatorComponent`, and a header and footer with `ListHeaderComponent` and `ListFooterComponent`. The options to adjust when it's slow are in the [[react-native-performance-and-debugging|performance and debugging]] note.
 
 ### SectionList
 
-Almost the same as `FlatList` but with section headers.
+`FlatList` with section headers added. It takes `sections` instead of `data`.
 
 ```tsx
 <SectionList
   sections={[
-    { title: 'A', data: [...] },
-    { title: 'B', data: [...] },
+    { title: 'A', data: groupA },
+    { title: 'B', data: groupB },
   ]}
+  keyExtractor={item => item.id}
   renderItem={({ item }) => <Row item={item} />}
-  renderSectionHeader={({ section }) => <Header title={section.title} />}
-  keyExtractor={(item) => item.id}
+  renderSectionHeader={({ section }) => <Text>{section.title}</Text>}
 />
 ```
+
+## Screen edges and overlap
+
+### Safe Area
+
+The notch, the Dynamic Island, and the bottom home indicator cover your content. Wrap it in `SafeAreaView` from `react-native-safe-area-context`.
+
+```tsx
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+<SafeAreaView style={{ flex: 1 }}>{children}</SafeAreaView>;
+```
+
+`react-native` has a component with the same name, but it's deprecated and warns when used. Check the import path.
+
+### Stacking order
+
+When siblings overlap, **the one written later** in the JSX is on top. So changing the order is usually enough.
+
+```tsx
+<View style={{ flex: 1 }}>
+  <Background />
+  <Overlay />
+</View>
+```
+
+There is `zIndex` too, but the official docs note that on iOS the `View`s may need to be siblings for it to work as expected. On Android, `elevation`, which adds a shadow, also changes the stacking order.
 
 ## System/overlay
 
 ### Modal
 
-A full-screen or sliding overlay above the rest of the UI.
+An overlay that rises above the screen. It's a window separate from the navigation stack, so for screen-level modals you usually use a modal screen from [[react-native-navigation|navigation]].
 
 ```tsx
-<Modal
-  visible={isOpen}
-  onRequestClose={close}
-  animationType="slide" // fade, none
-  transparent={false}
-  presentationStyle="pageSheet" // iOS only
->
+<Modal visible={isOpen} onRequestClose={close} animationType="slide">
   <View>{children}</View>
 </Modal>
 ```
 
-`Modal` is its own OS-level window, separate from the navigation stack. For screen-level modals you'd usually use a navigation library's modal screen (see [[react-native-navigation|navigation note]]).
-
-### ActivityIndicator
-
-The spinning loading dot.
-
-```tsx
-<ActivityIndicator size="large" color="#007AFF" />
-```
+Going back on Android comes in through `onRequestClose`.
 
 ### Alert
 
-The OS's native dialog.
+The OS's built-in dialog. The catch is that it's **an imperative API, not JSX**.
 
 ```tsx
 import { Alert } from 'react-native';
@@ -232,59 +227,51 @@ Alert.alert('Delete?', 'This cannot be undone.', [
 ]);
 ```
 
-It's an **imperative API**, not JSX. Design is fixed by the OS — for custom dialogs use `Modal` or a library.
+The OS decides how it looks. If you need a custom design, use `Modal` or a library.
 
-### StatusBar
+### The ones where knowing the props is enough
 
-Styles the OS status bar (time/battery area).
+- `Switch` — a native toggle. Give it `value` and `onValueChange`
+- `ActivityIndicator` — a loading spinner. Give it `size` and `color`
+- `Button` — the OS default button. It can barely be styled, so people usually build one with `Pressable`
+- `StatusBar` — the time and battery area at the top. `barStyle` sets the text color
 
-```tsx
-<StatusBar barStyle="dark-content" backgroundColor="#fff" />
-```
+`backgroundColor` on `StatusBar` was removed in RN 0.87. Paint the color behind the status bar with the background of the outermost `View` on the screen. With Expo, use `<StatusBar style="dark" />` from `expo-status-bar`.
 
-### KeyboardAvoidingView
+## On one OS only
 
-Keeps the keyboard from covering inputs. Detailed pattern in [[react-native-conventions|conventions]].
+- iOS: `ActionSheetIOS` — action sheet
+- Android: `BackHandler` — back button handling, `ToastAndroid` — toasts, `PermissionsAndroid` — permission requests
 
-## Platform-specific components
+It's usually cleaner to use a library that abstracts both OSes than to use these directly. Request permissions through the API that comes with each Expo module. For the camera, that's `useCameraPermissions` from `expo-camera`.
 
-### iOS only
+## What warns when used in 0.88
 
-- `SafeAreaView` — prefer `react-native-safe-area-context` over the built-in one
-- `ActionSheetIOS` — iOS action sheet
-- `InputAccessoryView` — accessory bar above the keyboard
+These components are going to leave the core. You run into them when bringing over older examples.
 
-### Android only
+- `SafeAreaView` → `react-native-safe-area-context`
+- `ImageBackground` → a `View` and an absolutely positioned `Image`
+- `DrawerLayoutAndroid` → `react-native-drawer-layout`
+- `ProgressBarAndroid` → `@react-native-community/progress-bar-android`
+- `InputAccessoryView` → no official replacement is given
 
-- `BackHandler` — hardware back button handling
-- `ToastAndroid` — Android toasts
-- `PermissionsAndroid` — permission prompts (usually wrapped by `expo-permissions`-style libs)
-- `TouchableNativeFeedback` — Material ripple
-- `DrawerLayoutAndroid` — Android drawer
+## Where people swap in a library
 
-In practice, you usually skip the platform-specific primitives and reach for a cross-platform abstraction (react-navigation, react-native-safe-area-context, etc.).
+| In the core             | What people usually use             |
+| ----------------------- | ----------------------------------- |
+| `FlatList`              | @shopify/flash-list                 |
+| `Animated`              | react-native-reanimated             |
+| `PanResponder`          | react-native-gesture-handler        |
+| `Image`                 | expo-image                          |
+| `Alert`, `Modal`        | The design system's own Dialog      |
+| Fonts (not in the core) | expo-font                           |
+| Icons (not in the core) | @react-native-vector-icons packages |
 
-## Things you'll almost always replace with a library
-
-The core works but is weak or visually locked in these areas:
-
-| Area      | Core          | What teams reach for                      |
-| --------- | ------------- | ----------------------------------------- |
-| Lists     | FlatList      | @shopify/flash-list                       |
-| Animation | Animated      | react-native-reanimated                   |
-| Gestures  | PanResponder  | react-native-gesture-handler              |
-| Image     | Image         | expo-image (or react-native-fast-image)   |
-| Safe area | SafeAreaView  | react-native-safe-area-context            |
-| Dialogs   | Alert / Modal | a design-system Dialog                    |
-| Fonts     | (none)        | expo-font                                 |
-| Icons     | (none)        | @expo/vector-icons or lucide-react-native |
-
-Similar logic to why you wouldn't ship the bare `<input type="date">` on the web.
+It's similar to using a library over the core `<input type="date">` on the web. For icons, many examples use `@expo/vector-icons`, but the Expo docs say it will be deprecated and don't recommend it.
 
 ## Related notes
 
-- [[react-native-basics-for-react-devs|RN basics for React devs]]
-- [[react-native-platform-agnostic|How RN handles iOS and Android]]
+- [[react-native-basics-for-react-devs|RN basics (for React developers)]]
 - [[react-native-navigation|RN navigation]]
 - [[react-native-animations-and-gestures|RN animations and gestures]]
 - [[react-native-performance-and-debugging|RN performance and debugging]]
@@ -292,5 +279,6 @@ Similar logic to why you wouldn't ship the bare `<input type="date">` on the web
 
 ## References
 
-- [Core Components and APIs (official)](https://reactnative.dev/docs/components-and-apis)
-- [FlashList — Shopify](https://shopify.github.io/flash-list/)
+- [Core Components and APIs - React Native](https://reactnative.dev/docs/components-and-apis)
+- [Keyboard handling - Expo](https://docs.expo.dev/guides/keyboard-handling/)
+- [FlashList - Shopify](https://shopify.github.io/flash-list/)

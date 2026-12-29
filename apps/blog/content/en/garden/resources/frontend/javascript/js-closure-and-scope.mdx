@@ -1,6 +1,7 @@
 ---
 title: 'Closures and Lexical Scope: Why Functions Have Memory'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'closure', 'scope']
@@ -42,20 +43,14 @@ When a function runs, the engine creates an execution context. Inside it sits a 
 
 That `outer` pointer is the key. And this pointer is fixed at the **moment the function is defined** to "the outer environment of the place where I am written." It is not decided at call time. This pointer is the concrete reality behind the statement that lexical scope follows the code.
 
-```
-inner's lexical environment
-┌───────────────────────────┐
-│ Environment Record: { }    │
-│ outer ──────────┐          │
-└─────────────────┼──────────┘
-                  ▼
-Global lexical environment
-┌───────────────────────────┐
-│ Environment Record: { x:   │
-│   'global', outer, inner } │
-│ outer ──► null             │
-└───────────────────────────┘
-```
+Here are the two environments from the example above.
+
+| Environment             | Holds                                   | `outer` pointer    |
+| ----------------------- | --------------------------------------- | ------------------ |
+| `inner()`'s environment | nothing                                 | global environment |
+| global environment      | `x`, function `outer`, function `inner` | `null` (the end)   |
+
+`inner()`'s environment has no `x`, so the engine follows the pointer to the global environment and finds `'global'` there. The environment of the function `outer()` is not on this path.
 
 ## Scope Chain: If Not Found, Climb Up Through outer
 
@@ -74,7 +69,9 @@ function f() {
 f();
 ```
 
-The process of finding `a` inside `g`: `g`'s record (not found) → `f`'s record (not found) → global record (`a` found). The important point is that an inner scope is never pointed to from the outside. The chain always runs one way, from inner to outer.
+The process of finding `a` inside `g`: `g`'s record (not found) → `f`'s record (not found) → global record (`a` found). The search stops at the first match. So if an inner scope has a variable of the same name, the outer one is **shadowed**.
+
+The chain always runs one way, from inner to outer. Code outside cannot see variables inside: reading `c` from `f` throws a `ReferenceError`.
 
 ## Closure: Function + Reference to the Lexical Environment Where It Was Declared
 
@@ -108,12 +105,9 @@ Here is the answer to the opening question, "the outer function finished — how
 
 When `makeCounter` returns, its frame on the call stack disappears. But the lexical environment that holds the variables is an object on the heap. Since the returned function references that environment as its `outer`, the GC (garbage collector) sees it as a "still reachable object" and does not reclaim it. In other words, as long as `next` is alive, `count` is alive too.
 
-```
-[ next function ] ──ref──► [ makeCounter's env { count } ]  ← heap, not GC'd
-( makeCounter frame )  ← already removed from the stack
-```
-
 Conversely, once nobody references `next` anymore, that environment becomes unreachable too and is reclaimed. Whether a closure holds onto memory or releases it is ultimately explained by a single rule: "is there still a path to reach this environment?" How the engine tracks reachability is covered in more depth in [[js-v8-under-the-hood]].
+
+"The environment lives on the heap" is a simplification. V8 actually puts only the variables that closures use on the heap and keeps the other locals in the stack frame. The difference comes back in the section on memory below.
 
 ## A Classic Trap: Why a for + var Loop Logs the Same Value Every Time
 
@@ -143,9 +137,10 @@ To get the same effect with `var`, you had to create a new scope yourself.
 
 ```js
 for (var i = 0; i < 3; i++) {
+  // the IIFE creates a fresh j each time
   (j => setTimeout(() => console.log(j), 0))(i);
 }
-// 0, 1, 2 — the IIFE creates a fresh j each time
+// 0, 1, 2
 ```
 
 `let` does this pattern automatically at the language level.
@@ -166,31 +161,39 @@ const counter = (() => {
   };
 })();
 counter.increment();
-console.log(counter.value()); // 1, count is not accessible from outside
+console.log(counter.value()); // 1
+// count is not accessible from outside
 ```
 
 **Currying / partial application**. You build a function with some arguments fixed in advance. The fixed arguments are captured in the closure.
 
 ```js
 const multiply = a => b => a * b;
-const double = multiply(2); // a closure that remembers a=2
+const double = multiply(2); // remembers a=2
 console.log(double(10)); // 20
 ```
 
 ## Closures and Memory: Unintended Captures
 
-A closure holds onto the **entire** environment. Even if you only export one small closure out of a scope that holds large data, the whole environment may survive and never be reclaimed.
+If a closure holds on to large data, that data is never reclaimed. The catch is that **a closure that doesn't even use the data** can hold on to it too.
 
 ```js
 function setup() {
-  const huge = new Array(1_000_000).fill('x'); // large data
-  return () => 'hello'; // doesn't use huge, and yet...
+  const huge = new Array(1_000_000).fill('x');
+
+  // uses huge; called once and dropped
+  const logSize = () => console.log(huge.length);
+  logSize();
+
+  // does not use huge
+  return () => 'hello';
 }
 const fn = setup();
-// depending on engine optimization, huge may stick around and not be reclaimed
 ```
 
-V8 has an optimization that keeps only the variables a closure actually references in the environment, but if another closure that lives in the same scope references `huge`, it is bundled together and survives. To avoid unintentionally capturing heavy data, it is safer to cut references you no longer need (`ref = null`) and move large data outside the closure.
+`fn` doesn't use `huge`, yet `huge` stays in memory as long as `fn` is alive. V8 keeps only the variables that closures use, but that environment is **shared by every closure in the same scope.** `logSize` uses `huge`, so `huge` goes into the environment, and `fn` holds on to the same environment. Remove `logSize` and `huge` is reclaimed. Both cases reproduce on Node 26 with `--expose-gc`.
+
+When you create a long-lived closure, handle large data in a separate function, or cut the reference with `huge = null` once you're done (this needs `let`).
 
 ## Connecting to React: Every Render Is a New Closure
 
@@ -202,41 +205,35 @@ function Counter() {
 
   useEffect(() => {
     const id = setInterval(() => {
-      console.log(count); // always logs 0
+      console.log(count); // always 0
     }, 1000);
     return () => clearInterval(id);
-  }, []); // empty array: the effect runs only on the first render
+  }, []); // first render only
 
-  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+  const up = () => setCount(count + 1);
+  return <button onClick={up}>{count}</button>;
 }
 ```
 
-No matter how many times you press the button, the interval keeps logging `0`. The callback inside the effect is trapped in the **first render's closure**, and that closure's `count` is forever 0. This is a stale closure. It works on exactly the same principle as the for + var trap: "a callback sees the variable as of the moment it captured it."
+No matter how many times you press the button, the interval keeps logging `0`. The callback inside the effect is trapped in the **first render's closure**, and that closure's `count` is forever 0. This is a stale closure. It has the same root as the for + var trap: a callback sees only the variable it captured. There, three callbacks shared one variable. Here, every render creates a new `count`, so the callback sees only the one from the first render.
 
-The fix is to put `count` in the dependency array so the effect is rebuilt as a new closure, or to use an updater function that receives the latest value as its argument, like `setCount(c => c + 1)`. How this mechanism works inside hooks continues in [[react-hooks-under-the-hood]].
+There are two ways to let the callback read the latest `count`.
+
+- **Put `count` in the dependency array.** The effect is rebuilt as a new closure whenever `count` changes. The interval restarts each time as well.
+- **Use `useEffectEvent` (React 19.2 and later).** The interval stays as it is, and each call reads `count` from the most recent render.
+
+If the callback only updates `count` and never reads it, `setCount(c => c + 1)` is enough. What happens inside hooks continues in [[react-hooks-under-the-hood]].
 
 ## Common Misconceptions
 
-**Misconception: A closure copies and stores the "value" of a variable.**
-Reality: It captures a reference to the variable (the binding), not the value. So when the variable changes on the outside, the value the closure sees changes too. The 3 being logged in for + var is exactly this evidence.
-
-**Misconception: Scope is determined by where a function is called.**
-Reality: It is determined by where a function is declared (written). That is lexical scope. The call site is irrelevant.
-
-**Misconception: Closures are special syntax, or only some functions have them.**
-Reality: Every function in JavaScript is a closure. It is just that the effect surfaces only when the inner function survives after the outer function has finished.
-
-**Misconception: When a function returns, its local variables are always gone.**
-Reality: If a closure that references those variables is still alive, the lexical environment holding them stays on the heap and is not reclaimed.
+- **"A closure copies and stores the value of a variable."** It points to the variable (the binding), not the value. So when the variable changes outside, the value the closure sees changes too. The 3s logged by for + var are the proof.
+- **"Only some functions are closures."** Every function is a closure. You just notice it when one outlives its outer function.
 
 ## Check Yourself
 
-- Can you state the difference between lexical scope and dynamic scope in one sentence? And why did JavaScript choose the former?
-- What are the two components of a lexical environment, and when is the `outer` pointer determined?
-- In the `makeCounter` example, can you explain why `count` is still alive even though the outer function has finished, in terms of the difference between the call stack and the heap?
-- Can you explain why a for + var loop logs the same value, and the mechanism by which `let` solves it (a new binding per iteration)?
-- What pattern causes a closure to create an unintended memory leak, and how do you mitigate it?
-- Can you explain the principle behind React's stale closures by connecting it to the fact that "every render is a new closure"?
+- Can you explain why `count` survives after `makeCounter` finishes, in terms of the stack and the heap?
+- Why does for + var log the same value, and how does `let` fix it?
+- When does a closure hold on to large data it doesn't even use?
 
 ## Related Notes
 
@@ -247,7 +244,8 @@ Reality: If a closure that references those variables is still alive, the lexica
 
 ## References
 
-- [Closures - MDN](https://developer.mozilla.org/ko/docs/Web/JavaScript/Closures)
-- [Scope and the scope chain - MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions#scope_and_the_function_stack)
+- [Closures - MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures)
+- [Function scopes and closures - MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions#function_scopes_and_closures)
 - [Variable scope, closure - javascript.info](https://javascript.info/closure)
 - [ECMAScript Lexical Environments - ECMA-262 spec](https://tc39.es/ecma262/#sec-lexical-environments)
+- [useEffectEvent - React](https://react.dev/reference/react/useEffectEvent)

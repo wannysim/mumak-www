@@ -1,73 +1,68 @@
 ---
 title: 'Shutter Angle'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frame-rate-and-shutter-angle'
 tags: ['camera', 'video', 'shutter', 'cinematography']
 ---
 
-Expressing shutter in **degrees (°) instead of fractions (1/50s)** for video. Standard language on film sets.
+Video is a run of still images shown in quick succession. [[frame-rate|Frame rate]] decides **how often** a new one appears; the shutter decides **how long each one is exposed**. Film sets state that exposure time as an **angle** (°) instead of a fraction like 1/50s.
 
-## Rotating disc analogy
+## The name comes from a rotating disc
 
-Film cameras used a **rotating disc shutter** with a cutout on part of it. Light only reached the film while the cutout was passing in front of it.
+Film cameras had a **rotating disc shutter**. The disc turned once per frame, and light reached the film only while a wedge-shaped cutout passed in front of it. So the angle of the cutout is **the share of the frame's duration that light got in**.
 
-```
-       ┌───┐
-      ╱     ╲
-     │  ●●● │     ← Half (180°) of the disc is the cutout.
-     │       │       As the camera rotates once,
-      ╲     ╱        light hits the film for half that time.
-       └───┘
-```
-
-- **180° open** = exposed for **half** of one frame's duration
 - **360° open** = exposed for the **full** frame duration (theoretical maximum)
-- **90° open** = exposed for **1/4** of one frame's duration
+- **180° open** = exposed for **half** of the frame's duration
+- **90° open** = exposed for **1/4** of the frame's duration
 
-## Conversion to fractions
+## Converting an angle to a shutter speed
 
-> **Shutter speed = 1 / (fps × 360 / shutter angle)**
->
-> Or: **Shutter angle = (shutter speed × fps × 360) °**
+> **Shutter speed (seconds) = (shutter angle ÷ 360) ÷ fps**
 
-| fps | 180° shutter → speed |
-| --- | -------------------- |
-| 24  | 1/48 (≈ 1/50)        |
-| 25  | 1/50                 |
-| 30  | 1/60                 |
-| 60  | 1/120                |
-| 120 | 1/240                |
+| fps | 90°   | 180°      | 360°  |
+| --- | ----- | --------- | ----- |
+| 24  | 1/96  | **1/48**  | 1/24  |
+| 25  | 1/100 | **1/50**  | 1/25  |
+| 30  | 1/120 | **1/60**  | 1/30  |
+| 60  | 1/240 | **1/120** | 1/60  |
+| 120 | 1/480 | **1/240** | 1/120 |
+
+If the camera has no 1/48s setting, use the nearest one, 1/50s.
+
+## The 180° shutter rule
+
+> **Keep the shutter angle at 180°. As a shutter speed, that is 1 / (fps × 2) seconds.**
+
+This is the default for video. Shorter looks choppy (staccato); longer looks too smeared. 180° looks natural because audiences have spent a very long time watching this amount of blur.
+
+So in video you **lock the shutter first** and set exposure with [[aperture]], [[iso|ISO]], or ND filters.
+
+The **180° line rule** in filmmaking only shares the number. It is a composition and editing rule: the camera shouldn't cross the imaginary line between two characters, so that spatial direction carries across cuts. It has nothing to do with the shutter.
 
 ## Why degrees, not fractions
 
-One reason matters most.
-
 > **"180°" guarantees the same look at any frame rate.**
 
-At 24fps, 180° = 1/50. Bump to 60fps. Keep 1/50 and you'd be at 360° — far too much motion blur. **At 60fps, 180° is 1/120.**
+At 24fps, 180° is 1/48s (about 1/50s). Go to 60fps and leave the shutter at 1/50s, and the math gives 432°. The exposure would be longer than the frame itself (1/60s), so it can't be captured. At 60fps the slowest possible shutter is 1/60s (360°), and **180° is 1/120s**.
 
-In fractions you recompute every time fps changes. **In degrees you say "stay at 180°" and you're done.** That's why cinema cameras (ARRI, RED, Sony Venice) ship with shutter expressed in degrees as a built-in option.
+In fractions you recompute every time fps changes. **In degrees you say "stay at 180°" and you're done.** That's why cinema cameras (ARRI, RED, Sony Venice) ship with shutter angle as a built-in option.
 
 ## How different angles look
 
-| Angle    | Look                             | Used for                                    |
-| -------- | -------------------------------- | ------------------------------------------- |
-| 360°     | Maximum motion blur, hazy flow   | Dream sequences, meditative tones           |
-| **180°** | **Natural (the standard)**       | **Almost all cinema**                       |
-| 90°      | Choppy, sharp motion             | Battle scenes (Saving Private Ryan), action |
-| 45°      | Frames almost frozen, photo-like | Special effects shots                       |
+| Angle    | Look                           | Used for                          |
+| -------- | ------------------------------ | --------------------------------- |
+| 360°     | Maximum motion blur, hazy flow | Dream sequences, meditative tones |
+| **180°** | **Natural (the standard)**     | **Almost all cinema**             |
+| 90°      | Choppy, sharp motion           | Battles, running, action          |
+| 45°      | Very crisp, like still photos  | Explosions, flying debris         |
 
-The classic 90° example is the **Normandy beach landing in _Saving Private Ryan_**. Shorter exposure removes motion blur, **each frame becomes photo-sharp**, and the chaos of explosion and gunfire gets that nerve-jangling feel.
-
-## Summary
-
-- Shutter angle and shutter speed are **the same thing in different notation**.
-- Sets use degrees because they're **fps-independent**.
-- 180° became standard because, since the [[frame-rate|24fps]] era, that amount of motion blur looked **most natural to the human eye**.
+The **Normandy landing in _Saving Private Ryan_** uses both 90° and 45°. [Spielberg explains](https://www.dga.org/craft/dgaq/issues/1103-fall-2011/shot-to-remember-saving-private-ryan) that most of the running shots were at 90° and the explosions at 45°. With so little motion blur, you can almost count each piece of debris in the air.
 
 ## Related
 
 - [[frame-rate-and-shutter-angle]] — Parent note
-- [[shutter-speed]] — Shutter as time
+- [[shutter-speed]] — The shutter in still photography
 - [[frame-rate]]
+- [[slow-motion]] — The shutter when capture fps goes up

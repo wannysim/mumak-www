@@ -1,6 +1,7 @@
 ---
 title: 'Aperture'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'exposure-triangle'
 tags: ['camera', 'photography', 'lens', 'aperture']
@@ -23,13 +24,20 @@ In other words, the F-number is "the opening as a ratio to focal length." This i
 
 ## Standard stops
 
-Aperture moves in steps of **√2 (about 1.414)** because area must double for light to double.
+Aperture moves in steps of **√2 (about 1.414)**. Multiply the diameter by √2 and the area doubles, and so does the light. For a 50mm lens:
 
-```
-f/1.4  f/2  f/2.8  f/4  f/5.6  f/8  f/11  f/16
-←─────────────  open (bright, shallow DoF)
-                                stopped down →─────  narrow (dim, deep DoF)
-```
+| F-number | Opening | Light (vs. f/1.4) |
+| -------- | ------- | ----------------- |
+| f/1.4    | 36mm    | 1                 |
+| f/2      | 25mm    | 1/2               |
+| f/2.8    | 18mm    | 1/4               |
+| f/4      | 12.5mm  | 1/8               |
+| f/5.6    | 9mm     | 1/16              |
+| f/8      | 6mm     | 1/32              |
+| f/11     | 4.5mm   | 1/64              |
+| f/16     | 3mm     | 1/128             |
+
+Moving up the table is **opening up**; moving down is **stopping down**.
 
 ## Side effect: depth of field
 
@@ -38,15 +46,17 @@ Aperture's real weapon is **depth of field**.
 - **Wide open (f/1.4)**: shallow DoF → subject sharp, background blurred (bokeh)
 - **Stopped down (f/8–f/11)**: deep DoF → everything sharp (landscapes, group shots)
 
-DoF also depends on focal length, subject distance, and sensor size — but **aperture is the one variable you control most directly while shooting**.
+Four variables decide DoF, but **aperture is the one you control most directly**. The rest are in [[depth-of-field]].
 
 ## Easy to confuse
 
 - **F-stop ≠ T-stop**: F-stop is a geometric calculation; T-stop (transmission stop) measures actual light through the lens. Cinema lenses are marked in T-stops.
-- **Wider isn't always better**: most lenses are **sharpest stopped down 2–3 stops** from wide open (the "sweet spot").
+- **Wide open isn't always better**: most lenses are **sharpest 2–3 stops down** from wide open (the "sweet spot").
+- **Stopping down further isn't always sharper either**: past f/16, toward f/22, light spreads as it squeezes through the small opening (diffraction) and the whole image softens again.
 
 ## Related
 
 - [[exposure-triangle]] — Parent note
+- [[depth-of-field]]
 - [[shutter-speed]]
 - [[iso]]

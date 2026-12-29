@@ -1,12 +1,13 @@
 ---
 title: 'Virtual DOM and Reconciliation: How React Updates Only What Changed'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'virtual-dom', 'reconciliation']
 ---
 
-A single `setState` changes the screen — but what exactly does React compare against what to figure out "only this part changed"? What does that comparison rule look like, such that it never stalls even on a tree with thousands of nodes?
+A single `setState` changes the screen, but what exactly does React compare against what to figure out "only this part changed"? What does that comparison rule look like, such that it never stalls even on a tree with thousands of nodes?
 
 > One-line summary: **React compares the previous Element tree against the new one, but it cuts the comparison cost down to O(n) using two heuristics: "if the type differs, throw the whole thing away" and "identify siblings by key."**
 
@@ -14,34 +15,35 @@ A single `setState` changes the screen — but what exactly does React compare a
 
 People often say "DOM manipulation is slow," but a single line of `document.createElement` is not slow in itself. The real cost is the **layout and paint** that follow.
 
-Change one node's size or position, and the browser can't recalculate just that node. The effect can ripple to siblings, children, and parents, so it has to re-measure the tree (reflow) and repaint it. The per-stage cost of this pipeline is laid out in [[browser-rendering-pipeline]].
+Changing one node's size or position can affect its siblings, children, and parents. The browser then has to re-measure the affected parts (reflow) and repaint them. The per-stage cost of this pipeline is laid out in [[browser-rendering-pipeline]].
 
-The problem is that imperative code encourages this.
+The browser tries to collect this work and do it once. Imperative code makes it easy to break that by accident.
 
 ```js
-// Append 1000 items one row at a time — the append itself is batched into layout by the browser
+let total = 0;
 for (const item of items) {
-  list.appendChild(makeRow(item));
-  // But read a layout value like offsetHeight mid-loop, and at that moment a forced synchronous reflow occurs
+  const row = makeRow(item);
+  list.appendChild(row);
+  total += row.offsetHeight; // reading this makes the browser compute layout right now
 }
 ```
 
-To optimize this by hand, the developer has to manually track "this changed, so touch only that." The more complex the screen gets, the more this tracking turns into a state-management problem that's hard for a human to keep up with.
+Because the height is read after each row is added, layout is computed once per row. To optimize this by hand, the developer has to track "this changed, so touch only that." The more complex the screen gets, the harder that is for a person to keep up with.
 
 ## What the Virtual DOM Really Is: Just a JS Object
 
-The Virtual DOM isn't some special technology — it's a **lightweight tree of JS objects that describes the screen**. In React, these are called React Elements.
+The Virtual DOM isn't some special technology. It's a **lightweight tree of JS objects that describes the screen**. In React, these are called React Elements.
 
-JSX is just syntactic sugar; at build time it's converted into `createElement` calls.
+JSX is syntactic sugar. At build time it becomes calls to `jsx()` from `react/jsx-runtime`. The older way was calls to `React.createElement()`. Either way, the result is an object of the same shape.
 
 ```jsx
 // What we write
 const el = <li className="row">Younha</li>;
 
 // What it's converted into
-const el = React.createElement('li', { className: 'row' }, 'Younha');
+const el = jsx('li', { className: 'row', children: 'Younha' });
 
-// What createElement produces (not a real DOM node!)
+// What jsx() produces (not a real DOM node!)
 // Only the key fields shown — in reality fields like key, ref, and $$typeof are attached too
 const el = {
   type: 'li',
@@ -67,26 +69,25 @@ function Counter({ count }) {
 }
 ```
 
-The developer only writes the mapping of "current state → some screen." When the state changes, React builds an entirely new Element tree, then compares it against the previous one to compute the minimal set of changes to apply to the real DOM. This comparison process is **reconciliation**.
+The developer only writes the mapping of "current state → some screen."
 
-```
-state changes
-   │
-   ▼
-build new Element tree (cheap)
-   │
-   ▼
-diff against previous tree  ◄── this is reconciliation
-   │
-   ▼
-commit only the changed parts to the real DOM (minimize expensive work)
-```
+## Render, Compare, Commit: What Happens When State Changes
+
+When state changes, React goes through three steps.
+
+1. **Render**: React calls the function again, starting from the component whose state changed, and builds a new Element tree. Only JS runs here, so the screen hasn't changed yet.
+2. **Compare**: React matches the new tree against the previous one and finds what differs. This is **reconciliation**. In practice it happens as part of rendering.
+3. **Commit**: React applies only the differences to the real DOM.
+
+The browser then draws the changed DOM on screen. That is the paint.
+
+So "it re-rendered" and "the DOM changed" are not the same statement. Even if the function is called again, React leaves the DOM alone when the result is the same as before. Whenever the other React notes mention render and commit, they mean this sequence.
 
 ## Why Not Use a General Tree Diff
 
 The general algorithm for finding the exact minimal difference between two trees is **O(n^3)**. With 1000 nodes, that's on the order of a billion operations. Running this on every render is impractical.
 
-So React gave up exactness and accepted **two assumptions (heuristics)** to cut it down to O(n). The trade-off is that when these assumptions are violated, React can behave "less than ideally" — and this is the root of the key-related accidents that come up later.
+So React gave up exactness and accepted **two assumptions (heuristics)** to cut it down to O(n). The trade-off is that when these assumptions are violated, React may rebuild more than it needs to or match up the wrong pair. This is the root of the key accident that comes up later.
 
 ### Heuristic 1: If the Type Differs, Throw the Whole Thing Away
 
@@ -108,62 +109,60 @@ When comparing a list of siblings under the same parent, React matches them by *
 
 So React requires a `key` for each sibling. A key is the **ID card** that tells React "which item from the previous render is this the same entity as."
 
-```jsx
-{
-  items.map(item => (
-    <Row key={item.id} item={item} /> // pin identity by id
-  ));
-}
-```
-
 ## The Accident That Happens When You Use index as key
 
-Once you properly understand the role of key, you can reproduce in code why using index as key is dangerous.
+Here is a todo list with an input for a note on every row, and a button that removes the first row.
 
 ```jsx
+const initialTodos = [
+  { id: 'milk', text: 'Buy milk' },
+  { id: 'clean', text: 'Clean up' },
+  { id: 'run', text: 'Exercise' },
+];
+
 function TodoList() {
-  const [todos, setTodos] = useState(['Buy milk', 'Clean up', 'Exercise']);
+  const [todos, setTodos] = useState(initialTodos);
 
   return (
-    <ul>
-      {todos.map((todo, i) => (
-        // (anti-pattern) key as index — identity is tied to "position"
-        <li key={i}>
-          <input defaultValue={todo} /> {/* the value the user typed lives in the DOM */}
-        </li>
-      ))}
-    </ul>
+    <>
+      <button onClick={() => setTodos(todos.slice(1))}>Remove first</button>
+      <ul>
+        {todos.map((todo, i) => (
+          // (anti-pattern) key as index — identity is tied to "position"
+          <li key={i}>
+            {todo.text} <input placeholder="Note" /> {/* what the user types lives in the DOM */}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 ```
 
-Suppose on the current screen you've typed a different note into each of the three input fields. Now you delete the first item.
+Type Note A, Note B, and Note C into the three rows, then remove the first row. The notes on the remaining two rows depend on the key.
 
-```
-Before delete (key is index)   After delete
-key 0 → input "Note A"         key 0 → input "Note A"  ← unchanged!?
-key 1 → input "Note B"         key 1 → input "Note B"  ← unchanged!?
-key 2 → input "Note C"         (no key 2 → input removed)
-```
+| Todo     | Original note | `key={i}`  | `key={todo.id}` |
+| -------- | ------------- | ---------- | --------------- |
+| Clean up | Note B        | **Note A** | Note B          |
+| Exercise | Note C        | **Note B** | Note C          |
 
-Intuitively, "Note A should disappear entirely and B, C should shift up." But because the key is the index, from React's point of view **key 0/1 are still there and only key 2 disappeared**. So the positions shifted up by one, but the input values (state) stayed in place, and the result is that **Note C disappears and A and B get attached to the wrong items.**
+"Buy milk" and Note A should disappear together. But with the index as key, React sees that **keys 0 and 1 are still there and only key 2 is gone.** So it removes the third row's DOM and just rewrites the todo text in the two that remain. The inputs stay where they were, and the notes end up on the wrong todos.
+
+Switch to `key={todo.id}` and React removes exactly the row whose id disappeared, and each note follows its owner. In lists, the difference shows up when there is reordering, insertion, or deletion.
+
+## Keys Are Useful Outside Lists Too
+
+When a key changes, React treats the component in that spot as a new one and starts its state over. If you want to clear a draft when the profile changes, write this.
 
 ```jsx
-// (correct approach) a stable identifier as key
-{
-  todos.map(todo => (
-    <li key={todo.id}>
-      <input defaultValue={todo.text} />
-    </li>
-  ));
-}
+<ProfileForm key={userId} userId={userId} />
 ```
 
-Switch to `key={todo.id}` and React removes precisely "the item whose id disappeared." **Keys only truly matter in lists with reordering, insertions, or deletions**, and in those cases using index causes state to get reattached to a different item. The deeper workings of this state preservation/migration mechanism are covered in [[react-state-batching-and-rerender]].
+Without the `key`, the draft stays even after you move to another person's profile. The same type is in the same spot, so React sees the same component.
 
 ## When the Type Is the Same: Update and Recurse
 
-Only when the type is the same does React start saving work.
+Only when the type and key are the same does React start saving work.
 
 | Comparison result   | What React does                                               |
 | ------------------- | ------------------------------------------------------------- |
@@ -176,7 +175,7 @@ Only when the type is the same does React start saving work.
 <li className="row" />     →     <li className="row active" />
 ```
 
-Thanks to this "if the type is the same, keep the instance" rule, even when the same component re-renders, the values held in `useState` survive. Even if the parent renders 100 times, as long as the child component's type and position stay the same, that state is preserved.
+Thanks to this rule, values held in `useState` survive when the same component re-renders. Even if the parent renders 100 times, as long as the child component's type and position stay the same, that state is preserved.
 
 ## Common Misconceptions
 
@@ -184,22 +183,14 @@ Thanks to this "if the type is the same, keep the instance" rule, even when the 
 Reality: the diff itself isn't free either. Building a new tree and comparing it on every render has a cost. Carefully hand-optimized imperative code (touching only the one spot that changed) is often faster. The value of the Virtual DOM isn't "top speed" but **"it's fast enough even when you write declaratively."**
 
 **Misconception 2: "The Virtual DOM is a copy of the real DOM."**
-Reality: it's not a copy of the real DOM — it's a lightweight tree of JS objects that describes the JSX we returned. It's far smaller than the real DOM and has no side effects like layout or paint at all.
-
-**Misconception 3: "key is just something you add to silence the warning."**
-Reality: key is React's only clue for judging the identity of siblings. Use it wrong and you create a real bug where state gets attached to the wrong item. It's a matter of correctness, not a warning.
-
-**Misconception 4: "The diff draws the screen directly."**
-Reality: the diff (reconciliation) only computes "what to change"; reflecting it in the real DOM (commit) is a separate phase. Separating these two and making the work splittable and interruptible is the core of [[react-fiber-architecture]].
+Reality: it's not a copy of the real DOM. It's a lightweight tree of JS objects that describes the JSX we returned. It's far smaller than the real DOM and has no side effects like layout or paint at all.
 
 ## Check Yourself
 
-- When we say DOM manipulation is expensive, what's the truly expensive stage — node creation, or what comes after it?
 - What function call does the JSX `<li>Younha</li>` convert into, and into what shape of JS object?
-- A general tree diff is O(n^3); with which two assumptions did React cut it down to O(n)?
-- When the node type at the same position changes from `div` to `span`, what happens to the inner component's state? Why?
+- Why can a component re-render while the DOM stays the same?
+- When the node type at the same position changes from `div` to `span`, what happens to the inner component's state?
 - When you delete the first item in a list, what accident occurs if you use index as key? Why doesn't it occur if you use id?
-- Why is "it's fast because it's the Virtual DOM" not quite accurate?
 
 ## Related Notes
 
@@ -210,7 +201,7 @@ Reality: the diff (reconciliation) only computes "what to change"; reflecting it
 
 ## References
 
-- [Reconciliation — React official docs (legacy)](https://legacy.reactjs.org/docs/reconciliation.html)
 - [Preserving and Resetting State — react.dev](https://react.dev/learn/preserving-and-resetting-state)
 - [Rendering Lists: keeping list items in order with key — react.dev](https://react.dev/learn/rendering-lists)
 - [Render and Commit — react.dev](https://react.dev/learn/render-and-commit)
+- [Reconciliation — React official docs (legacy)](https://legacy.reactjs.org/docs/reconciliation.html)

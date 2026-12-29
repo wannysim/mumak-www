@@ -1,90 +1,107 @@
 ---
 title: 'The Two Faces of the typescript Package: Compiler and Library'
 created: '2026-07-10'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['typescript', 'compiler', 'tooling', 'frontend']
 ---
 
-`tsc` is a command, so why does Next.js load typescript with `require()`? Up to TS 5.x the typescript package was a compiler and a library at the same time, and TS 7 closed the library door - which is why ecosystem tools broke in a row. This note lays out that structure.
+`tsc` is a command, so why do some tools load typescript with `require()`? Because for a long time the typescript package was a compiler and a library at the same time. TS 7 changed that structure and left tools stuck for a while, until 7.1 opened a new way in.
 
-## What does "a compiler that is also a library" mean?
+> One-line summary: **Up to 6.0 you mounted the compiler inside your own process, 7.0 closed that door, and since 7.1 you talk to a compiler running in the process next door.**
 
-The compiler up to TS 5.x was a huge pile of functions written in JavaScript.
-That meant there were two doors into it.
+| Version   | Built in | To call it from code                                |
+| --------- | -------- | --------------------------------------------------- |
+| up to 6.0 | JS       | load it into your process with `require()`          |
+| 7.0       | Go       | no official way; run `tsc` and read its output      |
+| 7.1       | Go       | ask the process next door through `typescript/sync` |
 
-**Door 1 - the CLI.** Typing `tsc --noEmit` in a terminal. The usage everyone knows.
-The `tsc` command itself is actually a thin shell that just calls the library below.
+## Up to 6.0: there were two doors
 
-**Door 2 - the library.** Since the compiler body is JS code, any other JS program
-could pull it into its own process and call it like a function.
+The compiler up to 6.0 was a huge pile of functions running as JavaScript. That meant there were two doors into it.
+
+**Door 1 - the CLI.** Typing `tsc --noEmit` in a terminal. The usage everyone knows. The `tsc` command itself is a thin shell that calls the same compiler functions as the library below.
+
+**Door 2 - the library.** Since the compiler body is JS code, any other JS program could pull it into its own process and call it like a function.
 
 ```js
-const ts = require('typescript'); // the whole compiler arrives as an object
+// the whole compiler arrives as an object
+const ts = require('typescript');
 
-const program = ts.createProgram(['app.ts'], compilerOptions);
+const program = ts.createProgram(['app.ts'], {
+  strict: true,
+});
 const errors = ts.getPreEmitDiagnostics(program);
-// errors = type errors as an array of JS objects.
-// File, line number, message - all structured data.
 ```
+
+`errors` is an array of JS objects, one per type error. File, position, and message are all structured data.
 
 ## Why did tools choose door 2?
 
 The CLI emits text; the library hands you data. That difference matters.
 
-Through door 2 you receive errors not as "pass/fail" but as structured data -
-so you can print them in your own style, parse tsconfig and inject defaults,
-and wire the incremental cache into your own build pipeline.
-Far more precise integration than parsing text output.
+Through door 2 a tool can print errors in its own style, parse tsconfig and fill in defaults, and wire the incremental cache into its own build. A tool like typescript-eslint, which has to ask "what is the type of this variable?", can't be built on text output at all.
 
-That's why the ecosystem's core tools all stand on door 2:
+That's why Next.js's build-time type check, typescript-eslint, ts-jest, and older versions of knip all stood on door 2.
 
-- **Next.js** - runs type checking inside `next build` via `ts.createIncrementalProgram`
-- **typescript-eslint** - lint rules query type information
-- **ts-jest** - TS transforms at test time
-- **knip** - uses the type graph for dead-code detection
+## 7.0: door 2 closed
 
-## What did TS 7 change?
+TS 7 ports the same compiler to Go and ships it as a machine-code executable. It still reads .ts files, checks types, and emits errors. The official announcement puts full builds at typically 8 to 12 times faster.
 
-TS 7 (tsgo) rewrites the same compiler logic in Go and ships it as a
-machine-code executable. It does exactly the same job: read .ts files,
-resolve tsconfig, check types, emit errors.
-But an executable only has door 1 (the CLI).
+But a Node process has no way to swallow a Go executable via `require()`. In TS 7, `require('typescript')` gives you version numbers and nothing else. There is no `ts.createProgram`.
 
-There is no way for a Node process to swallow a Go binary via `require()`.
-It's machine code, not JS functions - there is no `ts.createProgram` to call.
-All you can do is run it as a separate process and read the results from outside.
+By analogy: the old typescript was an engine sold as a part. Tools like Next mounted that engine directly onto their own chassis (the build process). TS 7 made the same engine stronger but only sells it as a finished car. You can drive it alongside yours, but you can't mount it anymore.
+
+7.0 did include a new API under the name `typescript/unstable/*`, but the announcement said a proper API would come in 7.1 and told people to install 6.0 side by side until then.
+
+## 7.1: a new door to the process next door
+
+In 7.1, released in December 2026, the new API settled in as `typescript/sync` and `typescript/async`. The same job as the 6.0 code above looks like this.
 
 ```js
-spawn('tsc', ['--noEmit']); // run it, read the text output - that's all
+import { API } from 'typescript/sync';
+
+// starts a tsc process next door
+using api = new API();
+using program = api.createProgram(['app.ts'], {
+  strict: true,
+});
+const errors = program.getSemanticDiagnostics();
+// [{ code: 2322, text: "Type 'string' ...",
+//    fileName: '/.../app.ts', pos: 6, ... }]
 ```
 
-|                       | Before (TS 5.x)           | TS 7 (tsgo)           |
-| --------------------- | ------------------------- | --------------------- |
-| Identity              | Compiler (written in JS)  | Same compiler (Go)    |
-| Run as CLI            | Yes                       | Yes (4-10x faster)    |
-| Embed via `require()` | Yes - the door tools used | No - the door is gone |
+Structured data is back. Three things are different.
 
-By analogy: the old typescript was an engine sold as a part.
-Tools like Next mounted that engine directly onto their own chassis (the build process).
-TS 7 made the same engine stronger but only sells it as a finished car.
-You can drive it alongside yours - but you can't mount it anymore.
+- **The compiler still runs in another process.** `new API()` starts `tsc` as a child process and trades questions and answers with it. You haven't mounted the engine; you're on the radio with the car next to you.
+- **You have to close it when you're done.** Results stay in memory on the Go side, where JS's garbage collector can't clean them up. Declare them with `using` and they are released when the block ends. You can also call `program.dispose()` and `api.close()` yourself.
+- **It isn't shaped like 6.0's `ts.*`.** Some names look alike, but it isn't a drop-in replacement. In the code above, `ts.getPreEmitDiagnostics` became `program.getSemanticDiagnostics`, and syntax errors come separately from `getSyntacticDiagnostics`.
 
-## So how will tools integrate going forward?
+`typescript/async` does the same work with `await`. `typescript/wasm`, which runs in the browser, is still experimental.
 
-Microsoft knows about this and is building a new API under the
-`typescript/unstable/*` exports. But it's not embedding - it's IPC with a
-neighboring process, incompatible with the old API, and unstable by name.
+## Where the tools are now
 
-So this is a transition period. The tools standing on door 2 (Next, knip,
-ts-jest, typescript-eslint) each have to migrate to "spawn mode" or the new
-IPC API, and until they do, bumping the typescript dependency to 7 breaks them.
-That's why the gate for TS 7 migration is your toolchain, not your code.
+Each tool solved the same problem its own way. This is the state at the end of December 2026.
 
-How this structure actually blows up - verified by reading Next.js internals -
-is in [Benchmarking TypeScript 7 and the Next.js migration attempt](/en/articles/typescript-7-nextjs-migration.mdx),
-along with the sidecar pattern that captures the gains today.
+- **Next.js**: runs `tsc` instead of calling the library. In 16.5 this mode (`experimental.useTypeScriptCli`) is the default, so `next build` works with `typescript` at 7.
+- **knip**: v6 removed TypeScript altogether and moved to oxc. Not affected.
+- **typescript-eslint**: still needs 6 or older installed as `typescript`. You can install 7.1 next to it under the alias `@typescript/native` and turn it on with an experimental option.
+- **ts-jest**: supports `typescript <7`.
+
+So the thing to check before moving `typescript` to 7 is your **toolchain**, not your code. If even one tool still stands on door 2, keep `typescript` at 6 and install 7 under another name just for type checking.
+
+The monorepo this blog lives in went through the same steps. In July only type checking ran on 7; now `typescript` itself is 7.1. One app, whose version is set by the Expo SDK, is still on 6.0.
+
+How this structure actually blew up at the time of 7.0 is in [Benchmarking TypeScript 7 and the Next.js migration attempt](/en/articles/typescript-7-nextjs-migration.mdx). That article's conclusion that Next.js was blocked is from July; it no longer holds.
 
 ## Related notes
 
 - [[js-v8-under-the-hood|Inside the V8 Engine]] - where the performance gap between "a program written in JS" and "a native binary" comes from
+
+## References
+
+- [Announcing TypeScript 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/)
+- [Announcing TypeScript 7.0](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
+- [typescript-eslint - Dependency Versions](https://typescript-eslint.io/users/dependency-versions)
+- [Knip v6](https://knip.dev/blog/knip-v6)

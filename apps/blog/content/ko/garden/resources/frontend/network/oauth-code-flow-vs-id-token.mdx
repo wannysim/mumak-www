@@ -1,6 +1,7 @@
 ---
 title: 'Authorization Code와 ID Token: 로그인할 때 무엇을 백엔드에 보내야 하나'
 created: '2026-06-11'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['frontend', 'network', 'security', 'oauth', 'oidc', 'auth']
@@ -16,38 +17,28 @@ tags: ['frontend', 'network', 'security', 'oauth', 'oidc', 'auth']
 
 ## 비유로 먼저 잡기
 
-**Authorization Code는 교환권**이다.
+**Authorization Code는 교환권**이고, **ID Token은 신분 증명서**다.
 
-```
-provider가 브라우저/앱에 짧은 교환권(code)을 준다
-→ 내 서버나 앱이 token endpoint에 가서
-→ 진짜 토큰(access/id/refresh)으로 바꾼다
-```
+|         | 교환권 (Authorization Code)             | 신분증 (ID Token)                         |
+| ------- | --------------------------------------- | ----------------------------------------- |
+| 받는 것 | 짧게 사는 1회용 `code`                  | "이 사용자는 `sub=123`"이라고 서명된 JWT  |
+| 할 일   | token endpoint에서 진짜 토큰으로 바꾼다 | 백엔드가 공개키로 서명과 claim을 검증한다 |
+| 결과    | access·id·refresh token                 | 우리 서비스의 세션                        |
 
 교환권 자체는 짧게 살고, 한 번 쓰면 끝난다. 진짜 토큰은 token endpoint라는 뒷문(back-channel)에서 받는다. 그래서 토큰이 URL이나 브라우저 히스토리를 덜 지난다.
 
-**ID Token은 신분 증명서**다.
-
-```
-provider가 "이 사용자는 sub=123이다"라는 서명된 증명서(id_token)를 준다
-→ 백엔드가 공개키로 서명과 claim을 검증한다
-→ 우리 서비스 세션/토큰을 발급한다
-```
-
-ID Token은 이미 결과물이다. "이 사용자가 누구인가"를 담은 서명된 JWT다. 그러니 백엔드가 이걸 받는 순간 할 일은 token endpoint에 다시 교환하러 가는 게 아니라, **서명·`iss`·`aud`·`exp`·`nonce`를 검증**하는 것이다([[oidc-nonce-token-binding]]).
+ID Token은 이미 결과물이다. 그러니 백엔드가 이걸 받는 순간 할 일은 token endpoint에 다시 교환하러 가는 게 아니라, **서명·`iss`·`aud`·`exp`·`nonce`를 검증**하는 것이다([[oidc-nonce-token-binding]]).
 
 ## 보안적으로 뭐가 다른가
 
 가장 큰 차이는 **진짜 토큰이 프론트 채널에 얼마나 노출되느냐**다.
 
-| 기준              | Authorization Code + PKCE      | ID Token 전달                                |
-| ----------------- | ------------------------------ | -------------------------------------------- |
-| 프론트가 받는 것  | 짧고 1회용인 `code`            | 이미 서명된 `id_token`                       |
-| 백엔드 역할       | code를 token endpoint에서 교환 | ID Token을 검증하고 자체 세션 발급           |
-| 토큰 노출면       | 낮음. 토큰은 백채널에서 받음   | 상대적으로 큼. ID Token이 앱/프론트에 도착함 |
-| replay 방어       | code 1회성 + PKCE + state      | 서명/claim 검증 + **nonce 필수**             |
-| refresh token     | 서버/BFF에서 다루기 좋음       | SDK가 안 주면 보통 별도 처리 어려움          |
-| provider API 호출 | access token을 받아 호출 가능  | ID Token만으로는 resource API 호출 불가      |
+| 기준              | Authorization Code + PKCE     | ID Token 전달                                |
+| ----------------- | ----------------------------- | -------------------------------------------- |
+| 토큰 노출면       | 낮음. 토큰은 백채널에서 받음  | 상대적으로 큼. ID Token이 앱/프론트에 도착함 |
+| replay 방어       | code 1회성 + PKCE + state     | 서명/claim 검증 + **nonce 필수**             |
+| refresh token     | 서버/BFF에서 다루기 좋음      | SDK가 안 주면 보통 별도 처리 어려움          |
+| provider API 호출 | access token을 받아 호출 가능 | ID Token만으로는 resource API 호출 불가      |
 
 Authorization Code 방식의 보안 감각은 이렇다. **브라우저나 앱에는 진짜 돈이 아니라 교환권만 들려준다.** 그리고 교환권을 진짜 돈으로 바꾸려면 `code_verifier`(PKCE)가 필요하다. code를 훔쳐도 verifier가 없으면 토큰으로 못 바꾼다.
 
@@ -58,9 +49,9 @@ ID Token 전달 방식의 보안 감각은 이렇다. **앱이 이미 서명된 
 요즘 표준 권고의 큰 방향은 명확하다.
 
 1. **Implicit Flow는 피한다.** 토큰을 URL fragment나 프론트 채널에 바로 싣는 방식은 낡은 방식이다.
-2. **Authorization Code + PKCE가 기본값이다.** 웹 SPA도, 모바일 public client도 이쪽이 현재 기본 권장선이다.
-3. **웹에서 백엔드가 있으면 BFF/server-side 쪽으로 간다.** 토큰을 브라우저 밖에 두고, 브라우저에는 httpOnly 세션 쿠키만 주는 구조가 더 견고하다([[access-refresh-token-pattern]]).
-4. **모바일 SDK 현실에서는 ID Token 전달도 흔하다.** Apple `identityToken`, Kakao OIDC `idToken`처럼 SDK가 code를 안 주는 경우가 있어서, 백엔드가 ID Token을 직접 검증하는 패턴이 실무적으로 자주 쓰인다.
+2. **Authorization Code + PKCE가 기본값이다.** RFC 9700(§2.1.1)은 SPA나 모바일 앱처럼 secret을 숨길 수 없는 public client에 PKCE를 **필수**로 정한다. 서버에 secret을 둔 클라이언트에도 권한다.
+3. **웹에서 백엔드가 있으면 BFF/server-side 쪽으로 간다.** 토큰을 브라우저 밖에 두고, 브라우저에는 httpOnly 세션 쿠키만 주는 구조가 더 견고하다([[access-refresh-token-pattern]]). RFC 10017(§6.1)도 업무용 앱이나 개인정보를 다루는 앱에는 BFF를 강하게 권한다.
+4. **모바일 SDK 현실에서는 ID Token 전달도 흔하다.** 카카오처럼 SDK가 code는 안 주고 `idToken`만 주는 경우가 있어서, 백엔드가 ID Token을 직접 검증하는 패턴이 실무적으로 자주 쓰인다.
 
 즉 트렌드를 한 문장으로 줄이면 이렇다.
 
@@ -85,18 +76,18 @@ ID Token 전달 방식의 보안 감각은 이렇다. **앱이 이미 서명된 
 
 다만 소셜 로그인 SDK를 쓰면 그림이 달라진다.
 
-| 앱 상황                                   | 선호                                                                           |
-| ----------------------------------------- | ------------------------------------------------------------------------------ |
-| 우리가 OAuth/OIDC 플로우를 직접 제어 가능 | **Authorization Code + PKCE**                                                  |
-| SDK가 `authorizationCode`를 제공          | code 교환 주체를 검토. 백엔드 교환은 redirect URI/client/PKCE 경계가 맞아야 함 |
-| SDK가 code를 안 주고 `idToken`만 제공     | 백엔드가 ID Token 검증(서명/`iss`/`aud`/`exp`/`nonce`)                         |
-| SDK가 nonce도 못 받음                     | 보안 트레이드오프를 문서화하고, 최소한 서명/`iss`/`aud`/`exp`는 엄격히 검증    |
+| 앱 상황                      | 선호                                 |
+| ---------------------------- | ------------------------------------ |
+| 플로우를 직접 제어할 수 있음 | **Authorization Code + PKCE**        |
+| SDK가 code도 줌(애플)        | code를 누가 교환할지 먼저 정한다     |
+| SDK가 `idToken`만 줌(카카오) | 백엔드가 ID Token을 검증한다         |
+| SDK가 nonce를 못 받음        | 나머지를 엄격히 검증하고 이유를 남김 |
 
-`authorizationCode`를 백엔드로 보낼 때는 "백엔드가 token endpoint에서 이 code를 정상 교환할 수 있는가"를 먼저 봐야 한다. PKCE를 썼다면 `code_verifier`를 누가 만들고 누가 보관했는지, redirect URI와 client 설정이 백엔드 교환과 맞는지도 함께 맞아야 한다. provider SDK마다 계약이 다르므로, "code가 있다 = 무조건 백엔드 교환"으로 단순화하면 안 된다.
+애플은 `identityToken`과 `authorizationCode`를 함께 준다. `authorizationCode`를 백엔드로 보낼 때는 "백엔드가 token endpoint에서 이 code를 정상 교환할 수 있는가"를 먼저 봐야 한다. PKCE를 썼다면 `code_verifier`를 누가 만들고 누가 보관했는지, redirect URI와 client 설정이 백엔드 교환과 맞는지도 함께 맞아야 한다. provider SDK마다 계약이 다르므로, "code가 있다 = 무조건 백엔드 교환"으로 단순화하면 안 된다.
 
-내가 카카오에서 마주친 게 마지막 두 줄이다. `@react-native-kakao` 네이티브 `login()`은 인가 코드를 노출하지 않았고, OIDC를 켜면 `idToken`은 줬다. 그래서 백엔드와 합의해 ID Token 검증 방식으로 갔다. 대신 nonce는 SDK가 못 받는 제약 때문에 의도적으로 생략했고, 그 이유를 코드 주석과 글에 남겼다([Expo 소셜 로그인 3부](/ko/blog/articles/expo-social-login-backend)).
+내가 카카오에서 마주친 게 마지막 두 줄이다. `@react-native-kakao`의 네이티브 `login()`은 인가 코드를 노출하지 않았고, OIDC를 켜면 `idToken`은 줬다. 그래서 백엔드와 합의해 ID Token 검증 방식으로 갔다. 대신 nonce는 SDK가 못 받는 제약 때문에 의도적으로 생략했고, 그 이유를 코드 주석과 글에 남겼다([Expo 소셜 로그인 3부](/ko/blog/articles/expo-social-login-backend)).
 
-반대로 Apple이나 Google처럼 nonce를 넣을 수 있으면 ID Token 방식에서도 nonce 검증을 붙이는 게 맞다. ID Token 방식의 핵심 약점이 replay/token injection인데, nonce가 그 방어선이기 때문이다.
+그 제약은 이제 없다. 2026년 7월에 나온 `@react-native-kakao/user` 2.4.6부터 네이티브 `login()`도 nonce를 받는다. 카카오든 애플이든 구글이든 nonce를 넣을 수 있으면 ID Token 방식에서도 nonce 검증을 붙이는 게 맞다. ID Token 방식의 핵심 약점이 replay/token injection인데, nonce가 그 방어선이기 때문이다.
 
 ## 선택 기준
 
@@ -115,10 +106,8 @@ ID Token 전달 방식의 보안 감각은 이렇다. **앱이 이미 서명된 
 
 ## 흔한 오해
 
-- **오해**: "Authorization Code와 ID Token은 둘 중 하나를 고르는 같은 레벨의 방식이다." → **실제**: Authorization Code는 플로우고, ID Token은 OIDC 결과물이다. 실무에서만 "code를 보낼지 idToken을 보낼지"처럼 보인다.
 - **오해**: "ID Token은 서명돼 있으니 code보다 항상 안전하다." → **실제**: 서명은 위조를 막을 뿐, 다른 흐름의 진짜 토큰 주입은 nonce 없이는 못 막는다.
 - **오해**: "Code 방식은 옛날 서버 방식이고 SPA/앱은 idToken 방식이 요즘 방식이다." → **실제**: 최신 권고는 오히려 SPA/앱도 Authorization Code + PKCE 쪽이다. ID Token 전달은 SDK 제약이 있을 때 실용적인 패턴이다.
-- **오해**: "ID Token을 우리 API access token처럼 쓰면 된다." → **실제**: ID Token은 인증 증명서다. 우리 API 호출용 토큰/세션은 백엔드가 별도로 발급해야 한다.
 - **오해**: "모바일은 앱이라 안전하니까 nonce 없어도 된다." → **실제**: 모바일도 토큰 replay/injection은 가능하다. provider/SDK가 nonce를 지원하면 검증해야 한다.
 
 ## 스스로 점검하기
@@ -140,7 +129,7 @@ ID Token 전달 방식의 보안 감각은 이렇다. **앱이 이미 서명된 
 ## 참고
 
 - [RFC 9700 — Best Current Practice for OAuth 2.0 Security](https://datatracker.ietf.org/doc/html/rfc9700)
-- [OAuth 2.0 for Browser-Based Apps (BCP draft)](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-browser-based-apps)
+- [RFC 10017 — OAuth 2.0 for Browser-Based Applications](https://datatracker.ietf.org/doc/html/rfc10017)
 - [OAuth 2.1](https://oauth.net/2.1/)
 - [OpenID Connect Core 1.0 — ID Token](https://openid.net/specs/openid-connect-core-1_0.html#IDToken)
 - [OAuth 2.0 for Native Apps — RFC 8252](https://datatracker.ietf.org/doc/html/rfc8252)

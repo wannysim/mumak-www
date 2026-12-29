@@ -111,8 +111,12 @@ const [product, reviews] = await Promise.all([fetchProduct(), fetchReviews()]);
 
 ```js
 const [product, reviews] = await Promise.all([
-  fetchProduct(), // 꼭 필요하다. 실패하면 바깥에서 에러 화면을 보여준다
-  fetchReviews().catch(() => null), // 없어도 된다. null이면 이 영역만 에러로 표시한다
+  // 꼭 필요하다.
+  // 실패하면 바깥에서 에러 화면을 보여준다.
+  fetchProduct(),
+  // 없어도 된다.
+  // null이면 이 영역만 에러로 표시한다.
+  fetchReviews().catch(() => null),
 ]);
 ```
 

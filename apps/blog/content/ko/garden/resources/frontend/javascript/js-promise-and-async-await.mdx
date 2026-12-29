@@ -1,6 +1,7 @@
 ---
 title: 'Promise와 async/await: 비동기 코드가 동기처럼 보이는 원리'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'promise', 'async']
@@ -27,19 +28,19 @@ getUser(1, (err, user) => {
 });
 ```
 
-문제는 들여쓰기가 아니라 **제어의 역전(inversion of control)**이다. "다음에 뭘 할지"를 `getUser`라는 남의 함수에 넘겨줬으니, 그 함수가 콜백을 두 번 부를지·안 부를지·동기로 부를지 나는 알 수 없다. 게다가 에러 처리가 `try/catch`로 묶이지 않고 `if (err)`로 콜백마다 흩어진다. Promise는 이 "결과를 받을 권리"를 콜백에 넘기는 대신 **하나의 객체로 돌려받자**는 발상이다.
+문제는 들여쓰기가 아니라 **제어의 역전**(inversion of control)이다. "다음에 뭘 할지"를 `getUser`라는 남의 함수에 넘겨줬으니, 그 함수가 콜백을 두 번 부를지·안 부를지·동기로 부를지 나는 알 수 없다. 게다가 에러 처리가 `try/catch`로 묶이지 않고 `if (err)`로 콜백마다 흩어진다. Promise는 이 "결과를 받을 권리"를 콜백에 넘기는 대신 **하나의 객체로 돌려받자**는 발상이다.
 
 ## Promise는 상태 머신이다 — 왜 불변인가
 
 Promise는 세 가지 상태 중 하나다.
 
-```
-                 resolve(value)
-            ┌──────────────────▶  fulfilled (성공)
- pending ───┤
- (미결정)   └──────────────────▶  rejected  (실패)
-                 reject(error)
-```
+| 상태        | 언제 되나                            | 갖는 것   |
+| ----------- | ------------------------------------ | --------- |
+| `pending`   | 처음 만들어졌을 때                   | 아직 없음 |
+| `fulfilled` | `resolve`에 일반 값을 넘겼을 때      | 값        |
+| `rejected`  | `reject`를 부르거나 안에서 던졌을 때 | 이유      |
+
+`resolve`에 다른 Promise를 넘기면 바로 `fulfilled`가 되지 않는다. 넘긴 Promise가 끝날 때까지 `pending`으로 남아 있다가 그 결과를 따라간다.
 
 핵심 설계 규칙: **`pending`에서 `fulfilled` 또는 `rejected`로 단 한 번만 전이하고, 한 번 결정(settled)되면 상태와 값이 영원히 바뀌지 않는다.**
 
@@ -52,7 +53,7 @@ Promise는 세 가지 상태 중 하나다.
 ```js
 const p1 = Promise.resolve(1);
 const p2 = p1.then(x => x + 1);
-console.log(p1 === p2); // false — 매번 새 Promise
+console.log(p1 === p2); // false
 ```
 
 그 새 Promise가 어떤 값으로 결정되는지는 콜백의 반환값에 따라 갈린다.
@@ -67,10 +68,12 @@ console.log(p1 === p2); // false — 매번 새 Promise
 
 ```js
 getUser(1)
-  .then(user => getPosts(user.id)) // Promise 반환 → 자동으로 기다림
+  // Promise를 반환하면 알아서 기다린다
+  .then(user => getPosts(user.id))
   .then(posts => getComments(posts[0].id))
   .then(comments => render(comments))
-  .catch(handle); // 어느 단계의 에러든 여기로
+  // 어느 단계의 에러든 여기로 온다
+  .catch(handle);
 ```
 
 ## Promise 콜백은 마이크로태스크다 — 이미 끝났어도 동기 실행 안 된다
@@ -105,29 +108,31 @@ f().then(v => console.log(v)); // 42
 ```js
 async function load() {
   console.log('1');
-  const user = await getUser(); // 여기서 "멈춘다"?
+  // 여기서 "멈춘다"?
+  const user = await getUser();
   console.log('3');
   return user;
 }
 console.log('0');
 load();
-console.log('2'); // 0 1 2 3 으로 출력된다
+console.log('2');
+// 출력: 0 → 1 → 2 → 3
 ```
 
-`console.log('2')`가 `'3'`보다 먼저 나온다. 스레드가 진짜 멈췄다면 불가능한 순서다. 실제로 일어나는 일은 이렇다. `await`를 만나면 함수 실행을 **그 지점에서 잘라서** 반환하고 제어권을 호출자에게 돌려준다. 나머지(`console.log('3')`부터 끝까지)는 `getUser()` 결과에 등록되는 **`.then` 콜백**이 된다. 대략 이렇게 변환된다고 생각하면 정확하다.
+`console.log('2')`가 `'3'`보다 먼저 나온다. 스레드가 진짜 멈췄다면 불가능한 순서다. 실제로 일어나는 일은 이렇다. `await`를 만나면 함수 실행을 **그 지점에서 잘라서** 반환하고 제어권을 호출자에게 돌려준다. 나머지(`console.log('3')`부터 끝까지)는 `getUser()` 결과에 등록되는 **`.then` 콜백**이 된다. 이렇게 바꿔 생각하면 된다.
 
 ```js
 function load() {
   console.log('1');
   return getUser().then(user => {
-    // ← await 이후 전부가 콜백 속으로
+    // await 이후가 전부 콜백 속으로
     console.log('3');
     return user;
   });
 }
 ```
 
-그래서 `await`는 "멈춤"이 아니라 **"나머지를 미래로 미루기"**다. 멘탈 모델로는 제너레이터가 정확하다. `yield`가 함수를 잠시 빠져나왔다가 다시 들어가게 해주듯, async 함수도 `await` 지점에서 빠져나왔다가 결과가 준비되면 그 지점부터 재개한다. 지역 변수와 위치를 보존했다 복원하는 것이지 스레드를 붙잡는 게 아니다. 이 "보존했다 복원하는" 발상은 클로저가 변수를 가두는 방식과 닮았다 — [[js-closure-and-scope]] 참고.
+그래서 `await`는 "멈춤"이 아니라 "**나머지를 미래로 미루기**"다. 멘탈 모델로는 제너레이터가 가깝다. `yield`가 함수를 잠시 빠져나왔다가 다시 들어가게 해주듯, async 함수도 `await` 지점에서 빠져나왔다가 결과가 준비되면 그 지점부터 재개한다. 지역 변수와 위치를 보존했다 복원하는 것이지 스레드를 붙잡는 게 아니다. 이 "보존했다 복원하는" 발상은 클로저가 변수를 가두는 방식과 닮았다 — [[js-closure-and-scope]] 참고.
 
 ## 에러 전파 — `try/catch`가 비동기에서 동작하는 이유
 
@@ -136,7 +141,8 @@ function load() {
 ```js
 try {
   setTimeout(() => {
-    throw new Error('!'); // 이 catch로 안 잡힌다
+    // 아래 catch로 안 잡힌다
+    throw new Error('!');
   }, 0);
 } catch (e) {
   /* 도달 못 함 */
@@ -148,7 +154,8 @@ async/await에서는 `await`한 Promise가 rejected면, 그 거부가 **`await` 
 ```js
 async function load() {
   try {
-    const user = await getUser(); // reject되면 여기서 throw로 전환
+    // reject되면 여기서 throw로 바뀐다
+    const user = await getUser();
     return user;
   } catch (e) {
     handle(e); // 동기 코드처럼 잡힌다
@@ -158,32 +165,59 @@ async function load() {
 
 `.then(...).catch(...)`로 흩어 쓰던 에러 처리가 동기 코드와 똑같은 모양으로 돌아온 것 — 이게 async/await가 가독성을 끌어올린 가장 큰 지점이다.
 
+자주 틀리는 지점이 하나 있다. `try` 안에서 `await` 없이 Promise를 그대로 반환하면 `catch`가 잡지 못한다.
+
+```js
+async function load() {
+  try {
+    // 실패해도 catch로 안 간다.
+    // return await getUser()는 잡힌다.
+    return getUser();
+  } catch (e) {
+    handle(e);
+  }
+}
+```
+
+거부가 throw로 되살아나는 곳은 `await` 지점이다. `await`가 없으면 `try` 블록은 Promise를 건네주고 이미 끝났고, 거부는 `load()`를 부른 쪽으로 넘어간다.
+
 ## 순차 await vs Promise.all — 의도치 않은 직렬화 함정
 
 깔끔해 보이지만 느린 코드를 보자. 셋은 서로 무관한 작업이다.
 
 ```js
 const a = await getA(); // 1초
-const b = await getB(); // 1초 — a가 끝난 뒤에야 시작
-const c = await getC(); // 1초
-// 총 3초. 그런데 셋은 서로 무관하다.
+const b = await getB(); // a가 끝나야 시작
+const c = await getC(); // b가 끝나야 시작
+// 1초씩 걸리면 모두 3초
 ```
 
 `await`를 줄줄이 쓰면 각 작업이 앞 작업의 완료를 기다린다. 서로 의존하지 않는 작업까지 **직렬로** 묶이는 함정이다. 동시에 출발시키려면 Promise를 먼저 만들고 한꺼번에 기다려야 한다.
 
 ```js
-const [a, b, c] = await Promise.all([getA(), getB(), getC()]);
-// 셋을 동시에 시작 → 가장 느린 하나만큼만 (약 1초)
+// 셋을 동시에 시작한다.
+// 가장 느린 하나만큼만 걸린다(약 1초).
+const [a, b, c] = await Promise.all([
+  getA(),
+  getB(), // a를 기다리지 않는다
+  getC(),
+]);
 ```
 
-규칙은 단순하다. **앞 결과가 다음 입력으로 필요하면 순차 `await`, 서로 무관하면 `Promise.all`.** 비슷한 조합 함수들을 정리하면 이렇다.
+규칙은 단순하다. **앞 결과가 다음 입력으로 필요하면 순차 `await`, 서로 무관하면 `Promise.all`.**
 
-| 함수                 | 언제 결정되나                           | 결과                       |
-| -------------------- | --------------------------------------- | -------------------------- |
-| `Promise.all`        | 하나라도 reject되면 즉시 reject         | 모두 성공 시 값 배열       |
-| `Promise.allSettled` | 전부 끝날 때 (성공/실패 무관)           | 각각의 상태 객체 배열      |
-| `Promise.race`       | 가장 먼저 결정된 하나 (성공이든 실패든) | 그 하나의 결과             |
-| `Promise.any`        | 가장 먼저 성공한 하나                   | 전부 실패면 AggregateError |
+여러 Promise를 묶는 함수는 `Promise.all`까지 넷이고, 하나가 실패했을 때의 동작이 다르다.
+
+| 함수         | 언제 끝나나          | 하나가 실패하면           |
+| ------------ | -------------------- | ------------------------- |
+| `all`        | 모두 성공했을 때     | 바로 실패한다             |
+| `allSettled` | 모두 끝났을 때       | 결과로 담고 계속 기다린다 |
+| `race`       | 하나라도 끝났을 때   | 그게 첫 번째면 실패한다   |
+| `any`        | 하나라도 성공했을 때 | 나머지를 기다린다         |
+
+받는 값도 다르다. `all`은 값 배열을, `allSettled`는 성공과 실패를 각각 적은 객체 배열을, `race`와 `any`는 값 하나를 준다. `any`는 모두 실패했을 때만 `AggregateError`로 실패한다.
+
+넷 다 **이미 시작한 작업을 멈추지는 않는다.** `all`이 0.5초에 실패해도 1초짜리 요청은 끝까지 가고 결과만 버려진다. 실패를 어떻게 나눠 받을지는 [[js-async-await-cheatsheet]]에 예제로 정리했다.
 
 ## await를 빼먹으면, 그리고 unhandled rejection
 
@@ -191,31 +225,29 @@ const [a, b, c] = await Promise.all([getA(), getB(), getC()]);
 
 ```js
 async function save() {
-  writeToDB(); // await 누락 — Promise를 버려버림
-  return 'done'; // DB 쓰기가 끝나기 전에 반환
+  writeToDB(); // await 누락
+  // 쓰기가 끝나기 전에 반환한다
+  return 'done';
 }
 ```
 
-`writeToDB()`가 던진 Promise를 아무도 받지 않았으니 실패해도 잡히지 않는다. rejected됐는데 처리할 `.catch`나 `try/catch`가 끝까지 없으면 **unhandled rejection**이다. 브라우저는 `window.onunhandledrejection`, Node.js는 `process.on('unhandledRejection')`으로 감지하며 최신 Node는 기본적으로 프로세스를 종료시킨다. "쓰고 버리는" Promise라도 의도한 거라면 명시적으로 `.catch`를 달아두는 편이 안전하다.
+`writeToDB()`가 돌려준 Promise를 아무도 받지 않았으니 실패해도 잡히지 않는다. rejected됐는데 처리할 `.catch`나 `try/catch`가 끝까지 없으면 **unhandled rejection**이다. 브라우저는 `window.onunhandledrejection`, Node.js는 `process.on('unhandledRejection')`으로 감지하며 최신 Node는 기본적으로 프로세스를 종료시킨다. "쓰고 버리는" Promise라도 의도한 거라면 명시적으로 `.catch`를 달아두는 편이 안전하다.
 
 ## 흔한 오해
 
-- **오해: `await`는 스레드를 멈춘다.** → 멈추지 않는다. 함수를 그 지점에서 잘라 나머지를 마이크로태스크로 미루고 제어권은 즉시 호출자에게 돌아간다. JS는 단일 스레드라 진짜 멈추면 아무것도 못 한다.
-- **오해: 이미 fulfilled된 Promise의 `.then`은 바로 실행된다.** → 항상 다음 마이크로태스크로 미뤄진다. 실행 시점이 섞이는 Zalgo를 막기 위한 일관성 보장이다.
-- **오해: async/await는 Promise보다 빠르거나 다른 메커니즘이다.** → 같은 Promise 위에 얹은 문법 설탕이다. `await`는 `.then` 등록으로 환원된다.
-- **오해: `await`를 여러 줄 쓰는 게 항상 자연스럽다.** → 서로 무관한 작업을 순차 `await`하면 의도치 않게 직렬화되어 느려진다. 독립 작업은 `Promise.all`로 묶는다.
+- **"async/await는 Promise보다 빠르거나 다른 메커니즘이다."** 같은 Promise 위에 얹은 문법 설탕이다. `await`는 `.then` 등록으로 바꿔 쓸 수 있다.
+- **"`Promise.all`이 실패하면 나머지 요청도 취소된다."** 결과만 버려진다. 정말 중단하려면 `AbortController`가 필요하다.
 
 ## 스스로 점검하기
 
-- `console.log('A'); Promise.resolve().then(() => console.log('B')); console.log('C');`의 출력 순서와 그 이유를 설명할 수 있는가?
-- Promise를 "한 번 결정되면 불변"으로 설계한 이유는 무엇이고, "이미 fulfilled여도 콜백을 동기 실행하지 않는다"는 왜 중요한가(Zalgo)?
-- `.then`이 새 Promise를 반환한다는 사실이 체이닝과 어떤 관계가 있는가? 콜백이 값/Promise/throw를 했을 때 각각 다음 Promise는 어떻게 되는가?
-- `await`를 `.then` 콜백 등록으로 바꿔 설명할 수 있는가? 왜 "멈추는 것처럼 보이는" 것이 착시인가?
-- 순차 `await`와 `Promise.all`을 언제 각각 써야 하는가? `all`/`allSettled`/`race`/`any`의 차이는?
+- 이미 `fulfilled`인 Promise에 붙인 `.then` 콜백도 왜 바로 실행되지 않는가(Zalgo)?
+- 콜백이 값을 돌려줄 때, Promise를 돌려줄 때, throw할 때 다음 Promise는 각각 어떻게 되는가?
+- `return getUser()`와 `return await getUser()`는 `try` 안에서 무엇이 다른가?
 
 ## 함께 보기
 
 - [[js-event-loop]]
+- [[js-async-await-cheatsheet]]
 - [[js-closure-and-scope]]
 - [[frontend-javascript]]
 

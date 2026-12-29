@@ -1,7 +1,7 @@
 ---
 title: '브라우저 렌더링 파이프라인'
 created: '2026-02-06'
-updated: '2026-05-19'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-browser'
 tags: ['browser', 'performance', 'frontend', 'rendering']
@@ -9,83 +9,84 @@ tags: ['browser', 'performance', 'frontend', 'rendering']
 
 프론트엔드 개발자라면 반드시 알아야 하는 브라우저가 화면을 그리는 과정.
 
+> 한 줄 요약: **화면은 Layout → Paint → Composite 순서로 그려지고, 앞 단계를 건드릴수록 할 일이 많다. `transform`과 `opacity` 애니메이션은 마지막 단계만 다시 하므로 부드럽다.**
+
 ## Critical Rendering Path
 
-HTML을 받아서 픽셀로 그리기까지의 과정:
+HTML을 받아 픽셀로 그리기까지는 이렇게 흘러간다.
 
-```
-HTML → DOM → CSSOM → Render Tree → Layout → Paint → Composite
-```
+1. HTML을 읽어 **DOM**을 만든다.
+2. CSS를 읽어 **CSSOM**을 만든다. DOM과는 따로 만들어진다.
+3. 둘을 합쳐 **Render Tree**를 만든다.
+4. **Layout**: 위치와 크기를 계산한다.
+5. **Paint**: 색, 글자, 그림자를 칠한다.
+6. **Composite**: 칠해 둔 레이어를 겹쳐 한 화면으로 만든다.
 
 ### 1. 파싱 (Parsing)
 
-**DOM 트리 생성**: HTML을 파싱하여 Document Object Model 생성
+아래 HTML과 CSS는 각각 DOM과 CSSOM이 된다.
 
 ```html
 <body>
-  <div class="container">
-    <p>Hello</p>
-  </div>
+  <p>안녕</p>
+  <p class="hidden">숨은 글</p>
 </body>
 ```
 
-**CSSOM 트리 생성**: CSS를 파싱하여 CSS Object Model 생성
-
 ```css
-.container {
-  width: 100%;
-}
 p {
   color: black;
 }
+.hidden {
+  display: none;
+}
 ```
+
+DOM에는 `<p>`가 둘 다 들어 있다. CSSOM에는 "`p`는 검은색", "`.hidden`은 표시하지 않음"이라는 규칙이 들어 있다.
 
 ### 2. Render Tree
 
-DOM + CSSOM을 결합하여 **실제로 화면에 그려질 요소**만 포함하는 트리 생성.
+DOM과 CSSOM을 합쳐 **실제로 화면에 그릴 요소**만 남긴다. 위 예제에서는 "안녕"만 남는다.
 
-- `display: none` 요소는 제외됨
-- `visibility: hidden` 요소는 포함됨 (공간 차지)
+- `display: none` 요소는 빠진다.
+- `visibility: hidden` 요소는 남는다. 보이지 않아도 자리를 차지하기 때문이다.
 
 ### 3. Layout (Reflow)
 
-각 요소의 **정확한 위치와 크기**를 계산한다.
-
-- viewport 크기 기준으로 % 값 계산
-- 박스 모델 계산 (margin, padding, border)
-- 상대적 위치 계산
+각 요소의 **정확한 위치와 크기**를 계산한다. `width: 50%` 같은 값이 여기서 픽셀이 된다.
 
 **비용이 큰 작업**이다. 한 요소가 바뀌면 자식, 형제, 부모까지 영향을 줄 수 있다.
 
 ### 4. Paint
 
-계산된 레이아웃을 **실제 픽셀**로 그린다.
-
-- 배경색, 테두리, 그림자
-- 텍스트, 이미지
-- z-index에 따른 레이어 순서
+계산된 자리에 배경색, 테두리, 그림자, 글자, 이미지를 칠한다. 화면 전체를 한 장에 칠하지 않고 여러 **레이어**에 나눠 칠하기도 한다.
 
 ### 5. Composite
 
-여러 **레이어를 합성**하여 최종 화면을 만든다.
+레이어를 순서대로 겹쳐 최종 화면을 만든다. GPU가 이 일을 돕는다.
 
-- `transform`, `opacity` 등은 별도 레이어로 승격됨
-- GPU가 레이어 합성을 담당
+어떤 요소가 자기만의 레이어를 갖는지는 브라우저가 정한다. `transform`이나 `opacity`가 **애니메이션 중인** 요소, `will-change: transform`이나 `translateZ(0)`를 준 요소가 대표적이다. `transform: translateX(10px)`처럼 값만 준 멈춰 있는 요소는 보통 따로 레이어를 갖지 않는다. 레이어는 하나마다 메모리를 쓴다.
 
-## 성능 관점
+## 성능 관점: 무엇을 바꾸면 어디부터 다시 하나
 
-각 단계를 트리거하는 CSS 속성이 다르다:
+| 바꾼 속성                        | 다시 하는 단계             |
+| -------------------------------- | -------------------------- |
+| `width`, `height`, `left`, `top` | Layout → Paint → Composite |
+| `background-color`               | Paint → Composite          |
+| `transform`, `opacity`           | Composite                  |
 
-| 속성               | Layout | Paint | Composite |
-| ------------------ | ------ | ----- | --------- |
-| `width`, `height`  | O      | O     | O         |
-| `background-color` | -      | O     | O         |
-| `transform`        | -      | -     | O         |
-| `opacity`          | -      | -     | O         |
+마지막 줄은 그 요소가 자기 레이어를 갖고 있을 때의 이야기다. 애니메이션 중이면 브라우저가 알아서 레이어를 만들어 준다.
 
 **핵심**: 애니메이션에는 `transform`과 `opacity`만 사용하라.
 
-자세한 내용은 [CSS 애니메이션 성능 최적화](/ko/articles/css-animation-performance.mdx) 참고.
+이유는 단계 수만이 아니다. **일하는 스레드가 다르다.**
+
+- Layout은 **메인 스레드**가 한다. JavaScript도 여기서 돈다. 그래서 무거운 JS가 도는 동안 `left`로 움직이던 상자는 멈춘다.
+- Composite는 **합성 스레드**(compositor thread)가 한다. CSS 애니메이션이나 트랜지션으로 `transform`을 움직이면, 메인 스레드가 바빠도 상자는 계속 움직인다.
+
+JS로 매 프레임 `element.style.transform`을 바꾸면 그 코드는 메인 스레드에서 돈다. Layout은 건너뛰지만, 메인 스레드가 막히면 함께 멈춘다.
+
+progress bar를 `width`에서 `transform`으로 바꾼 실제 사례는 [CSS 애니메이션 성능 최적화](/ko/articles/css-animation-performance.mdx)에 있다.
 
 ## Layout을 트리거하는 것들
 
@@ -94,16 +95,26 @@ DOM + CSSOM을 결합하여 **실제로 화면에 그려질 요소**만 포함�
 - 위치 변경 (`top`, `left`, `position`)
 - 폰트 변경
 - 창 크기 변경
-- **offsetWidth, scrollTop 등 읽기** (강제 동기 레이아웃)
+- 스타일을 바꾼 **직후에** `offsetWidth`, `scrollTop` 등을 읽기 (강제 동기 레이아웃)
+
+브라우저는 원래 변경을 모아 두었다가 한 번에 Layout을 한다. 그런데 바꾸자마자 크기를 물어보면, 정확한 값을 답하려고 그 자리에서 Layout을 해야 한다.
 
 ## 최적화 팁
 
-1. **DOM 조작 최소화**: 여러 변경을 한 번에 적용 (DocumentFragment, classList)
-2. **강제 동기 레이아웃 피하기**: 스타일 변경 후 즉시 레이아웃 속성 읽지 않기
-3. **will-change 활용**: 브라우저에게 변경 예정 힌트 제공
-4. **transform으로 애니메이션**: GPU 가속 활용
+1. **읽기와 쓰기를 섞지 않는다.** 크기를 먼저 다 읽고, 그다음에 스타일을 바꾼다.
+2. **움직임은 `transform`으로 만든다.** `left` 대신 `translateX`, `width` 대신 `scaleX`.
+3. **`will-change`는 마지막 수단이다.** 실제로 느린 것을 확인한 뒤, 필요한 동안에만 붙인다. 여기저기 붙이면 레이어가 늘어 메모리만 쓴다.
+
+## 함께 보기
+
+- [[browser-script-loading]]
+- [[js-event-loop]]
+- [[core-web-vitals]]
 
 ## 참고
 
-- [Rendering Performance - web.dev](https://web.dev/rendering-performance/)
-- [CSS Triggers](https://csstriggers.com/)
+- [Rendering performance - web.dev](https://web.dev/articles/rendering-performance)
+- [Stick to compositor-only properties and manage layer count - web.dev](https://web.dev/articles/stick-to-compositor-only-properties-and-manage-layer-count)
+- [Avoid large, complex layouts and layout thrashing - web.dev](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing)
+- [Inside look at modern web browser (part 3) - Chrome for Developers](https://developer.chrome.com/blog/inside-browser-part3)
+- [will-change - MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/will-change)

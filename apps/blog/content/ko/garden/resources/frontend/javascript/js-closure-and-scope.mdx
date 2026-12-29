@@ -1,6 +1,7 @@
 ---
 title: '클로저와 렉시컬 스코프: 함수가 기억을 가지는 이유'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'closure', 'scope']
@@ -42,20 +43,14 @@ outer(); // 'global'
 
 이 `outer` 포인터가 핵심이다. 그리고 이 포인터는 함수가 **정의되는 순간** "내가 적힌 자리의 바깥 환경"으로 고정된다. 호출될 때 정해지는 게 아니다. 렉시컬 스코프가 코드를 따른다는 말의 실체가 바로 이 포인터다.
 
-```
-inner 의 렉시컬 환경
-┌───────────────────────────┐
-│ 환경 레코드: { }           │
-│ outer ──────────┐         │
-└─────────────────┼─────────┘
-                  ▼
-전역 렉시컬 환경
-┌───────────────────────────┐
-│ 환경 레코드: { x: 'global',│
-│   outer, inner }          │
-│ outer ──► null            │
-└───────────────────────────┘
-```
+위 예제의 두 환경을 적으면 이렇다.
+
+| 환경             | 담긴 것                         | `outer` 포인터 |
+| ---------------- | ------------------------------- | -------------- |
+| `inner()`의 환경 | 없음                            | 전역 환경      |
+| 전역 환경        | `x`, 함수 `outer`, 함수 `inner` | `null` (끝)    |
+
+`inner()`의 환경에는 `x`가 없으니 포인터를 따라 전역으로 가고, 거기서 `'global'`을 찾는다. 함수 `outer()`의 환경은 이 길에 없다.
 
 ## 스코프 체인: 못 찾으면 outer를 따라 올라간다
 
@@ -74,7 +69,9 @@ function f() {
 f();
 ```
 
-`g` 안에서 `a`를 찾는 과정: `g`의 레코드(없음) → `f`의 레코드(없음) → 전역 레코드(`a` 발견). 안쪽이 바깥을 가리지 않는다는 점이 중요하다. 체인은 항상 안에서 밖으로 한 방향이다.
+`g` 안에서 `a`를 찾는 과정: `g`의 레코드(없음) → `f`의 레코드(없음) → 전역 레코드(`a` 발견). 찾으면 거기서 멈춘다. 그래서 안쪽에 같은 이름의 변수가 있으면 바깥 변수는 **가려진다**(shadowing).
+
+체인은 항상 안에서 밖으로 한 방향이다. 바깥에서 안쪽 변수를 볼 수는 없다. `f`에서 `c`를 읽으면 `ReferenceError`가 난다.
 
 ## 클로저: 함수 + 선언된 렉시컬 환경에 대한 참조
 
@@ -108,12 +105,9 @@ console.log(next()); // 3
 
 `makeCounter`가 반환되면 호출 스택의 프레임은 사라진다. 하지만 변수가 담긴 렉시컬 환경은 힙에 있는 객체다. 반환된 함수가 그 환경을 `outer`로 참조하고 있으므로, GC(가비지 컬렉터)는 "아직 도달 가능한 객체"로 보고 회수하지 않는다. 즉 `next`가 살아있는 한 `count`도 살아있다.
 
-```
-[ next 함수 ] ──참조──► [ makeCounter의 환경 { count } ]  ← 힙, GC 안 함
-( makeCounter 프레임 )  ← 스택에서 이미 제거됨
-```
-
 반대로 `next`를 더 이상 아무도 참조하지 않게 되면, 그 환경도 함께 도달 불가능해져 회수된다. 클로저가 메모리를 잡는 것도, 푸는 것도 결국 "이 환경에 도달할 길이 남아 있는가"라는 한 가지 규칙으로 설명된다. 엔진이 도달 가능성을 어떻게 추적하는지는 [[js-v8-under-the-hood]]에서 더 깊이 다룬다.
+
+"환경은 힙에 있다"는 이해하기 쉽게 줄인 설명이다. 실제 V8은 클로저가 쓰는 변수만 힙에 두고, 나머지 지역 변수는 스택 프레임에 둔다. 이 차이는 아래 메모리 이야기에서 다시 나온다.
 
 ## 고전 함정: for + var 루프가 다 같은 값을 찍는 이유
 
@@ -143,9 +137,10 @@ for (let i = 0; i < 3; i++) {
 
 ```js
 for (var i = 0; i < 3; i++) {
+  // 즉시실행함수가 매번 새 j를 만든다
   (j => setTimeout(() => console.log(j), 0))(i);
 }
-// 0, 1, 2 — 즉시실행함수가 매번 새 j를 만든다
+// 0, 1, 2
 ```
 
 `let`은 이 패턴을 언어 차원에서 자동으로 해 주는 셈이다.
@@ -166,31 +161,39 @@ const counter = (() => {
   };
 })();
 counter.increment();
-console.log(counter.value()); // 1, count는 외부에서 접근 불가
+console.log(counter.value()); // 1
+// count는 밖에서 건드릴 수 없다
 ```
 
 **커링/부분 적용**. 인자를 미리 고정한 함수를 만든다. 고정된 인자가 클로저에 캡처된다.
 
 ```js
 const multiply = a => b => a * b;
-const double = multiply(2); // a=2 를 기억하는 클로저
+const double = multiply(2); // a=2를 기억한다
 console.log(double(10)); // 20
 ```
 
 ## 클로저와 메모리: 의도치 않은 캡처
 
-클로저는 환경 **전체**를 붙잡는다. 큰 데이터를 가진 스코프 안에서 작은 클로저 하나만 밖으로 내보내도, 그 환경 전체가 살아남아 회수되지 않을 수 있다.
+클로저 하나가 큰 데이터를 붙잡고 있으면 그 데이터는 회수되지 않는다. 문제는 **그 데이터를 쓰지 않는 클로저**도 붙잡을 때가 있다는 점이다.
 
 ```js
 function setup() {
-  const huge = new Array(1_000_000).fill('x'); // 큰 데이터
-  return () => 'hello'; // huge를 안 쓰는데도...
+  const huge = new Array(1_000_000).fill('x');
+
+  // huge를 쓰는 클로저. 한 번 쓰고 버린다
+  const logSize = () => console.log(huge.length);
+  logSize();
+
+  // huge를 쓰지 않는 클로저
+  return () => 'hello';
 }
 const fn = setup();
-// 엔진 최적화에 따라 huge가 회수되지 않고 남을 수 있다
 ```
 
-V8은 클로저가 실제로 참조하는 변수만 환경에 남기는 최적화를 하지만, 같은 스코프에 살아있는 다른 클로저가 `huge`를 참조하면 함께 묶여 남는다. 의도치 않게 무거운 데이터를 캡처하지 않도록, 필요 없는 참조는 끊고(`ref = null`) 큰 데이터는 클로저 밖으로 빼는 게 안전하다.
+`fn`은 `huge`를 쓰지 않는데도 `fn`이 살아 있는 동안 `huge`가 남는다. V8은 클로저들이 쓰는 변수만 골라 환경에 남기지만, 그 환경은 **같은 스코프의 클로저가 함께 쓴다.** `logSize`가 `huge`를 쓰니 환경에 `huge`가 들어가고, `fn`도 같은 환경을 붙잡는다. `logSize`를 지우면 `huge`는 회수된다. Node 26에서 `--expose-gc`로 돌려 보면 두 경우가 모두 재현된다.
+
+오래 살아남는 클로저를 만들 때는 큰 데이터를 다른 함수에서 다루거나, 다 쓴 뒤 `huge = null`로 참조를 끊는다(`let`으로 선언해야 한다).
 
 ## React로 연결: 매 렌더가 새 클로저다
 
@@ -202,41 +205,35 @@ function Counter() {
 
   useEffect(() => {
     const id = setInterval(() => {
-      console.log(count); // 항상 0이 찍힌다
+      console.log(count); // 항상 0
     }, 1000);
     return () => clearInterval(id);
-  }, []); // 빈 배열: effect는 첫 렌더에만 실행
+  }, []); // 첫 렌더에만 실행
 
-  return <button onClick={() => setCount(count + 1)}>{count}</button>;
+  const up = () => setCount(count + 1);
+  return <button onClick={up}>{count}</button>;
 }
 ```
 
-버튼을 아무리 눌러도 인터벌은 계속 `0`을 찍는다. effect 안의 콜백은 **첫 렌더의 클로저**에 갇혀 있고, 그 클로저의 `count`는 영원히 0이기 때문이다. 이게 stale closure(낡은 클로저)다. for + var 함정과 정확히 같은 원리다. "콜백이 캡처한 시점의 변수를 본다"는 것.
+버튼을 아무리 눌러도 인터벌은 계속 `0`을 찍는다. effect 안의 콜백은 **첫 렌더의 클로저**에 갇혀 있고, 그 클로저의 `count`는 영원히 0이기 때문이다. 이게 stale closure(낡은 클로저)다. for + var 함정과 뿌리가 같다. 콜백은 자기가 붙잡은 변수만 본다. 거기서는 콜백 셋이 변수 하나를 함께 봤고, 여기서는 렌더마다 `count`가 새 변수라 첫 렌더의 것만 본다.
 
-해결은 의존성 배열에 `count`를 넣어 effect를 새 클로저로 다시 만들거나, `setCount(c => c + 1)`처럼 최신 값을 인자로 받는 업데이터 함수를 쓰는 것이다. 이 메커니즘이 훅 내부에서 어떻게 동작하는지는 [[react-hooks-under-the-hood]]에서 이어진다.
+콜백이 최신 `count`를 읽게 하려면 방법은 둘이다.
+
+- **의존성 배열에 `count`를 넣는다.** `count`가 바뀔 때마다 effect가 새 클로저로 다시 만들어진다. 인터벌도 그때마다 새로 시작한다.
+- **`useEffectEvent`를 쓴다(React 19.2부터).** 인터벌은 그대로 두고, 호출될 때 가장 최근 렌더의 `count`를 읽는다.
+
+콜백이 `count`를 읽지 않고 바꾸기만 한다면 `setCount(c => c + 1)`로도 충분하다. 훅 안에서 벌어지는 일은 [[react-hooks-under-the-hood]]에서 이어진다.
 
 ## 흔한 오해
 
-**오해: 클로저는 변수의 "값"을 복사해서 저장한다.**
-실제: 값이 아니라 변수(바인딩)에 대한 참조를 잡는다. 그래서 바깥에서 변수가 바뀌면 클로저가 보는 값도 바뀐다. for + var에서 3이 찍히는 게 바로 이 증거다.
-
-**오해: 스코프는 함수를 호출한 위치로 정해진다.**
-실제: 함수를 선언(작성)한 위치로 정해진다. 렉시컬 스코프다. 호출 위치는 무관하다.
-
-**오해: 클로저는 특별한 문법이거나 일부 함수만 가진다.**
-실제: 자바스크립트의 모든 함수가 클로저다. 단지 바깥 함수가 끝난 뒤에도 안쪽 함수가 살아남을 때 그 효과가 드러날 뿐이다.
-
-**오해: 함수가 반환되면 그 안의 지역 변수는 무조건 사라진다.**
-실제: 그 변수를 참조하는 클로저가 살아있으면, 변수가 담긴 렉시컬 환경은 힙에 남아 회수되지 않는다.
+- **"클로저는 변수의 값을 복사해 둔다."** 값이 아니라 변수(바인딩)를 가리킨다. 그래서 바깥에서 변수가 바뀌면 클로저가 보는 값도 바뀐다. for + var에서 3이 찍히는 게 그 증거다.
+- **"클로저는 일부 함수만 가진다."** 모든 함수가 클로저다. 바깥 함수가 끝난 뒤에도 살아남을 때 눈에 띌 뿐이다.
 
 ## 스스로 점검하기
 
-- 렉시컬 스코프와 동적 스코프의 차이를 한 문장으로 말할 수 있는가? 자바스크립트가 전자를 택한 이유는?
-- 렉시컬 환경의 두 구성 요소는 무엇이고, `outer` 포인터는 언제 정해지는가?
-- `makeCounter` 예제에서 바깥 함수가 끝났는데도 `count`가 살아있는 이유를 호출 스택과 힙의 차이로 설명할 수 있는가?
-- for + var 루프가 같은 값을 찍는 이유와, `let`이 이를 해결하는 메커니즘(반복마다 새 바인딩)을 설명할 수 있는가?
-- 클로저가 의도치 않은 메모리 누수를 일으키는 패턴은 무엇이고, 어떻게 완화하는가?
-- React의 stale closure가 발생하는 원리를 "매 렌더가 새 클로저"라는 사실과 연결해 설명할 수 있는가?
+- `makeCounter`가 끝났는데도 `count`가 살아 있는 이유를 스택과 힙으로 설명할 수 있는가?
+- for + var는 왜 같은 값을 찍고, `let`은 이걸 어떻게 고치는가?
+- 쓰지도 않는 큰 데이터를 클로저가 붙잡는 건 어떤 경우인가?
 
 ## 함께 보기
 
@@ -247,7 +244,8 @@ function Counter() {
 
 ## 참고
 
-- [Closures - MDN](https://developer.mozilla.org/ko/docs/Web/JavaScript/Closures)
-- [Scope and the scope chain - MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions#scope_and_the_function_stack)
+- [Closures - MDN](https://developer.mozilla.org/ko/docs/Web/JavaScript/Guide/Closures)
+- [Function scopes and closures - MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions#function_scopes_and_closures)
 - [Variable scope, closure - javascript.info](https://javascript.info/closure)
 - [ECMAScript Lexical Environments - ECMA-262 명세](https://tc39.es/ecma262/#sec-lexical-environments)
+- [useEffectEvent - React](https://react.dev/reference/react/useEffectEvent)

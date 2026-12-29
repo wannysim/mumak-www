@@ -1,29 +1,32 @@
 ---
 title: 'ISO'
 created: '2026-04-30'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'exposure-triangle'
 tags: ['camera', 'photography', 'iso', 'sensor']
 ---
 
-**Sensitivity** to light. More precisely, on digital cameras ISO is **how much the captured signal gets amplified**.
+People call it **sensitivity** to light. More precisely, on digital cameras ISO is **how much the captured signal gets amplified**.
 
 - Low ISO (100, 200): little amplification → clean, but needs lots of light
-- High ISO (3200, 12800): heavy amplification → shoots in the dark, but **noise/grain** gets amplified too
+- High ISO (3200, 12800): heavy amplification → bright results in the dark, but **noise/grain** gets amplified too
 
 ## The trap of the word "sensitivity"
 
 In the film era, ISO really was the chemical sensitivity of the film. On digital, **the sensor's physical sensitivity is fixed**; the question is how much **gain** to apply during signal processing.
 
-> Which is why **shooting at high ISO ≈ shooting at low ISO and pushing exposure in post** (on ISO-invariant sensors).
+So could you shoot dark at low ISO and brighten it in post? On most cameras, **raising ISO at capture is better or about the same**. On some sensors it makes almost no difference if you brighten later; those are called ISO-invariant.
 
 ## Why noise appears
 
-Amplifying a signal also amplifies **noise**. In dark scenes the original signal is small, so the SNR (signal-to-noise ratio) gets noticeably worse when boosted.
+Most noise in dark areas comes from **there being so little light**. The signal is small, so noise makes up a large share of it (a low SNR). Raising ISO enlarges signal and noise **together**, which makes that noise easy to see.
+
+So to reduce noise, **gather more light first** with a longer shutter or a wider aperture. ISO goes up last. Starting values for each situation are in [[exposure-triangle|the exposure triangle]].
 
 ## Base ISO
 
-The **native sensitivity at which the sensor performs cleanest**. Usually ISO 100 or 200.
+The **native sensitivity at which the sensor performs cleanest**. Usually ISO 100 or 200. In bright light, lock it here.
 
 - Dynamic range is widest at base ISO.
 - Anything below it (e.g., ISO 50) is often "extended ISO" → tends to clip highlights instead of helping.
@@ -32,19 +35,14 @@ The **native sensitivity at which the sensor performs cleanest**. Usually ISO 10
 
 Some cameras have **two native sensitivities** built into the sensor circuit. Above a threshold, the second circuit kicks in and **noise drops again**.
 
-| Camera         | Native ISO 1 | Native ISO 2 |
-| -------------- | ------------ | ------------ |
-| Sony FX3 / FX6 | 800          | 12800        |
-| Panasonic GH5s | 400          | 2500         |
-| Canon C70      | 800          | 4000         |
+| Camera                           | Low | High  |
+| -------------------------------- | --- | ----- |
+| Sony FX3 / FX6 (shooting S-Log3) | 800 | 12800 |
+| Panasonic GH5s                   | 400 | 2500  |
 
-→ On these cameras you get the counterintuitive result that **ISO 12800 can be cleaner than ISO 6400**. If your camera has dual native, lean into the second base.
+The base values shift with the video profile even on the same camera, so look up yours in the manual.
 
-## Practical heuristics
-
-- **Bright scenes**: lock to base ISO.
-- **Low-light stills**: push shutter to handheld limit, open aperture, and only then raise ISO.
-- **Low-light video**: shutter is locked, so → open aperture → jump ISO to native 2.
+→ In low-light video you get the counterintuitive result that **ISO 12800 can be cleaner than ISO 6400**. The shutter is locked in video, so open the aperture first; if that isn't enough, jump straight to the second base instead of stopping at an ISO in between.
 
 ## Related
 
