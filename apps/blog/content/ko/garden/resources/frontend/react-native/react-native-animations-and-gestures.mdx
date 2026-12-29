@@ -1,205 +1,103 @@
 ---
 title: 'React Native 애니메이션과 제스처'
 created: '2026-05-28'
+updated: '2026-12-29'
 status: 'seedling'
 parent: 'frontend-react-native'
 tags: ['react-native', 'animation', 'gesture', 'reanimated']
 ---
 
-웹에서는 CSS transition/animation 한 줄이면 됐지만, RN에서는 좀 더 명시적으로 다뤄야 한다. 그리고 거의 항상 **JS 스레드를 안 거치고** 돌리는 게 관건이다.
+웹에서는 CSS transition 한 줄이면 되던 일을 RN에서는 더 명시적으로 다뤄야 했다. 지금은 Reanimated 4가 CSS 방식을 지원해서 간단한 전환은 웹과 비슷하게 쓴다. 그래도 관건은 같다. 애니메이션을 **JS 스레드를 안 거치고** 돌리는 것이다.
 
-> 기초는 [[react-native-basics-for-react-devs|RN 기초]]에서.
+> 기초는 [[react-native-basics-for-react-devs|RN 기초]]에서. 이 노트는 RN 0.88, Reanimated 4.7, Gesture Handler 3.3 기준이다.
+
+## 어느 걸 쓰나
+
+| 하려는 일                         | 고를 것                                     |
+| --------------------------------- | ------------------------------------------- |
+| 상태가 바뀔 때 페이드·크기 전환   | Reanimated의 CSS transition                 |
+| 손가락이나 스크롤을 따라 움직이기 | Reanimated의 shared value + Gesture Handler |
+| 펼치기, 목록 추가·삭제를 한 번에  | `LayoutAnimation`                           |
+| 옛 코드에 있는 `Animated` 고치기  | `useNativeDriver`부터 확인                  |
+
+실무에서는 **새 코드는 거의 Reanimated**다.
 
 ## 큰 그림 — 왜 JS 스레드를 피해야 하는가
 
 RN 앱은 보통 두 스레드에서 돈다.
 
-- **JS 스레드** — React 로직, API 호출, 터치 처리
-- **UI 스레드 (Main)** — 실제 렌더링, 네이티브 애니메이션, 스크롤
+- **JS 스레드** — React 로직, API 호출, 터치 핸들러
+- **UI 스레드 (Main)** — 실제 화면 그리기, 스크롤, 네이티브 애니메이션
 
-매 프레임(16.67ms) 안에 JS 쪽에서 값을 계산해서 UI 쪽으로 넘기면 **JS 스레드가 막히는 순간 애니메이션도 끊긴다**. 그래서 가능한 한 애니메이션 로직을 UI 스레드에서 돌게 하는 게 RN 애니메이션의 모든 주제.
+버튼을 눌렀더니 JS 스레드가 200ms 동안 무거운 계산을 한다고 하자. 60fps에서 12프레임이 지나가는 시간이다. 그동안 화면에서는 이런 일이 생긴다.
 
-자세한 스레드 이야기는 [[react-native-performance-and-debugging|성능과 디버깅]] 노트.
+- **JS가 매 프레임 값을 넘겨 움직이던 상자**는 멈춰 있다가, 계산이 끝나면 건너뛴 위치로 튄다.
+- **UI 스레드에 맡겨 둔 상자**는 계속 매끈하게 움직인다.
+- **그 사이에 누른 다른 버튼**은 계산이 끝난 뒤에야 `onPress`가 불린다.
 
-## API 4가지 — 어느 걸 쓰나
+그래서 애니메이션이 매 프레임 JS를 거치지 않게 하는 것이 RN 애니메이션의 모든 주제다. 스레드별 증상과 진단은 [[react-native-performance-and-debugging|성능과 디버깅]] 노트에 있다.
 
-| API                            | 출신       | 언제                                        |
-| ------------------------------ | ---------- | ------------------------------------------- |
-| `Animated`                     | 코어       | 간단한 페이드/슬라이드/스케일               |
-| `LayoutAnimation`              | 코어       | 레이아웃 변화(크기/위치)를 한 번에 부드럽게 |
-| `react-native-reanimated`      | 라이브러리 | 복잡한 인터랙션, 제스처 연동 (사실상 표준)  |
-| CSS-like (예: NativeWind 전환) | 라이브러리 | Tailwind 스타일 + 간단 트랜지션             |
+## Reanimated
 
-실무에서는 **새 코드는 거의 Reanimated**. 코어 `Animated`는 간단한 케이스 + 옛 코드 유지보수용.
+`react-native-reanimated`는 애니메이션 코드를 UI 스레드에서 직접 실행한다. Reanimated 4는 New Architecture에서만 돌고, `react-native-worklets`를 함께 설치해야 한다.
 
-## Animated — 코어 애니메이션
+```bash
+npx expo install react-native-reanimated react-native-worklets
+```
 
-가장 기본. timing/spring/decay 3가지 모션과 `Animated.Value`로 만든 값을 컴포넌트의 스타일에 바인딩.
+### 상태가 바뀔 때 — CSS transition
+
+웹처럼 "무엇을, 얼마 동안"만 적고 값은 상태로 바꾼다.
 
 ```tsx
-import { Animated, Easing } from 'react-native';
-import { useEffect, useRef } from 'react';
+import Animated from 'react-native-reanimated';
 
-export function FadeIn({ children }) {
-  const opacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 300,
-      easing: Easing.out(Easing.ease),
-      useNativeDriver: true,
-    }).start();
-  }, [opacity]);
-
-  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
+export function Panel({ isOpen, children }: { isOpen: boolean; children: React.ReactNode }) {
+  return (
+    <Animated.View
+      style={{
+        opacity: isOpen ? 1 : 0,
+        height: isOpen ? 200 : 0,
+        transitionProperty: ['opacity', 'height'],
+        transitionDuration: 300,
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
 }
 ```
 
-### 모션 종류
+`transitionDuration`을 빼면 움직이지 않는다. `transitionProperty: 'all'`은 성능 때문에 문서가 권하지 않으니 바뀌는 속성만 적는다.
 
-```ts
-Animated.timing(value, { toValue, duration, easing }); // 시간 기반
-Animated.spring(value, { toValue, friction, tension }); // 물리 기반
-Animated.decay(value, { velocity, deceleration }); // 관성
-```
+### 손가락을 따라갈 때 — shared value
 
-### 조합
+드래그나 스크롤처럼 값이 매 프레임 바뀌면 상태로는 감당이 안 된다. 이때 쓰는 조각이 세 가지다.
 
-```ts
-Animated.sequence([a1, a2]).start(); // 순서대로
-Animated.parallel([a1, a2]).start(); // 동시에
-Animated.stagger(100, [a1, a2, a3]).start(); // 100ms 간격으로
-```
+- **`useSharedValue`** — 두 스레드가 함께 쓰는 값. `.value`를 바꿔도 리렌더가 일어나지 않는다.
+- **`useAnimatedStyle`** — shared value로 스타일을 만드는 함수. 값이 바뀌면 UI 스레드에서 다시 돈다.
+- **worklet** — UI 스레드에서 도는 함수. 위 훅에 넘긴 함수는 Babel 플러그인이 알아서 worklet으로 바꾼다.
 
-### 값 매핑 (interpolate)
-
-```ts
-const scale = scrollY.interpolate({
-  inputRange: [0, 100],
-  outputRange: [1, 0.8],
-  extrapolate: 'clamp',
-});
-```
-
-문자열도 매핑 가능 — 색상, 단위 있는 값 모두.
-
-```ts
-const color = progress.interpolate({
-  inputRange: [0, 1],
-  outputRange: ['#ff0000', '#00ff00'],
-});
-```
-
-### useNativeDriver: true가 핵심
-
-`useNativeDriver: true`로 두면 애니메이션 설정이 처음에 한 번 네이티브로 넘어가고, **그 뒤로 JS 스레드를 안 거친다**. JS가 막혀도 애니메이션은 계속 돈다.
-
-**제약**: `transform`과 `opacity`에만 적용 가능. width/height/padding 같은 레이아웃 속성은 못 한다 (Flexbox 재계산이 필요해서).
-
-```tsx
-// ✅ native driver OK
-<Animated.View style={{ opacity, transform: [{ scale }, { translateX }] }} />
-
-// ❌ native driver 불가 — width/height 등은 JS driver로 떨어짐
-<Animated.View style={{ width: animatedWidth }} />
-```
-
-레이아웃이 진짜 변해야 한다면 `LayoutAnimation` 또는 Reanimated를 쓴다.
-
-### 스크롤 연동
-
-```tsx
-const scrollY = useRef(new Animated.Value(0)).current;
-
-<Animated.ScrollView
-  onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
-  scrollEventThrottle={16}
->
-  ...
-</Animated.ScrollView>;
-
-// scrollY를 헤더 opacity나 패럴랙스에 연결
-const headerOpacity = scrollY.interpolate({
-  inputRange: [0, 100],
-  outputRange: [1, 0],
-  extrapolate: 'clamp',
-});
-```
-
-## LayoutAnimation — 레이아웃이 변할 때
-
-state가 바뀌면서 자연스럽게 크기/위치가 변해야 할 때. 한 줄 추가로 다음 렌더에서 일어나는 모든 레이아웃 변화에 트랜지션이 붙는다.
-
-```tsx
-import { LayoutAnimation, UIManager, Platform } from 'react-native';
-
-if (Platform.OS === 'android') {
-  UIManager.setLayoutAnimationEnabledExperimental?.(true);
-}
-
-function toggle() {
-  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  setExpanded(v => !v);
-}
-```
-
-쓸 만한 케이스:
-
-- "더보기" 펼치기
-- 리스트 항목 추가/삭제
-- 카드의 높이 변화
-
-단점: **제어가 약하다**. 한 화면 안의 모든 변화에 똑같이 걸리고, 개별로 다른 모션을 주기 어렵다.
-
-## Reanimated — 실무 표준
-
-`react-native-reanimated`는 애니메이션 코드를 **JS 스레드가 아니라 UI 스레드에서 직접 실행**한다. 그래서 60fps 유지가 훨씬 쉽고, 제스처와 결합한 복잡한 모션이 자연스러워진다.
-
-핵심은 `'worklet'` 함수와 `useSharedValue` / `useAnimatedStyle`.
-
-```tsx
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, withSpring } from 'react-native-reanimated';
-
-export function FadeIn({ children }) {
-  const opacity = useSharedValue(0);
-
-  useEffect(() => {
-    opacity.value = withTiming(1, { duration: 300 });
-  }, [opacity]);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  return <Animated.View style={style}>{children}</Animated.View>;
-}
-```
-
-### Reanimated를 쓰는 이유
-
-- 레이아웃 속성(width/height 등)도 60fps 가능
-- 제스처와의 결합이 매끄럽다 (다음 섹션)
-- `useSharedValue`는 native 메모리에 직접 저장 — 매번 리렌더 안 일으킴
-- 표현력이 좋다 (`withSequence`, `withRepeat`, `withDelay`, `cancelAnimation` 등)
-
-새 RN 프로젝트라면 거의 무조건 시작부터 Reanimated를 깐다. Expo 프로젝트는 보통 이미 깔려 있음.
+값을 부드럽게 옮기려면 `withTiming`(시간)이나 `withSpring`(물리)으로 감싸고, `withSequence`, `withRepeat`, `withDelay`로 조합한다.
 
 ## Gesture Handler — 터치/제스처
 
-`react-native-gesture-handler`는 RN의 기본 PanResponder를 대체하는 네이티브 제스처 시스템. Reanimated와 짝꿍.
+`react-native-gesture-handler`는 RN의 기본 PanResponder를 대체하는 네이티브 제스처 시스템이다. Reanimated와 짝꿍이다.
 
 ```tsx
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useSharedValue, useAnimatedStyle } from 'react-native-reanimated';
+import { StyleSheet } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 export function Draggable() {
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
 
-  const pan = Gesture.Pan().onChange(e => {
-    translateX.value += e.changeX;
-    translateY.value += e.changeY;
+  const pan = usePanGesture({
+    onUpdate: e => {
+      translateX.value += e.changeX;
+      translateY.value += e.changeY;
+    },
   });
 
   const style = useAnimatedStyle(() => ({
@@ -212,63 +110,125 @@ export function Draggable() {
     </GestureDetector>
   );
 }
-```
 
-제공되는 제스처:
-
-- `Pan` — 드래그
-- `Tap` — 탭 (싱글/더블/N번)
-- `LongPress` — 길게 누르기
-- `Pinch` — 두 손가락 줌
-- `Rotation` — 회전
-- `Fling` — 휙 던지기
-
-여러 개 조합도 가능 (`Gesture.Race`, `Gesture.Simultaneous`, `Gesture.Exclusive`).
-
-## 자주 부딪히는 함정
-
-### "애니메이션이 끊긴다"
-
-원인 우선순위:
-
-1. `useNativeDriver: true`를 안 줬다
-2. dev 빌드에서 보고 있다 ([[react-native-performance-and-debugging|성능 노트]] 참고)
-3. 매 프레임 JS 쪽에서 무거운 일을 하고 있다
-4. 레이아웃 속성을 native driver로 돌리려고 하고 있다 (불가능)
-
-### "ref가 안 잡힌다"
-
-`Animated.View`는 `Animated.createAnimatedComponent(View)`로 감싼 거라 자식 컴포넌트로 ref를 쓰려면 forwarding이 필요할 수 있다. 보통 그냥 `Animated.View`를 직접 쓰면 된다.
-
-### "Reanimated worklet에서 console.log가 안 보인다"
-
-Worklet 안의 `console.log`는 UI 스레드라 별도 처리. 콘솔에 안 뜨면 `runOnJS`로 JS 쪽 함수를 호출해서 로깅하거나, Reanimated의 디버깅 옵션을 켠다.
-
-```ts
-import { runOnJS } from 'react-native-reanimated';
-
-const pan = Gesture.Pan().onChange(e => {
-  translateX.value += e.changeX;
-  runOnJS(setLog)(`x=${translateX.value}`);
+const styles = StyleSheet.create({
+  box: { width: 80, height: 80, borderRadius: 16, backgroundColor: 'tomato' },
 });
 ```
 
-## 선택 가이드
+`changeX`는 직전 이벤트에서 움직인 만큼이다. 손가락이 움직일 때마다 `onUpdate`가 UI 스레드에서 값을 바꾸고, 스타일도 UI 스레드에서 다시 계산된다. JS 스레드는 한 번도 끼지 않는다.
 
-- 페이드/스케일/슬라이드 같은 간단한 거 → `Animated` + `useNativeDriver: true`
-- 레이아웃 자체가 변하는 토글 → `LayoutAnimation`
-- 제스처가 끼거나 60fps가 중요한 거 → `Reanimated` + `Gesture Handler`
-- 새 프로젝트면 처음부터 Reanimated 깔고 시작
+앱 최상위는 `GestureHandlerRootView`로 감싸야 한다. 빠뜨리면 개발 빌드에서 `GestureDetector must be used as a descendant of GestureHandlerRootView` 오류가 난다.
+
+### 제스처 훅
+
+- `usePanGesture` — 드래그
+- `useTapGesture` — 탭 (더블 탭 포함)
+- `useLongPressGesture` — 길게 누르기
+- `usePinchGesture` — 두 손가락 줌
+- `useRotationGesture` — 회전
+- `useFlingGesture` — 휙 던지기
+
+여럿을 함께 쓸 때는 관계를 정해 묶는다.
+
+- `useCompetingGestures` — 먼저 인식된 하나만 산다
+- `useSimultaneousGestures` — 동시에 인식한다 (줌하면서 회전)
+- `useExclusiveGestures` — 앞에 적은 것이 우선이다 (더블 탭, 그다음 탭)
+
+옛 코드의 `Gesture.Pan().onChange(...)` 같은 빌더는 3.x에서 deprecated됐다. 아직 동작하지만 제거될 예정이다. 훅에는 `onChange`가 없고, `changeX`·`changeY`는 `onUpdate`로 옮겨졌다.
+
+### worklet에서 React 상태를 바꿀 때
+
+worklet은 UI 스레드에서 돌기 때문에 `setState` 같은 JS 함수를 바로 부르지 못한다. `scheduleOnRN`으로 JS 스레드에 넘긴다.
+
+```tsx
+import { scheduleOnRN } from 'react-native-worklets';
+
+const pan = usePanGesture({
+  onUpdate: e => {
+    translateX.value += e.changeX;
+  },
+  onDeactivate: () => {
+    scheduleOnRN(setSavedX, translateX.value);
+  },
+});
+```
+
+매 프레임 부르면 다시 JS 스레드에 기대게 되니, 손을 뗄 때처럼 필요한 순간에만 넘긴다. 옛 코드의 `runOnJS(setSavedX)(value)`가 같은 일을 하는데 Reanimated 4에서 deprecated됐다.
+
+## LayoutAnimation — 레이아웃이 한꺼번에 변할 때
+
+상태를 바꾸기 직전에 한 줄을 부르면, 다음 렌더에서 일어나는 모든 레이아웃 변화에 전환이 붙는다.
+
+```tsx
+import { LayoutAnimation } from 'react-native';
+
+function toggle() {
+  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  setExpanded(v => !v);
+}
+```
+
+"더보기" 펼치기, 목록 항목 추가·삭제, 카드 높이 변화에 쓸 만하다. 대신 **제어가 약하다.** 그 렌더의 모든 변화에 똑같이 걸려서 하나씩 다른 모션을 주기 어렵다.
+
+예전 코드에는 Android용으로 `UIManager.setLayoutAnimationEnabledExperimental(true)`가 붙어 있곤 하다. New Architecture에서는 아무 일도 하지 않으니 지워도 된다. RN 0.81 이하에서 옛 아키텍처를 쓰는 앱에만 필요하다.
+
+## 옛 코드에서 Animated를 만났을 때
+
+코어 `Animated`는 새로 고를 일은 줄었지만 기존 코드에 많다.
+
+```tsx
+import { useEffect } from 'react';
+import { Animated, useAnimatedValue } from 'react-native';
+
+export function FadeIn({ children }: { children: React.ReactNode }) {
+  const opacity = useAnimatedValue(0);
+
+  useEffect(() => {
+    Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }).start();
+  }, [opacity]);
+
+  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
+}
+```
+
+읽을 때 알아 두면 되는 이름은 이 정도다.
+
+- `timing` / `spring` / `decay` — 시간, 물리, 관성으로 값을 움직인다
+- `sequence` / `parallel` / `stagger` — 차례로, 동시에, 간격을 두고 실행한다
+- `interpolate` — 0에서 1 사이의 값을 크기나 색으로 바꾼다
+- `Animated.event` — 스크롤 위치 같은 이벤트 값을 바로 연결한다
+
+### useNativeDriver가 핵심
+
+`useNativeDriver: true`로 두면 애니메이션 설정이 처음에 한 번 네이티브로 넘어가고, **그 뒤로 JS 스레드를 안 거친다.** 빠뜨리면 경고가 뜨고 JS로 돈다.
+
+네이티브로 돌릴 수 있는 속성은 버전에 따라 다르다.
+
+| RN 버전  | `useNativeDriver: true`로 움직이는 속성                     |
+| -------- | ----------------------------------------------------------- |
+| 0.88     | `transform`, `opacity`, 색, 모서리처럼 레이아웃과 무관한 것 |
+| 0.89부터 | 위에 더해 `width`, `height`, `margin`, `padding` 등         |
+
+0.88에서 `width`에 `true`를 준다고 JS로 자동 전환되지는 않는다. `Style property 'width' is not supported by native animated module` 오류가 찍힌다. `false`를 직접 주거나 Reanimated로 옮긴다.
+
+## 애니메이션이 끊길 때
+
+1. release 빌드에서도 끊기는지 본다. 개발 빌드는 원래 느리다.
+2. 매 프레임 JS를 거치는지 본다. 스크롤·제스처 핸들러의 `setState`, `useNativeDriver: false`가 흔한 범인이다.
+3. UI 스레드에서 돌아도 끊긴다면 레이아웃 속성을 움직이고 있는지 본다. `top`이나 `width`는 프레임마다 레이아웃을 다시 계산하므로, `transform`으로 바꿀 수 있으면 바꾼다.
+
+worklet 안을 들여다보고 싶으면 그냥 `console.log`를 쓴다. 지금은 라이브러리가 JS 쪽 콘솔로 넘겨준다.
 
 ## 관련 노트
 
 - [[react-native-basics-for-react-devs|RN 기초]]
-- [[react-native-performance-and-debugging|RN 성능과 디버깅]] — JS/UI 스레드 모델
+- [[react-native-performance-and-debugging|RN 성능과 디버깅]] — JS/UI 스레드별 진단
 - [[react-native-conventions|RN 컨벤션과 함정]]
-- [[frontend]]
 
 ## 참고
 
+- [CSS Transitions - Reanimated](https://docs.swmansion.com/react-native-reanimated/docs/css-transitions/transition-property/)
+- [Upgrading to Gesture Handler 3](https://docs.swmansion.com/react-native-gesture-handler/docs/guides/upgrading-to-3/)
 - [Animations - React Native 공식](https://reactnative.dev/docs/animations)
-- [Reanimated 공식 문서](https://docs.swmansion.com/react-native-reanimated/)
-- [Gesture Handler 공식 문서](https://docs.swmansion.com/react-native-gesture-handler/)
+- [React Native 0.89 - Shared Animation Backend](https://reactnative.dev/blog/2026/12/09/react-native-0.89)
