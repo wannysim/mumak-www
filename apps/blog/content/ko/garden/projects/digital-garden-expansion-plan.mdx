@@ -1,6 +1,7 @@
 ---
 title: '디지털 가든 확장 계획: 개인 노트 · Obsidian · 웹 에디터'
 created: '2026-06-02'
+updated: '2026-12-29'
 status: 'budding'
 tags: ['digital-garden', 'architecture', 'project', 'pkm']
 ---
@@ -31,17 +32,15 @@ tags: ['digital-garden', 'architecture', 'project', 'pkm']
 따라서 원천을 하나로 정하고 나머지를 거기서 파생시킨다 → **git을 원천으로** 둔다.
 git 자체가 이미 검증된 동기화 계층이라, 동기화 엔진을 만들 필요가 없어진다.
 
-### 세 surface가 수렴하는 그림
+### 세 surface가 만나는 곳
 
-```
-        [ 개인 노트용 private git repo ]   ← 단 하나의 원천
-         /            |               \
-   Obsidian        웹 에디터          블로그 빌드
-  (이 repo를      (이 repo에         (submodule/토큰으로
-   vault로 염,     GitHub API로       끌어와 인증 뒤에서
-   Git 플러그인    commit, 같은       정적 렌더 + isPublic
-   자동 sync)      OAuth로 게이트)     필터로 유출 차단)
-```
+원천은 **개인 노트용 private git repo** 하나다. 세 surface는 모두 여기에 붙는다.
+
+| surface     | 이 repo를 어떻게 쓰나                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| Obsidian    | vault로 연다. Git 플러그인이 자동으로 sync한다                                           |
+| 웹 에디터   | GitHub API로 commit한다. 같은 OAuth로 막아 둔다                                          |
+| 블로그 빌드 | submodule이나 토큰으로 끌어와 인증 뒤에서 정적 렌더한다. `isPublic` 필터로 유출을 막는다 |
 
 private repo 하나가 **Obsidian vault이자, 웹 에디터의 백엔드이자, 블로그가 끌어오는 소스**가 된다.
 

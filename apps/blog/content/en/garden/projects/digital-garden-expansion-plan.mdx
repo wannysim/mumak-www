@@ -1,6 +1,7 @@
 ---
 title: 'Expanding the Digital Garden: Private Notes, Obsidian, and a Web Editor'
 created: '2026-06-02'
+updated: '2026-12-29'
 status: 'budding'
 tags: ['digital-garden', 'architecture', 'project', 'pkm']
 ---
@@ -35,16 +36,13 @@ battle-tested sync layer, which removes the need to build one.
 
 ### How the three surfaces converge
 
-```
-        [ private git repo for personal notes ]   <- the single source of truth
-         /            |               \
-   Obsidian        Web editor         Blog build
-  (open this       (commit to this    (pull via submodule/
-   repo as a        repo via GitHub    token, render
-   vault, Git       API, gated by      statically behind auth
-   plugin auto-     the same OAuth)    + filter out private
-   syncs)                              via isPublic)
-```
+The source of truth is one **private git repo for personal notes**. All three surfaces attach to it.
+
+| Surface    | How it uses the repo                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Obsidian   | Opens it as a vault. The Git plugin syncs it automatically                                                                   |
+| Web editor | Commits to it via the GitHub API, gated by the same OAuth                                                                    |
+| Blog build | Pulls it in via submodule/token and renders it statically behind auth. An `isPublic` filter keeps private notes from leaking |
 
 That one private repo becomes **the Obsidian vault, the web editor's backend, and the source the blog pulls
 from** all at once.
@@ -98,13 +96,13 @@ in the recent static/dynamic postmortem).
 
 ## Phased roadmap
 
-| Phase              | Content                                                                              | Notes                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| 0                  | Private notes = separate private repo, site auth gate + data-layer `isPublic` filter | Start here                                                            |
-| 1                  | Open that repo as an Obsidian vault + Obsidian Git plugin auto-sync                  | Mostly config                                                         |
-| 2                  | Web editor route (same OAuth gate) commits to that repo                              | Achieves the core goal (web create/edit)                              |
-| 3 (optional)       | Build a derived DB / search index on push (not authoritative, rebuildable from git)  | For query/search/graph speed                                          |
-| 4 (only if needed) | Move source of truth to DB, demote Obsidian to one-way export                        | The truly hard sync shows up only here — defer until clearly outgrown |
+| Phase | Content                                                                            | Notes                                                                                 |
+| ----- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 0     | Private notes = separate private repo, site auth gate + a filter in the data layer | Start here                                                                            |
+| 1     | Open that repo as an Obsidian vault + Obsidian Git plugin auto-sync                | Mostly config                                                                         |
+| 2     | Web editor route (same OAuth gate) commits to that repo                            | Achieves the core goal (web create/edit)                                              |
+| 3     | Build a derived DB / search index on push (can be rebuilt from git)                | Optional. For query/search/graph speed                                                |
+| 4     | Move source of truth to DB, demote Obsidian to one-way export                      | Only if needed. The truly hard sync shows up only here — defer until clearly outgrown |
 
 **Phases 0–2 alone satisfy the goal (private notes + Obsidian + web editing + blog exposure).** Each phase is
 mostly reversible, and DB-as-truth (phase 4) is worth considering only when mobile / real-time / thousands-of-notes
