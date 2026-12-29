@@ -11,11 +11,12 @@ Video is a run of still images shown in quick succession. [[frame-rate|Frame rat
 
 ## The name comes from a rotating disc
 
-Film cameras had a **rotating disc shutter**. The disc turned once per frame, and light reached the film only while a wedge-shaped cutout passed in front of it. So the angle of the cutout is **the share of the frame's duration that light got in**.
+Film cameras had a **rotating disc shutter**. The disc turned once per frame, and light reached the film only while a wedge-shaped cutout passed in front of it. So the angle of the cutout is **the share of the frame's duration that light got in**: a quarter at 90°, half at 180°, and the whole frame at 360°, the theoretical maximum.
 
-- **360° open** = exposed for the **full** frame duration (theoretical maximum)
-- **180° open** = exposed for **half** of the frame's duration
-- **90° open** = exposed for **1/4** of the frame's duration
+<ShutterAngle>
+  Drag the slider to widen or narrow the opening in the disc. The same light crosses every row at the same speed, and it
+  is recorded as motion blur only while the shutter is open.
+</ShutterAngle>
 
 ## Converting an angle to a shutter speed
 
@@ -43,7 +44,9 @@ The **180° line rule** in filmmaking only shares the number. It is a compositio
 
 ## Why degrees, not fractions
 
-> **"180°" guarantees the same look at any frame rate.**
+> **At "180°", the blur is always half the distance between frames, at any frame rate.**
+
+Raise the fps and the blur itself gets shorter. But the distance between frames shrinks with it, so the ratio stays the same.
 
 At 24fps, 180° is 1/48s (about 1/50s). Go to 60fps and leave the shutter at 1/50s, and the math gives 432°. The exposure would be longer than the frame itself (1/60s), so it can't be captured. At 60fps the slowest possible shutter is 1/60s (360°), and **180° is 1/120s**.
 

@@ -30,16 +30,12 @@ So far so good: **higher K = cooler (bluer) light**.
 
 And yet **dragging Lightroom's Temperature slider to the right (higher K) makes the photo warmer.** It looks backwards, but the slider doesn't paint color on. It's the field where you state the temperature of the light. Say "this was shot in blue 8000K light" and Lightroom **adds warmth to cancel that blue**.
 
-So the true value gives you neutral, and a wrong value gives you a color cast.
+<WhiteBalance>
+  Pick a light, then move the value you enter. The colors are simplified, with noon sunlight as white, so they won't
+  match Lightroom exactly.
+</WhiteBalance>
 
-| Actual light       | Value entered | Photo        |
-| ------------------ | ------------- | ------------ |
-| Incandescent 3000K | 3000K         | Neutral      |
-| Incandescent 3000K | **5500K**     | Turns orange |
-| Shade 8000K        | 8000K         | Neutral      |
-| Shade 8000K        | **5500K**     | Turns blue   |
-
-In short: **enter a value higher than the real one and the photo gets warmer; lower, and it gets cooler**.
+Enter the true value and you get neutral. **Enter a higher one and the photo gets warmer; a lower one, and it gets cooler.** That's why the same 5500K turns an incandescent (3000K) photo orange and a shade (8000K) photo blue.
 
 You only see K values on RAW files. A JPEG is a result the camera already color-corrected, so the same spot shows a [relative scale](https://community.adobe.com/questions-675/why-does-the-temp-in-the-basic-panel-show-a-0-100-slider-instead-of-kelvin-values-940123) from -100 to +100 instead.
 
