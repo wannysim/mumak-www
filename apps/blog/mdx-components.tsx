@@ -1,6 +1,7 @@
 import type { MDXComponents } from 'mdx/types';
 import { isValidElement, type ReactNode } from 'react';
 
+import { EventLoopSteps, StateQueue } from '@/src/features/code-figures';
 import { CurveEndpoints, Histogram, RgbCurve, ToneCurve } from '@/src/features/photo-figures';
 import { Link } from '@/src/shared/config/i18n';
 import { EXTERNAL_LINK_REL, isExternalHref, isInAppHref, normalizeMdxInAppHref } from '@/src/shared/lib/url';
@@ -127,10 +128,12 @@ export const mdxComponents: MDXComponents = {
   // Custom components
   ContentImage,
   CurveEndpoints,
+  EventLoopSteps,
   Histogram,
   ImageZoom,
   RgbCurve,
   SocialLinks,
+  StateQueue,
   ToneCurve,
   // Garden wikilink components
   WikiLink,

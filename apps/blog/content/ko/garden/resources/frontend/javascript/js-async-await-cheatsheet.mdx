@@ -60,6 +60,8 @@ await p; // 여기서 나감
 
 ## 손으로 따라가기
 
+<EventLoopSteps example="nested-await">
+
 ```js
 async function order() {
   console.log('A');
@@ -75,6 +77,8 @@ setTimeout(() => console.log('E'), 0);
 order();
 console.log('F');
 ```
+
+</EventLoopSteps>
 
 출력은 `A C F D B E`다.
 
