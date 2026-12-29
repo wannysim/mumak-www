@@ -1,6 +1,7 @@
 ---
 title: 'State Updates and Batching: Why setState Looks Asynchronous'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'state', 'rendering']
@@ -8,11 +9,11 @@ tags: ['frontend', 'react', 'state', 'rendering']
 
 Why does reading a piece of state on the line right after you call `setState` give you the old value? And when exactly does React repaint the screen?
 
-> One-line summary: **setState is not "change this now" but "render with this value on the next render"—a reservation. React collects those reservations and processes them all at once.**
+> One-line summary: **setState is not "change this now" but "render with this value on the next render," a reservation. React collects those reservations and processes them all at once.**
 
 ## setState Is a "Reservation," Not a "Change"
 
-Let's start by breaking the most common misconception. `setCount(1)` is not a command that changes the `count` variable to 1. It's a **reservation** that says "treat count as 1 on the next render," and at the same time a signal to React that "a repaint is needed."
+Let's start by breaking the most common misconception. `setCount(1)` is not a command that changes the `count` variable to 1. It's a **reservation** that says "treat count as 1 on the next render," and at the same time a signal to React that "a re-render is needed."
 
 ```tsx
 function Counter() {
@@ -27,7 +28,7 @@ function Counter() {
 }
 ```
 
-It looks like a bug that `console.log` prints 0, but it's correct. `count` is a value frozen when this render began, so it doesn't change while the function runs. `setCount` doesn't touch the variable—it merely "reserves the next render." setState isn't truly asynchronous (Promise, setTimeout); the moment it takes effect is simply **deferred to the next render**. "Deferred batch processing" is a more accurate way to put it.
+It looks like a bug that `console.log` prints 0, but it's correct. `count` is a value frozen when this render began, so it doesn't change while the function runs. setState isn't an async function that returns a Promise, so `await setCount(1)` is meaningless. The moment it takes effect is simply **deferred to the next render**.
 
 > Why is it designed this way? If state changed immediately, the value of the same variable would shift in the middle of a running function. React makes code predictable with the rule that "within a single render, state is an unchanging snapshot."
 
@@ -52,28 +53,36 @@ If you really want to do "+1 on the previous value" three times, pass a **functi
 
 ```tsx
 function handleClick() {
-  setCount(c => c + 1); // queue: (c => c+1)
-  setCount(c => c + 1); // queue: (c => c+1), (c => c+1)
-  setCount(c => c + 1); // queue: ... one more
+  setCount(c => c + 1); // 0 → 1
+  setCount(c => c + 1); // 1 → 2
+  setCount(c => c + 1); // 2 → 3
 }
 // Result: 3
 ```
 
-`setCount(count + 1)` puts a **value** in the queue, but `setCount(c => c + 1)` puts a **recipe (function)** in the queue. Just before the next render, React walks the queue from the start, passing the previous result to each function.
-
-```
-initial value 0
-├─ apply (c => c+1) → 1
-├─ apply (c => c+1) → 2
-└─ apply (c => c+1) → 3
-final state = 3
-```
+`setCount(count + 1)` puts a **value** in the queue, but `setCount(c => c + 1)` puts a **recipe (function)** in the queue. When `useState` is called during the next render, React walks the queue in order and passes each function the previous result. The functions run during rendering, so they must be pure. Strict Mode calls them twice in development to check that.
 
 > Rule: when the next state **depends on the previous state**, use a functional updater. For a simple assignment that doesn't depend on it, you can just pass the value.
 
+### Mixing Values and Functions
+
+A value **overwrites** the result so far, and a function **builds on** it. So the order changes the outcome.
+
+```tsx
+// When count is 0
+setCount(count + 5); // overwrites with 5
+setCount(c => c + 1); // builds on 5 → 6
+// Result: 6
+
+// Swap the order
+setCount(c => c + 1); // builds on 0 → 1
+setCount(count + 5); // overwrites with 5. The +1 above is lost
+// Result: 5
+```
+
 ## Batching: Why Process Them Together
 
-React doesn't repaint immediately every time you call set. It collects updates until a round of work finishes, then repaints **just once**. This is called batching.
+React doesn't re-render immediately every time you call set. It collects updates until a round of work finishes, then renders **just once**. This is called batching.
 
 ```tsx
 function handleClick() {
@@ -89,13 +98,15 @@ It does this for three reasons.
 | ------------------------ | --------------------------------------------------------------------------- |
 | Consistency              | An in-between screen shows count updated while flag still has the old value |
 | Avoid intermediate state | Painting on every set causes flicker and unnecessary intermediate frames    |
-| Performance              | Rendering is expensive—it reduces 3 paints to 1                             |
+| Performance              | Three renders where one would do                                            |
 
 The key is **consistency**. All the state changes for a single click must be reflected on one screen at once, so that the user never sees a contradictory, half-updated screen.
 
+There is a limit to how much gets grouped. Click twice, and the two clicks are processed separately. If the first click disables the button, the second click meets a disabled button.
+
 ## React 18 Automatic Batching: What Changed from 17
 
-Up through React 17, batching worked **only inside React event handlers**. Outside a handler—that is, inside `setTimeout`, `Promise.then`, or fetch callbacks—each set painted separately.
+Up through React 17, batching worked **only inside React event handlers**. Outside a handler, inside `setTimeout`, `Promise.then`, or fetch callbacks, each set rendered separately.
 
 ```tsx
 function handleClick() {
@@ -113,11 +124,11 @@ function fetchAndUpdate() {
 
 From React 18, if you mount with `createRoot`, **everything is batched regardless of where it originates**. The same holds inside setTimeout, Promises, and native events.
 
-> Why did it change only in 18? Batching in 17 was a trick that only worked while React held the call stack, so it couldn't touch updates outside that stack—like asynchronous callbacks. React 18 was redesigned on top of concurrent rendering, allowing it to collect and schedule updates from any point in time. This timing connects to the microtask/macrotask concepts in [[js-event-loop]].
+> Why did it change only in 18? Batching in 17 was a trick that only worked while React held the call stack, so it couldn't touch updates outside that stack, such as asynchronous callbacks. React 18 was redesigned on top of concurrent rendering, allowing it to collect and schedule updates from any point in time. This timing connects to the microtask/macrotask concepts in [[js-event-loop]].
 
 ## flushSync: When You Need to Break Batching on Purpose
 
-Sometimes batching gets in the way. This happens when you change state and need to read the value **right after it's reflected in the DOM**—for example, when you add an item to a list and need to scroll to its position.
+Sometimes batching gets in the way. This happens when you change state and need to read the value **right after it's reflected in the DOM**, for example when you add an item to a list and need to scroll to its position.
 
 ```tsx
 import { flushSync } from 'react-dom';
@@ -154,7 +165,7 @@ function right() {
 
 If you change it directly with `user.age = 21`, the object stays the same and only the value inside changes. From React's point of view, "what was passed is the same object as before," so it concludes "nothing changed" and skips the render.
 
-> Why compare references only? Deeply comparing the entire object every time would make the comparison itself a bottleneck for large state. With the contract "give a new reference when something changes," the comparison comes down to a single pointer check. Immutability is a precondition for making change detection cheap, and the same principle applies to dependency comparison in `memo` and `useMemo`—see [[react-memoization-strategy]].
+> Why compare references only? Deeply comparing the entire object every time would make the comparison itself a bottleneck for large state. With the contract "give a new reference when something changes," the comparison comes down to a single pointer check. The same principle applies to the comparisons in `memo` and `useMemo`. It continues in [[react-memoization-strategy]].
 
 ## When the Parent Re-renders, the Child Is Called Again Too
 
@@ -172,53 +183,30 @@ function Parent() {
 }
 ```
 
-When `Parent` re-renders, `Child`'s function is called again even if its props are unchanged. React's default rule is simple: **when the parent repaints, the entire child tree repaints too.** If you want "skip after comparing props," you must explicitly wrap it with `React.memo` to turn on the shallow props comparison. Why this isn't automatic and when you should wrap things is covered in [[react-memoization-strategy]].
+When `Parent` re-renders, it creates a new `<Child name="Younha" />` element, and the `Child` function is called again. What matters is not the content of the props but **whether the component that re-rendered created a new child element**.
 
-## Render (Function Call) and Commit (DOM Update) Are Different
+So there is an exception. If a parent returns the element it received as `children` unchanged, it's the same element object, and React skips it. Change a Wrapper's state three times, and a child the Wrapper creates itself renders three more times, while a child received through `children` doesn't render again at all.
 
-One last misconception. "Re-render = the screen is repainted" is not true. React's work splits into two phases.
+To skip based on comparing props, wrap the child in `React.memo`. In an app with React Compiler turned on, the compiler adds this skipping for you. When to wrap things is covered in [[react-memoization-strategy]].
 
-| Phase  | What it does                                                                                                                                  | Cost                                |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Render | Calls the component function to build a new virtual tree, compares it with the previous tree (reconciliation), and picks out **what differs** | JS execution (relatively cheap)     |
-| Commit | Applies only the differences picked out in the render phase to the actual DOM                                                                 | Actual DOM manipulation (expensive) |
+## A Re-render Is Not a DOM Change
 
-```
-setState
-  │
-  ▼
-[render] run component function → new virtual tree
-  │
-  ▼
-[compare] diff against previous tree (reconciliation)
-  │
-  ▼
-[commit] update only the changed nodes in the DOM
-```
+A re-render means calling the component function again. The DOM changes only when the result differs from before. The sequence of render, compare, and commit is laid out in [[react-virtual-dom-and-reconciliation]].
 
-In other words, the fact that a component function was called again doesn't mean the DOM necessarily changed. If the result is the same as before, the DOM stays put in the commit phase. This is why the diagnosis "it's slow because it re-renders too often" is often wrong—rendering is usually cheap, and the truly expensive part is the commit and the browser [[browser-rendering-pipeline]] that follows. This diff (reconciliation) process is handled by [[react-fiber-architecture]].
-
-## Common Misconceptions
-
-- **Misconception**: setState is an asynchronous function. → **Reality**: it's not a Promise. It's a synchronous call whose effect is simply deferred to the next render. Something like `await setState()` is meaningless.
-- **Misconception**: calling `setCount(count + 1)` multiple times accumulates accordingly. → **Reality**: they all read the same frozen `count` from the same render, so only the last one takes effect. To accumulate, use a functional updater.
-- **Misconception**: changing one field of a state object updates only that field. → **Reality**: mutating the object directly keeps the reference the same, so React can't see the change. You must create a new object.
-- **Misconception**: if a child's props are unchanged, it won't re-render. → **Reality**: without `memo`, the child is always called again when the parent re-renders.
+That is why the diagnosis "it's slow because it re-renders too often" is often wrong. The slow part may be a computation inside the render, or the layout that follows a DOM change. Measure with the Profiler in React DevTools first, then fix what is actually slow.
 
 ## Check Yourself
 
 - Can you explain, in terms of closures, why `console.log(count)` right after `setCount(count + 1)` prints the old value?
-- If you call `setCount(count + 1)` three times in the same handler, why does it only go up by 1, and why does the functional updater give you 3?
-- What specifically differs between React 18 automatic batching and 17? Can you describe the difference in behavior inside `setTimeout`?
-- In what situations is `flushSync` justified, and why should you avoid it normally?
-- Why does changing object state with `user.age = 21` fail to trigger a re-render? Explain it in connection with `Object.is`.
-- Why are "it re-rendered" and "the DOM changed" not the same statement?
+- When count is 0, what do you get from `setCount(count + 5)` followed by `setCount(c => c + 1)`? What if you swap them?
+- If you call set twice inside `setTimeout`, how many re-renders happen in React 17 and in 18?
+- Why does changing object state with `user.age = 21` fail to trigger a re-render?
 
 ## Related Notes
 
 - [[react-hooks-under-the-hood|How Hooks Remember State]]
 - [[react-memoization-strategy|memo · useMemo · useCallback Strategy]]
-- [[react-fiber-architecture|Fiber: The Structure That Splits Render and Commit]]
+- [[react-virtual-dom-and-reconciliation|Virtual DOM and Reconciliation]]
 - [[js-closure-and-scope|Closures and Scope]]
 
 ## References

@@ -1,6 +1,7 @@
 ---
 title: 'Fiber Architecture: Why React Splits Up Rendering'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'fiber', 'concurrent']
@@ -8,26 +9,18 @@ tags: ['frontend', 'react', 'fiber', 'concurrent']
 
 In React 16, the React team rewrote a perfectly working reconciler from scratch. Why tear down something that wasn't broken? This note follows the motivation behind that decision and the problem that the Fiber data structure solved.
 
-> One-line summary: **Fiber is the data structure that turned "recursion that runs to completion once it starts" into "a loop that can pause and resume at any time." This single change made every concurrent feature possible.**
+> One-line summary: **Fiber is the data structure that turned "recursion that runs to completion once it starts" into "a loop that can pause and resume." Being able to pause doesn't mean it always does. React splits up only non-urgent renders, such as Transitions.**
 
 ## Why Rewrite a Working Reconciler
 
-Up through React 15, the reconciler (commonly called the "stack reconciler") traversed the virtual DOM tree with **recursion**. Processing a parent calls its children, which call their children, and so on—the function call stack keeps growing.
+Up through React 15, the reconciler (commonly called the "stack reconciler") traversed the virtual DOM tree with **recursion**. Processing a parent calls its children, which call their children, and so on, so the function call stack keeps growing.
 
 The problem with recursion is simple: **once it starts, it runs to completion.** If the tree has 10,000 nodes, the JavaScript engine can't do anything else until all of them are processed. The browser has only one main thread, and React grabs that thread whole and refuses to let go.
 
-```
-Stack reconciler (recursion)
-─────────────────────────────────────────────►  main thread
-[==== React processes the entire tree (over 16ms) ====]
-        ↑ clicks/input/animations are all ignored during this window
-```
-
 The result is this:
 
-- The main thread is monopolized while a large tree updates
-- User input that arrives in the meantime can't be handled and waits
-- Animation frames get dropped, so the screen stutters (frame drops)
+- Clicks and input that arrive in the meantime are handled only after the render finishes.
+- Animation frames get dropped, so the screen stutters (frame drops).
 
 In other words, the stack reconciler's fundamental limitation was that it "**cannot be interrupted**." To solve this, the work had to be broken into small pieces that could pause partway through, and to do that, the data structure had to change first.
 
@@ -37,9 +30,9 @@ Why is "interruptible" so important in the first place? A 60Hz display refreshes
 
 Within those 16.6ms, the browser has to finish JavaScript execution, style calculation, layout, and paint. The later stages are covered in detail in [[browser-rendering-pipeline]]. If JavaScript exceeds this budget and holds onto the main thread, the browser misses its chance to draw that frame. To the human eye, this looks like "jank."
 
-This is where the [[js-event-loop]] perspective matters. The main thread does only one thing at a time. Click handlers, rendering, and timer callbacks all wait their turn in the same queue. If React occupies the thread with a long render, the click event lined up behind it can't run until React finishes.
+This is where the [[js-event-loop]] perspective matters. Click handlers, rendering, and timer callbacks may wait in several queues, but a single main thread runs them all. If React occupies the thread with a long render, a click event can't run until React finishes.
 
-So what React wanted was this: **"Break rendering work into small pieces, and every time a short time slice (the React scheduler's default is about 5ms) is used up, yield to the browser—'go ahead if you have something urgent.'"** Instead of React using the whole 16.6ms, it chops the work into much shorter pieces, leaving room for the browser to step in even within a single frame. For this to be possible, recursion had to go.
+So what React wanted was this: **"Break non-urgent rendering into small pieces, and every time a short time slice (the React scheduler's default is about 5ms) is used up, yield to the browser: 'go ahead if you have something urgent.'"** For this to be possible, recursion had to go.
 
 ## A Fiber Node = a Unit of Work and a Linked List
 
@@ -47,75 +40,111 @@ To pause and resume recursion, you have to hold onto how far you've gotten **as 
 
 A single Fiber node plays two roles:
 
-1. **A unit of work** — one task that says "process this component"
-2. **A node in the linked list that represents the tree** — it holds the tree structure through child/sibling/parent pointers
+1. **A unit of work**: one task that says "process this component"
+2. **A node in the linked list that represents the tree**: it holds the tree structure through child/sibling/parent pointers
 
-The key is how the tree is represented. Parent-child relationships are expressed not with arrays but with **three pointers.**
+The key is how the tree is represented. Parent-child relationships are expressed not with arrays but with **three pointers.** Say `App` contains `Header` and `Main` side by side, and `Main` contains `List`.
 
-```
-        ┌─────────┐
-        │  App    │
-        └─────────┘
-          │ child
-          ▼
-        ┌─────────┐  sibling   ┌─────────┐
-        │ Header  │──────────► │  Main   │
-        └─────────┘            └─────────┘
-          ▲ return               │ child
-          │                      ▼
-       (back to parent)       ┌─────────┐
-                             │  List   │
-                             └─────────┘
-```
-
-| Pointer   | Points to                       |
-| --------- | ------------------------------- |
-| `child`   | the first child fiber           |
-| `sibling` | the next sibling fiber          |
-| `return`  | the parent fiber (return point) |
+| Pointer   | Points to                       | Example           |
+| --------- | ------------------------------- | ----------------- |
+| `child`   | the first child fiber           | `App` → `Header`  |
+| `sibling` | the next sibling fiber          | `Header` → `Main` |
+| `return`  | the parent fiber (return point) | `List` → `Main`   |
 
 Thanks to these three pointers, tree traversal can be expressed with a **while loop instead of recursion.**
 
 ```js
-// Conceptual code: a loop, not recursion
+// Conceptual code: the loop used for non-urgent renders
 let next = root;
 while (next !== null) {
   next = performUnitOfWork(next); // process one fiber and return the next fiber
-  if (shouldYield()) break; // if the time slice (about 5ms) is used up, stop here
+  if (shouldYield()) break; // stop once the time slice (about 5ms) is used up
 }
-// even after breaking out, next still holds "the next thing to do" → resume later
+// even after breaking out, next still holds "the next thing to do"
 ```
 
-On every iteration, the loop checks "is the time up?" with `shouldYield()` and breaks out if it is. At that point, "the next fiber to process" remains intact in the `next` variable, so React can yield to the browser and then come back to this loop to pick up where it left off. **This is how "pause and resume"—something recursion could never do—becomes possible.**
+When `shouldYield()` answers "time's up," the loop exits. At that point, "the next fiber to process" remains intact in the `next` variable, so React can yield to the browser and then come back to this loop to pick up where it left off. **This is how "pause and resume," which was hard to do with recursion, becomes possible.**
+
+## Splitting Has to Be Turned On
+
+An ordinary `setState` called from a click handler doesn't use the loop above. It renders **all the way through in one go**, with a loop that never checks `shouldYield()`. It's a response to something the user just did, so finishing quickly is considered the better choice.
+
+React doesn't watch for slow renders and split them up on its own, either. You are the one who marks an update as not urgent, with `startTransition` or `useDeferredValue`.
+
+```jsx
+import { memo, startTransition, useState } from 'react';
+
+// memo lets React skip the list when only text has changed
+const SlowList = memo(function SlowList({ items, query }) {
+  return items.filter(item => item.name.includes(query)).map(item => <Row key={item.id} item={item} />);
+});
+
+function Search({ items }) {
+  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
+
+  function handleChange(e) {
+    setText(e.target.value); // urgent: the input must change right away
+    startTransition(() => {
+      setQuery(e.target.value); // not urgent: the list can be rendered in pieces
+    });
+  }
+
+  return (
+    <>
+      <input value={text} onChange={handleChange} />
+      <SlowList items={items} query={query} />
+    </>
+  );
+}
+```
+
+Take out `memo` and the benefit is gone, because the urgent render triggered by `setText` re-renders the whole list in one go. [[react-memoization-strategy]] explains why.
+
+Update a list that takes 200ms to render in total, and the longest stretch React holds the main thread differs like this (React 19.3.1 production build, five runs).
+
+| How it was updated | Longest stretch |
+| ------------------ | --------------- |
+| `setState`         | 200ms           |
+| `startTransition`  | 6\~11ms         |
+
+In the first case, clicks and typing wait for 200ms. In the second, the browser can step in between the pieces. The total amount of work is the same.
+
+The unit of splitting is a component. If **one** component function takes 100ms, React can't stop in the middle of it.
 
 ## Why Two Phases: the Render Phase and the Commit Phase
 
-To pause work partway through, you have to separate the regions where stopping is safe from those where it isn't. If you change only half the DOM and then stop, the screen breaks. So React split a single update into two phases.
+To pause work partway through, you have to separate the regions where stopping is safe from those where it isn't. If you change only half the DOM and then stop, the screen breaks. So React splits a single update into two phases.
 
-```
-┌────────────── Render phase ──────────────┐  ┌──── Commit phase ────┐
-  compute what changed in the fiber tree       apply the result to the DOM at once
-  - interruptible / restartable / discardable   - synchronous, non-interruptible
-  - nothing has changed on screen yet           - effects run
-└───────────────────────────────────────────┘  └──────────────────────┘
-```
+|                   | Render phase              | Commit phase                  |
+| ----------------- | ------------------------- | ----------------------------- |
+| What it does      | computes what changed     | applies the result to the DOM |
+| Can it be paused? | yes, if it's a Transition | no                            |
+| The screen        | hasn't changed yet        | changes                       |
 
-The **render phase** only computes "what changed" on top of the fiber tree. Nothing has changed on screen yet. So even if it stops partway through—or a more urgent update comes in and the current work is thrown away entirely and restarted—the user never notices.
+The **render phase** only computes "what changed" on top of the fiber tree. So even if it stops partway through, or a more urgent update comes in and the current work is thrown away and restarted, the user never notices.
 
-This is exactly why **the code that runs during the render phase (the body of a component function) must have no side effects.** React may call the same component twice, or compute, discard, and call it again. This is the reason StrictMode **deliberately calls components twice** in development mode. It's there to catch ahead of time whether calling twice produces the same result—that is, whether the component depends on side effects.
+This is exactly why **the code that runs during the render phase (the body of a component function) must have no side effects.** React may compute, discard, and call it again. This is the reason Strict Mode **deliberately calls components twice** in development. It checks ahead of time that calling twice produces the same result.
 
-The **commit phase** applies the result computed by the render phase to the actual DOM **all at once, synchronously.** This phase is not interrupted. That's to make absolutely sure the user is never shown the awkward in-between state of a half-changed DOM. `useLayoutEffect` and ref attachment also happen in this phase.
+The **commit phase** applies the result computed by the render phase to the actual DOM **all at once, synchronously.** That's to make sure the user is never shown a half-changed DOM. Attaching refs and running `useLayoutEffect` happen in this phase. `useEffect` runs separately, after the commit is done.
+
+The full sequence of render, compare, and commit is in [[react-virtual-dom-and-reconciliation]].
 
 ## Double Buffering: current and workInProgress
 
-While the render phase computes the new tree, the previous tree must remain visible on screen, intact. So React always keeps **two copies** of the fiber tree. It's the same idea as double buffering in game graphics.
+While the render phase computes the new tree, the previous tree must remain visible on screen, intact. So React uses **up to two copies** of the fiber tree. It's the same idea as double buffering in game graphics.
 
 | Tree             | Role                                              |
 | ---------------- | ------------------------------------------------- |
-| `current`        | the tree currently drawn on screen                |
+| `current`        | the tree that is on screen now                    |
 | `workInProgress` | the tree being newly computed in the render phase |
 
-Each matching pair of fibers across the two trees points to the other through an `alternate` pointer. Since all the work happens on `workInProgress`, `current` (= the screen) is safe even if work pauses or is discarded midway. When the computation finishes, the commit phase just swaps a pointer to make `workInProgress` the new `current`. **This "pointer swap" is the screen update itself.** Because it reuses the two copies alternately instead of allocating a new tree every time, memory pressure is reduced as well.
+Since all the work happens on `workInProgress`, `current` is safe even if work pauses or is discarded midway. The two matching fibers point to each other through an `alternate` pointer. The partner is created the first time that component updates, and after that React reuses the two in turn.
+
+Two things happen in order during the commit phase.
+
+1. The changes are applied to the DOM. This is what the user sees.
+2. `workInProgress` becomes the new `current`. This is React's internal record that says "this is the tree that matches the screen now."
 
 ## Priority: lanes
 
@@ -127,45 +156,37 @@ Once work could be split up, a natural next question follows: "Among the split p
 
 React expresses these priorities with a concept called **lanes.** Each update is assigned a "lane," and work in urgent lanes is processed first. It's implemented as a bitmask, so multiple priorities can be efficiently grouped and compared.
 
-Here's the key. When an urgent update comes in, React **interrupts** the less urgent render work in progress (safe, because it's the render phase), handles the urgent one first, and then restarts the less urgent work. This strategy is impossible without an interruptible fiber structure in the first place.
+React doesn't know an update is less urgent just because it changes a list. It goes to a lower lane only when you mark it with `startTransition`, as in the search example above. If an urgent update comes in while a render marked that way is in progress, React **interrupts** it, handles the urgent one first, and then restarts the less urgent work.
 
 ## What This Foundation Unlocked
 
-On top of Fiber's foundation of "interruptible units of work + priority," the concurrent features we use today emerged. They're all different faces of the same ability: "less urgent work can be deferred or interrupted."
-
-- **Automatic batching** — bundles multiple state changes into a single render. The mechanism is covered in detail in [[react-state-batching-and-rerender]].
-- **`startTransition`** — explicitly marks "this update isn't urgent" and sends it to a lower lane.
-- **`useDeferredValue`** — delays a value's update by a beat so it doesn't block responses to urgent input.
-- **`Suspense`** — "holds off" rendering until children are ready and shows a fallback. It only works because the render phase can be paused and resumed.
+- **`startTransition`**: explicitly marks "this update isn't urgent" and sends it to a lower lane.
+- **`useDeferredValue`**: delays a value's update by a beat so it doesn't block responses to urgent input.
+- **Combining with `Suspense`**: Suspense shows a fallback until its children are ready. When they are, React doesn't continue from where it stopped. It renders that tree again. If you change an already visible screen inside a Transition, React can wait while keeping the previous screen instead of showing the fallback.
 
 ## An Analogy: Two Cooks
 
 The stack reconciler is **a cook who won't take their hands off an order until it's made from start to finish.** During the 30 minutes spent preparing a 10-person course, even if a new guest comes in asking for water, the cook ignores them.
 
-The Fiber reconciler is **a cook who glances around now and then.** Each time they finish one task (one fiber), they look up to check "anything urgent?" (`shouldYield`), and if a guest has raised their hand (a click/input), they briefly pause what they're doing to attend to it, then return to cooking. The food may come out a little late, but the guest never gets the "feeling of being ignored." This **responsiveness** is exactly what React was after in version 16.
+The Fiber reconciler is **a cook who recognizes a "no rush" tag on an order.** While making a tagged dish, they look up now and then to check "anything urgent?" (`shouldYield`), and if a guest has raised their hand (a click/input), they briefly pause what they're doing to attend to it, then return to cooking. Orders without the tag are finished in one go, as before. This **responsiveness** is exactly what React was after in version 16.
 
 ## Common Misconceptions
 
-- **Misconception: Fiber replaced the virtual DOM.**
-  Reality: Fiber didn't get rid of the virtual DOM; it changed the **reconciliation approach** for dealing with it from recursion to an interruptible loop. The basic concepts of the virtual DOM and reconciliation are covered separately in [[react-virtual-dom-and-reconciliation]].
+- **Misconception: With Fiber, React splits up every render.**
+  Reality: Only non-urgent renders, such as Transitions, are split. An ordinary `setState` goes all the way through in one go.
 
 - **Misconception: Introducing Fiber alone makes an app automatically faster.**
-  Reality: Fiber doesn't reduce the total amount of work. It merely **splits the same amount of work and yields.** It doesn't get faster; it gets **less janky and more responsive.** If anything, because of the overhead of splitting, the total time for a single task may go up slightly.
+  Reality: Fiber doesn't reduce the total amount of work. It merely splits the same amount of work and yields. It doesn't get faster; it gets **less janky and more responsive.**
 
-- **Misconception: The render phase is synchronous too, so it can't be stopped midway.**
-  Reality: The phase that can be stopped is only the render phase. The phase that can't be stopped (synchronous) is the **commit phase** that applies changes to the DOM. It's easy to remember these the wrong way around.
-
-- **Misconception: StrictMode's double invocation is a bug or a waste of performance.**
-  Reality: It deliberately calls twice only in development mode to detect whether render-phase code depends on side effects. In production builds, it's called only once.
+- **Misconception: Fiber replaced the virtual DOM.**
+  Reality: Fiber didn't get rid of the virtual DOM; it changed the **reconciliation approach** for dealing with it.
 
 ## Check Yourself
 
 - Can you explain why the stack reconciler's "recursion" led to unresponsiveness to user input?
-- Where does the number 16.6ms come from, and how does it tie into the single thread of the [[js-event-loop]]?
-- How do a Fiber node's three pointers—`child` / `sibling` / `return`—make "pause and resume" possible?
+- How do a Fiber node's three pointers (`child` / `sibling` / `return`) make "pause and resume" possible?
+- What differs on the main thread when you update a heavy list with `setState` and with `startTransition`?
 - Which of the render phase and the commit phase is interruptible, and why does that difference connect directly to safety?
-- How does StrictMode calling a component twice connect to the rule that "the render phase must have no side effects"?
-- Why bother keeping both the `current` and `workInProgress` trees?
 
 ## Related Notes
 
@@ -177,6 +198,6 @@ The Fiber reconciler is **a cook who glances around now and then.** Each time th
 ## References
 
 - [React official: Render and Commit](https://react.dev/learn/render-and-commit)
-- [React Fiber Architecture (acdlite)](https://github.com/acdlite/react-fiber-architecture)
 - [React official: startTransition](https://react.dev/reference/react/startTransition)
+- [React Fiber Architecture (acdlite)](https://github.com/acdlite/react-fiber-architecture)
 - [React scheduler package (time-slicing implementation)](https://github.com/facebook/react/tree/main/packages/scheduler)

@@ -1,6 +1,7 @@
 ---
-title: 'You Might Not Need That Effect: Derive, Adjust, or Subscribe'
+title: 'You Might Not Need That Effect: Derive, Reset, Adjust, or Subscribe'
 created: '2026-06-05'
+updated: '2026-12-29'
 status: 'budding'
 parent: 'frontend-react'
 tags: ['frontend', 'react', 'state', 'effect']
@@ -8,90 +9,100 @@ tags: ['frontend', 'react', 'state', 'effect']
 
 "When a prop or state changes, use a `useEffect` to bring another piece of state in line." Why does this well-worn habit so reliably end up being the cause of flicker and sync bugs? And what are the ways to do the same thing without reaching for an effect?
 
-> One-line summary: **Ask "can I compute this state from another value?" first. If you can, derive it; if you only need to nudge it at a transition, compare against the previous value during render; if it's a value from the world outside React, subscribe to it. Patching state with an effect is almost always the last resort.**
+> One-line summary: **Ask "can I compute this state from another value?" first. If you can, derive it. If you want to clear everything, change the key. If you only need to adjust part of it, compare against the previous value during render. If the value lives outside React, subscribe to it. Patching state with an effect is the last resort.**
 
 ## Why You Shouldn't "Patch" State with an Effect
 
-An effect doesn't run at the timing we usually imagine. Let's look at the actual order. (An effect is the side-effect function you pass to `useEffect`, which runs after the render.)
+An effect is the function you pass to `useEffect`. It runs after the render result has been applied to the DOM (the commit). If you fix an on-screen value with `setState` in there, the work grows like this.
 
-```
-user click / prop change
-  │
-  ▼
-[render]  run component function → new virtual tree
-  │
-  ▼
-[commit]  apply the diff to the actual DOM
-  │
-  ▼
-[paint]   browser draws to the screen ← the moment the user sees it
-  │
-  ▼
-[effect]  only now does useEffect run
-  │
-  └─ if you setState in here ↓
-     [render] → [commit] → [paint]  (a second cycle)
-```
+1. Render and commit. The unpatched value goes into the DOM.
+2. The effect runs and fixes the value with `setState`.
+3. Render and commit again. The patched value goes into the DOM.
 
-When you patch the on-screen value with `setState` inside an effect, the user sees the **pre-patch screen for one frame first** and only then sees the patched screen. On top of that, the render runs twice. The data flow lags by one beat, so if you get the dependency array wrong, that lag turns straight into a sync bug.
+If the browser paints between 1 and 3, the user **sees the unpatched screen first.** Take a screen where a click raises one number and an effect copies it into a second number. Out of 40 clicks, all 40 showed the two numbers out of step first (React 19.3.1, headless Chromium). Even when it goes by unseen, you still render twice. Get the dependency array wrong, and it becomes a sync bug.
 
-> Why is it designed this way? An effect's natural home is "after the render result is reflected on screen, sync with the outside world." That's why it's deferred until after paint. Touching on-screen state from this spot is using the tool outside its intended purpose.
+> Does an effect always run after the browser paints? No. An effect caused by an interaction such as a click can run before the paint. But the re-render triggered by the `setState` inside it can still be processed after the paint. That is why the unpatched value shows.
 
-The way React splits render and commit is covered in detail in [[react-state-batching-and-rerender]]. To borrow just the key point: **the render is invisible, only commit and paint are visible**—and that fact is the fork in the road for the three branches below.
+The order of render and commit is laid out in [[react-virtual-dom-and-reconciliation]].
 
 ## Branch 1 — Derive: If You Can Compute It, Delete the State
 
-The first question to ask is this: **"Can that state be computed from other values I already have?"** If it can, it isn't state—it's a **derived value**. There's no reason to hold it as separate state.
+The first question to ask is this: **"Can that state be computed from other values I already have?"** If it can, it isn't state. It's a **derived value**. There's no reason to hold it as separate state.
 
 ### Example A: Setting a boolean via an effect
 
-Say a music-playback widget holds "has the track changed?" as a boolean state and updates it through an effect.
+Say a music-playback widget holds "has the track changed?" as a boolean state and updates it through an effect. `previousData` is the info for the previous track, or `null` if there is none.
 
 ```tsx
 // Before: when the track changes, an effect follows and patches the boolean
 const [hasTrackChanged, setHasTrackChanged] = useState(false);
 
 useEffect(() => {
-  if (previousData !== null) setHasTrackChanged(true);
+  setHasTrackChanged(previousData !== null);
 }, [previousData]);
 ```
 
-Look closely and `hasTrackChanged` is always equal to `previousData !== null`. So you need neither the state nor the effect. Just compute it during render.
+Once the effect has run, `hasTrackChanged` always equals `previousData !== null`. So you need neither the state nor the effect. Just compute it during render.
 
 ```tsx
 // After: both the state and the effect disappear, derived in one line
 const hasTrackChanged = previousData !== null;
 ```
 
+If the computation is cheap, leave it like this. Wrap it in `useMemo` only when it's expensive. The criteria are in [[react-memoization-strategy]].
+
 ### Example B: Driving a progress value with an effect
 
-Storing a playback-progress display value in state and updating it every tick with an effect is another common pattern. The key here is distinguishing the **facts** from the **displayed value**. The facts are what the server told you—which track it is, the progress at the time you received it, and the moment you received it—while the displayed value is that fact plus the time elapsed since.
+Storing a playback-progress display value in state and updating it every tick with an effect is another common pattern. The key here is distinguishing the **facts** from the **displayed value**. The facts are what the server told you (which track it is, the progress when you received it, and the moment you received it), while the displayed value is those facts plus the time elapsed since.
 
 ```tsx
-// Keep only the facts (baseline) in state: track ID, baseline progress, fetch time
-const [baseline, setBaseline] = useState({
-  trackId,
-  progressMs,
-  fetchedAt: Date.now(),
-});
-// Keep only the last tick time in state to trigger a render
-const [tickNow, setTickNow] = useState(() => Date.now());
+// Keep only the facts from the server in state
+const [baseline, setBaseline] = useState<Baseline | null>(null);
+// Update the current time every second to trigger a render
+const [now, setNow] = useState(() => Date.now());
 
-// Don't store the displayed value—compute it during render
-const displayedProgressMs = baseline.progressMs + (tickNow - baseline.fetchedAt);
+useEffect(() => {
+  const id = setInterval(() => setNow(Date.now()), 1000);
+  return () => clearInterval(id);
+}, []);
+
+// Record new facts in the callback that receives the server response
+function handleResponse(track: Track) {
+  const receivedAt = Date.now();
+  setBaseline({ trackId: track.id, progressMs: track.progressMs, receivedAt });
+  setNow(receivedAt);
+}
+
+// Don't store the displayed value; compute it during render
+const displayedProgressMs = baseline ? baseline.progressMs + (now - baseline.receivedAt) : 0;
 ```
 
-If you keep the displayed value in state, an "effect that re-syncs the displayed value every time the facts change" tags along, and that effect quickly becomes a breeding ground for bugs. Turn the displayed value into a derived one and that effect vanishes entirely.
+If you keep the displayed value in state, an "effect that re-syncs the displayed value every time the facts change" tags along, and that effect becomes a breeding ground for bugs. Derive the displayed value and that effect vanishes entirely. The one that remains only turns a timer on and off.
 
-> Rule: **store only the 'facts' in state, and derive the value you show on screen.** Duplicate state inevitably summons an effect to keep it in sync, and that effect is where sync bugs nest. Every time you delete a piece of state, the effect that patched it disappears along with it—that's the payoff of this branch.
+Notice also that `Date.now()` is never called directly during render. A function that returns something different on every render belongs in a `useState` initializer, an event callback, or an effect.
 
-## Branch 2 — Adjust by Comparing the Previous Value During Render: Nudge Only at the Transition
+> Rule: **store only the 'facts' in state, and derive the value you show on screen.** Every time you delete a piece of state, the effect that patched it disappears along with it.
 
-Sometimes deriving is blocked. That happens when **the state is something the user can also change directly**, so computing it wholesale from another value would overwrite what the user did. In that case you need to "adjust just once, only at the moment a specific transition happens."
+## Branch 2 — Reset: Change the Key to Clear Everything
+
+"When I move to another user's profile, I want the comment draft cleared." This is when you want **all** of the state to go back to the beginning as a prop changes. Don't clear each piece in an effect. Give a `key` to the component that holds the state.
+
+```tsx
+function ProfilePage({ userId }: { userId: string }) {
+  // When userId changes, React sees a new component and starts its state over
+  return <Profile key={userId} userId={userId} />;
+}
+```
+
+All the state inside `Profile` resets together, so you can't miss a field. Why a key works this way is covered in [[react-virtual-dom-and-reconciliation]].
+
+## Branch 3 — Compare the Previous Value During Render: Adjust Only at the Transition
+
+Sometimes neither deriving nor a key works. That happens when **the state is something the user can also change directly**, so computing it would overwrite what the user did, and you can't clear everything either. In that case you need to "adjust just once, only at the moment a specific transition happens."
 
 For example, say a sidebar tree has this requirement: "When the note you're currently viewing moves under this folder, expand the folder. But respect it if the user closed it themselves." Since the expanded/collapsed state is also toggled by the user, deriving is impossible.
 
-The pattern the official React docs recommend is to **compare against the previous value during render**.
+Here you **compare against the previous value during render**.
 
 ```tsx
 function FolderNode({ isAncestorOfActive }: { isAncestorOfActive: boolean }) {
@@ -109,94 +120,88 @@ function FolderNode({ isAncestorOfActive }: { isAncestorOfActive: boolean }) {
 }
 ```
 
-Two things matter here.
+The React docs describe this pattern as allowed, and it beats patching with an effect. They also say it can be hard to understand and is usually best avoided. Reach for it only when branches 1 and 2 don't solve the problem.
 
-First, **why `setState` during render is legal.** You usually learn that "render must be pure," but React does allow conditionally setting a component's own state. In this case React **immediately re-renders the same component before commit (the DOM update)**. So a frame holding the in-between value is never painted to the screen. This is exactly the decisive difference from going through an effect—an effect runs after paint so a frame leaks through, whereas a set during render is absorbed before paint.
+You usually learn that "render must be pure," but React does allow conditionally setting a component's own state. React throws away the result of the current render and **renders the same component again right away**, before rendering its children or touching the DOM. So the in-between value never reaches the screen.
 
-```
-setState during render          setState inside effect
-──────────────────              ──────────────────
-render → (set) → render          render → commit → paint (in-between value shows!)
-  → commit → paint                 → effect(set) → render → commit → paint
-       └ no in-between frame             └ one frame of flicker + 2 renders
-```
+|                               | `setState` during render  | `setState` inside an effect |
+| ----------------------------- | ------------------------- | --------------------------- |
+| When it renders again         | before the DOM is updated | after the DOM is updated    |
+| DOM updates                   | 1                         | 2                           |
+| Is the in-between value seen? | no                        | it can be                   |
 
-Second, **you must wrap it in a condition guard.** If you set unconditionally without `if (isAncestorOfActive !== prevAncestor)`, the render endlessly re-invokes itself in an infinite loop. The "only at the moment it changed" guard breaks the loop.
+**Always wrap it in a condition.** If you set unconditionally without `if (isAncestorOfActive !== prevAncestor)`, the render re-invokes itself endlessly.
 
-The distinction between render and commit, and "why a set doesn't immediately become the screen," is the same story as the render/commit phases in [[react-state-batching-and-rerender]].
+## Branch 4 — External Subscription: Values from the World Outside React
 
-## Branch 3 — External Subscription: Values from the World Outside React
-
-Sometimes you need to read **a value from the outside world that React doesn't manage**, like `window.matchMedia(...)` (media-query match state) or `document.visibilityState` (whether the tab is visible). This is a legitimate area for subscribing via an effect. That said, React has a dedicated tool for exactly this purpose, `useSyncExternalStore`. It protects against flicker and tearing (where different parts get painted with different values) better than hand-rolling an effect does.
-
-We'll leave only a pointer here. External store subscriptions and the flicker caused by server/client value mismatches are covered in [[react-hydration-and-flicker]].
+Sometimes you need to read **a value from the outside world that React doesn't manage**, like `window.matchMedia(...)` (media-query match state) or `document.visibilityState` (whether the tab is visible). You can subscribe by hand in an effect, but React has a dedicated hook for this, `useSyncExternalStore`. It keeps subscribing and unsubscribing in one place and prevents tearing (where different parts of the screen are drawn with different values). How to use it is covered in [[react-hydration-and-flicker]].
 
 ## When an Effect Is Justified After All
 
 There's no need to treat effects as sinful. An effect's true home is **synchronizing with an external system**.
 
-| Justified effect case | Description                                          |
-| --------------------- | ---------------------------------------------------- |
-| Timers                | polling/countdown with `setInterval`                 |
-| Subscriptions         | external stores, websockets, browser event listeners |
-| Manual DOM work       | chart libraries, focus, and other non-React widgets  |
-| Analytics/logging     | side effects going outward, like sending page views  |
+| Justified effect case | Description                                         |
+| --------------------- | --------------------------------------------------- |
+| Timers                | polling/countdown with `setInterval`                |
+| Subscriptions         | websockets, browser event listeners                 |
+| Manual DOM work       | chart libraries, focus, and other non-React widgets |
+| Data fetching         | when no framework or library does it for you        |
+| Analytics/logging     | side effects going outward, like sending page views |
 
-What these cases have in common is "stepping outside React to turn something on"—and if you turned it on, you have to turn it off. **Returning a cleanup function is mandatory.**
+What most of these have in common is "stepping outside React to turn something on." **If you turned it on, turn it off in cleanup.** How to write that cleanup continues in [[react-strict-mode-cleanup-and-effect-once]].
+
+When you fetch data, you have to throw away old responses that arrive late. If the search term changes quickly, an earlier request can arrive after a later one and overwrite the new results.
 
 ```tsx
 useEffect(() => {
-  const id = setInterval(() => poll(), 1000);
-  return () => clearInterval(id); // turn off what you turned on — omit it and you get leaks/duplicate runs
-}, []);
+  let ignore = false;
+
+  fetchResults(query).then(json => {
+    if (!ignore) setResults(json);
+  });
+
+  return () => {
+    ignore = true; // once query changes, ignore the previous response
+  };
+}, [query]);
 ```
 
-## The Decision Flowchart
+If an effect only needs to read the latest value, without re-running because of it, use `useEffectEvent`. There is an example in [[react-hooks-under-the-hood]].
 
-Before your hand moves to write a new effect, ask yourself in this order.
+## The Order to Decide In
 
-```
-why do I want to keep this value in state?
-        │
-        ▼
-┌─ computable from another value?  ── yes ─▶ derive it (delete state & effect)     [Branch 1]
-│        │ no
-│        ▼
-├─ adjust only at a specific transition? ─ yes ─▶ compare prev during render + guard  [Branch 2]
-│        │ no
-│        ▼
-├─ a value from outside React?     ── yes ─▶ useSyncExternalStore                 [Branch 3]
-│        │                                   (or effect + cleanup)
-│        ▼
-└─ a response to a user event?      yes ─▶ not an effect—handle it in the event handler
-```
+Before your hand moves to write a new effect, ask these from top to bottom.
 
-Don't forget the last branch. "Do something when a button is pressed" is handled in a **handler**, not an effect. An effect is the tool for "when you need to sync with the outside as a result of rendering," not the tool for "reacting to this user action."
+| Question                                               | If yes                                                     |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| Can it be computed from another value?                 | Derive it. Delete the state and the effect                 |
+| Should all the state clear when a prop changes?        | Change the `key`                                           |
+| Does part of it need adjusting only at a transition?   | Compare the previous value during render, with a condition |
+| Is it a value from outside React?                      | `useSyncExternalStore`                                     |
+| Is it a response to a user action?                     | Handle it in the event handler                             |
+| Does something outside need to match what's on screen? | Use an effect with cleanup                                 |
 
-## Common Misconceptions
+"Do something when a button is pressed" is a job for a **handler**, not an effect. Use an effect "when something outside has to match the result of rendering."
 
-- **Misconception**: `setState` inside an effect is batched anyway, so it's free. → **Reality**: batching only groups the sets within a single cycle. Since an effect runs after paint, the render cycle runs one more time, and the in-between frame is visible on screen during that. It's not free—it's flicker.
-- **Misconception**: `setState` during render is a hacky workaround. → **Reality**: it's an official pattern recommended by the React docs. Wrapped in a condition guard, it's absorbed before commit with no infinite loop, and is actually safer and flicker-free compared to an effect.
-- **Misconception**: a derived value must always be wrapped in `useMemo`. → **Reality**: if the computation is cheap, just computing it on every render is simpler and faster. Use `useMemo` only for expensive computations—for the criteria, see [[react-memoization-strategy]].
-- **Misconception**: to read an external value (like a media query) you have to hand-roll an effect subscription. → **Reality**: there's a dedicated tool, `useSyncExternalStore`, and it guards against tearing and flicker better.
+Turn on the `set-state-in-effect` rule in `eslint-plugin-react-hooks`, and it catches code that calls `setState` directly inside an effect.
 
 ## Check Yourself
 
-- Can you draw the render → commit → paint → effect order? If you `setState` in an effect, what does the user see one frame earlier?
-- When you ask "can this be computed from another value?" about some state you're holding, can you spot state you can delete?
-- How do you distinguish "facts" from "displayed value"? In the progress example, can you name what to keep as state and what to derive?
+- If you patch a value with `setState` in an effect, what might the user see first?
+- How do you distinguish "facts" from the "displayed value"? In the progress example, can you name what to keep as state and what to derive?
+- Why is a `key` better than an effect for clearing state when a prop changes?
 - What must absolutely be present so that `setState` during render doesn't cause an infinite loop?
-- Why do a set during render and a set inside an effect produce different on-screen results? Explain it in terms of commit/paint timing.
-- What do the justified effect cases have in common, and what must you never leave out in those cases?
 
 ## Related Notes
 
-- [[react-state-batching-and-rerender|State Updates and Batching]]
+- [[react-virtual-dom-and-reconciliation|Virtual DOM and Reconciliation]]
+- [[react-strict-mode-cleanup-and-effect-once|Strict Mode and Cleanup]]
 - [[react-hydration-and-flicker|Hydration and Flicker]]
-- [[react-memoization-strategy|memo · useMemo · useCallback Strategy]]
 - [[react-testing-behavior-not-implementation|Testing Behavior, Not Implementation]]
 
 ## References
 
 - [You Might Not Need an Effect - react.dev](https://react.dev/learn/you-might-not-need-an-effect)
-- [Adjusting some state when a prop changes - react.dev](https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes)
+- [Storing information from previous renders - react.dev](https://react.dev/reference/react/useState#storing-information-from-previous-renders)
+- [useEffect: Caveats - react.dev](https://react.dev/reference/react/useEffect#caveats)
+- [set-state-in-effect - react.dev](https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect)
