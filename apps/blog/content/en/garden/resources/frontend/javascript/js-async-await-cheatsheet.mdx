@@ -90,6 +90,7 @@ It prints `A C F D B E`.
 
 - **`await pay()` means `pay` runs later too.** → The call happens now. Only the lines below are deferred.
 - **`await null` has nothing to wait for, so it carries straight on.** → It still leaves. The remaining synchronous code goes first.
+- **After `const p = fetchUser()`, `await p` sends the request again.** → The request goes out once, when `fetchUser()` is called. `await p` only takes the result out, so using it again gives the same value.
 - **`D` and `B` are in the queue together.** → `B` joins only after `pay` finishes.
 - **A `then` registered inside a timer prints before that timer.** → The timer callback has to run before the `then` is even scheduled.
 - **Web APIs run the callback.** → They only keep time and handle the network. Callbacks run on the call stack.
