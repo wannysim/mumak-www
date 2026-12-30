@@ -1,19 +1,21 @@
 ---
 title: 'The 502 That Left No Server Logs: How a Correct OTP Became "Invalid Code"'
 date: '2026-07-31'
-updated: '2026-12-29'
+updated: '2026-12-30'
 description: 'A correct verification code errored out, and the API server had no record of the call. From Datadog RUM to fixing an inverted pair of keep-alive timeouts — a troubleshooting log about using absence as evidence'
 tags: ['debugging', 'network', 'infra', 'datadog', 'http', 'nodejs']
 draft: false
 ---
 
-> **Correction, December 29, 2026:** This post originally named a keep-alive timeout race as the cause of the scattered one-second 502s. A request sent on a connection the server has closed is rejected right away, so the race doesn't fit those 502s, and their real cause was never confirmed. I also corrected the claim that `headersTimeout` must be raised along with `keepAliveTimeout`, which only held for old Node versions.
+> **Results and corrections, December 30, 2026:** Section 6 now has the results of the fix. Scattered 502s that didn't overlap a server replacement or a deploy went from 58 in the eight weeks before the fix to 0 in the roughly 22 weeks after it. Counting again also showed that two explanations in section 4 were wrong: the bursts didn't happen during deploys, and the scattered singles didn't all take one to two seconds.
+>
+> On December 29 I corrected the parts that named a keep-alive timeout race as the confirmed cause, along with the explanation of `headersTimeout`. At that point I only said the race didn't fit the one-second 502s. After this recount I now call it the likely cause of the scattered 502s as a group, though not a confirmed one.
 
 A user pasted the six-digit verification code from their SMS — **correctly** — and the screen said "invalid verification code." The stranger part came next: the API server had **no record of the verification call at that moment at all.**
 
 Did the app never send the request? Was there a failure hiding somewhere in our logic? This is the log of how one error message led through frontend code → Datadog RUM → the absence of server logs → a 30-day error distribution, and ended with me finding and fixing **keep-alive timeouts that were the wrong way around between Node and the load balancer**.
 
-> **TL;DR** — The request made it to the load balancer but never reached the API server. Of course the server logs were empty. Along the way I found that Node's `keepAliveTimeout` (default 5s) was shorter than the ALB's idle timeout (60s), a setup that can produce a 502 when the ALB loads a request onto an idle connection the server already closed. The fix was three lines in `main.ts`, and the one that matters is `keepAliveTimeout`. But that race fails right away, so it doesn't fit this 502, which took over a second. The cause was never confirmed. And what translated that 502 into "invalid verification code" was the frontend's bad fallback message.
+> **TL;DR** — The request made it to the load balancer but never reached the API server. Of course the server logs were empty. Along the way I found that Node's `keepAliveTimeout` (default 5s) was shorter than the ALB's idle timeout (60s by default), a setup that can produce a 502 when the ALB loads a request onto an idle connection the server already closed. The fix was three lines in `main.ts`, and the one that matters is `keepAliveTimeout`. In the same apps, scattered 502s went from 58 in the eight weeks before the fix to 0 in the roughly 22 weeks after it. That makes the race the likely cause of the scattered 502s as a group. But it usually fails right away, so the cause of this particular one, which took over a second, was never confirmed. And what translated that 502 into "invalid verification code" was the frontend's bad fallback message.
 
 ## 1. Before opening any tool: pin down what to look for
 
@@ -71,28 +73,47 @@ One clue can be a coincidence. Bucketing all 104 502s from 30 days by hour produ
 
 ```
 count
- 32 │                        █ ← deploy time
- 29 │      █ ← deploy time
- 19 │              █ ← deploy time
+ 32 │                        █ ← burst
+ 29 │      █ ← burst
+ 19 │              █ ← burst
   3 │  ▂ ▂   ▂  ▂ ▂  ▂ ▂  ▂ ▂ ▂  ← scattered singles (our case)
     └─────────────────────────────▶ 30 days
 ```
 
-And **time-to-502** separated the two groups:
+**Time-to-502** split into two groups as well. This is how I read it at the time:
 
-| Mode                | When                                | Time to 502  | Meaning                                      |
-| ------------------- | ----------------------------------- | ------------ | -------------------------------------------- |
-| Bursts (19–32 each) | Exactly matching ECS deploy windows | **20–240ms** | dying targets refusing connections instantly |
-| Singles (~16)       | Unrelated to deploys, anytime       | **1.0–2.0s** | failed late (cause unconfirmed)              |
+| Mode                | When                                         | Time to 502  | My reading at the time                       |
+| ------------------- | -------------------------------------------- | ------------ | -------------------------------------------- |
+| Bursts (19–32 each) | Matching ECS deploy windows, or so I thought | **20–240ms** | dying targets refusing connections instantly |
+| Singles (~16)       | Unrelated to deploys, anytime                | **1.0–2.0s** | keep-alive race                              |
 
-Nothing lived between tens of milliseconds and one second. When the same status code splits into two clean duration clusters, **you have two causes.** The bursts were explained by deploy draining. The remaining singles were deploy-independent, never reached the server, and took over a second to fail. At the time I read that as the textbook signature of a keep-alive race, where a request lands on an idle connection the server has already closed (section 5). The first two traits fit. The one second doesn't.
+Nothing lived between 240ms and one second, so I concluded there were **two causes**. The bursts came from servers being replaced during deploys, and the singles from a keep-alive race, where a request lands on an idle connection the server has already closed (section 5).
 
-I originally explained that second as a TCP retransmission. A packet sent into a dead connection gets no reply, I reasoned, and TCP's initial retransmission timeout (RTO), the wait before the first resend, is one second, which matched the measured 1.05–1.20s. Without a packet capture I labeled it circumstantial. The reasoning was wrong.
+### Counting again, both rows needed fixing
+
+In December, while checking the results of the fix, I recounted the eight weeks before it. RUM no longer had records that old, so I used a metric that counts API requests by status code, recorded on the phone app's side. Because the app records it, it includes 502s that never reached the server. It's a different source from the 30 days above, so the counts don't match exactly, and I couldn't find this 502 in it either. I left two 502s out of the singles because they came within 75 minutes of a deploy starting.
+
+- **The bursts didn't happen during deploys.** There were 11 bursts in eight weeks, and none of them overlapped a deploy. Nine overlapped moments when API servers were replaced without a deploy, and I couldn't find a cause for the other two. Judging by the counts, the three bars above also fall on days with no deploys.
+- **The singles didn't all take one to two seconds.** Half of the 58 failed within half a second.
+
+| Time to 502         | Singles |
+| ------------------- | ------- |
+| Under 0.5s          | 30      |
+| 0.5–1s              | 8       |
+| 1–2s                | 15      |
+| Over 2s             | 4       |
+| Between 1.5s and 3s | 1       |
+
+I still think bursts and singles are two different problems. But the gap between them wasn't empty. I don't know why the 30-day data looked so cleanly split. The different data source may be part of it.
+
+### Where did the one second come from?
+
+I originally explained the singles' one second as a TCP retransmission. A packet sent into a dead connection gets no reply, I reasoned, and TCP's initial retransmission timeout (RTO), the wait before the first resend, is one second, which matched the measured 1.05–1.20s. Without a packet capture I labeled it circumstantial. The reasoning was wrong.
 
 - **A request sent on a closed connection fails right away.** The server app may have closed the connection, but the server's kernel is still running. When data arrives on that connection, the kernel answers with a reset (RST). That takes a single round trip, usually a few milliseconds within the same network.
 - **The one-second initial RTO is for new connections.** It applies to the first packet (SYN), before any round-trip time has been measured (RFC 6298, Linux `TCP_TIMEOUT_INIT`). A connection already in use bases its retransmission timer on measured round-trip times, and Linux's floor for that is 200ms.
 
-So a single 502 that took 1.0–2.0s doesn't look like a keep-alive race. A race should have failed much faster, the way the deploy bursts did. With no ALB access logs and no packet capture, the cause of the singles was never confirmed.
+So the singles can't be explained as one group. The half that failed within half a second is consistent with a keep-alive race. The third that took over a second can't be explained by the race alone. These times were measured in the app, so they include the phone's network time, but 95% of the same apps' successful responses finished within half a second, so that alone is unlikely to explain it either. With no ALB access logs and no packet capture, the cause of the singles was never confirmed.
 
 ## 5. One way a request never reaches the server: two timers
 
@@ -102,7 +123,7 @@ Time to read the code. The server's bootstrap ended like this:
 await app.listen(process.env.PORT ?? 3001); // no timeout tuning
 ```
 
-Zero hits for `keepAliveTimeout` across the repo. Base image: Node 22. So **Node's 5-second default** was live. And the ALB in front had its default **60-second** idle timeout.
+Zero hits for `keepAliveTimeout` across the repo. Base image: Node 22. So **Node's 5-second default** was live. And the idle timeout of the ALB in front was far longer. The default is **60 seconds**, and ours was set even higher than that. I'll use the default of 60 here.
 
 Those two numbers can produce a 502 all by themselves. HTTP keep-alive is an optimization that reuses connections to save handshake cost, and a connection pool lives between the ALB and the server. But each side independently decides when to close an idle connection:
 
@@ -117,11 +138,13 @@ and the ALB won't retry a request it already sent (POST is non-idempotent).
 → 502. The server app never received it, so there are no logs.
 ```
 
-**The side that receives (behind) must never hang up before the side that decides reuse (in front).** AWS's guidance says exactly this — keep the target's keep-alive timeout above the ALB's idle timeout — and ours was inverted not because someone misconfigured it, but because **nobody configured it and the defaults collide**.
+**The side that receives (behind) must never hang up before the side that decides reuse (in front).** AWS's guidance says exactly this — keep the target's keep-alive timeout above the ALB's idle timeout — and ours was inverted because nobody had configured the Node side. The defaults alone, 5 and 60 seconds, are already the wrong way around, so this happens **even when nobody misconfigures anything**.
 
-This race explains a 502 with no server logs, but not the one second from section 4. So treat it as a real misconfiguration I found while investigating, not as the confirmed cause. It was worth fixing either way.
+This race explains a 502 with no server logs, but not the ones that took over a second. So it's the likely cause of the scattered 502s, not a confirmed one. It was worth fixing either way.
 
 ## 6. The fix: three lines, though headersTimeout wasn't needed
+
+The values below are an example for the ALB default of 60 seconds. What I actually set was a longer value, chosen to stay above our ALB's idle timeout.
 
 ```ts
 const server = app.getHttpServer();
@@ -130,10 +153,24 @@ server.headersTimeout = 66_000; // added at the time; not needed on Node 22
 ```
 
 - **Why 65s** — anything above the ALB works. If the server waits longer, idle connections are always cleaned up by the ALB first, and the ALB never reuses a connection it closed, so the race is structurally gone.
-- **Why headersTimeout too** — At the time I believed it always had to be larger than `keepAliveTimeout`, so I raised both. That advice comes from a bug in old Node versions, which counted a connection's idle time toward the header timeout (default 60s). If you raised only keepAlive, a perfectly good request on a long-idle connection could get cut off. The bug was fixed in 12.19.0 and 13.13.0. Node 22, which this server runs, starts the clock when a new request begins to arrive, so this line isn't needed. It does no harm either: it only raises the limit on waiting for headers from 60 to 66 seconds.
+- **Why headersTimeout too** — At the time I believed it always had to be larger than `keepAliveTimeout`, so I raised both. That advice comes from a bug in old Node versions, which counted a connection's idle time toward the header timeout (default 60s). If you raised only keepAlive, a perfectly good request on a long-idle connection could get cut off. The bug was fixed in 12.19.0 and 13.13.0. Node 22, which this server runs, starts the clock when a new request begins to arrive, so this line isn't needed. It does no harm either: it only raises the limit on waiting for headers (from 60 to 66 seconds in this example).
 - **"Isn't a long value risky?"** — No. The actual idle lifetime is `min(ALB, server)` — the ALB's value governs. The server-side number is a safety pin, not a lifetime. And there's no traffic-based formula for the "right" value; this is an **ordering constraint**, not a capacity knob.
 
-The test I set was whether the "one-second scattered 502s" would drop to zero after deploying. I haven't added the result to this post yet. This fix only prevents 502s caused by the server closing an idle connection first. If the one-second 502s came from somewhere else, they will still be there.
+### The result: scattered 502s went to zero
+
+The test I set was whether the "one-second scattered 502s" would drop to zero after deploying. The fix was deployed on July 31. Counting through December 30, not just the one-second ones but all scattered 502s were at zero.
+
+|                | 8 weeks before the fix | About 22 weeks after |
+| -------------- | ---------------------- | -------------------- |
+| Scattered 502s | 58                     | **0**                |
+
+This compares the same apps before and after. One of them was replaced by a new app along the way, so there were fewer requests to compare. Even allowing for that, about 30 should have shown up if the earlier rate had held. The new app hasn't had any 502s since the fix either, but it has almost no records from before the fix, so I left it out of the comparison.
+
+That deploy most likely did it. I still can't confirm that it was the keep-alive fix:
+
+- **The same deploy carried another change.** It set an explicit limit on how many files the server can open. I can't separate the two effects.
+- **A different fix went out a day earlier.** It fixed API servers being replaced without a deploy. The bursts also went to zero afterwards, and that is probably thanks to this earlier fix. But two scattered 502s still appeared in the day or so between the two deploys, so it's hard to credit it with the singles too.
+- **I don't know why the slow ones disappeared as well.** The race alone doesn't explain the singles that took over a second, yet they went away too.
 
 ## 7. Two leftovers
 
@@ -147,8 +184,9 @@ The test I set was whether the "one-second scattered 502s" would drop to zero af
 2. **A zero-result query means suspect your assumptions, not the data.** Enumerate the axis before filtering it.
 3. **Can't find the identity? Find the behavior.** Endpoints get recorded regardless of login state.
 4. **Absence becomes evidence only after a baseline of presence.** First prove "this system logs every request," then "this request is missing" means something.
-5. **Error latency distribution is a fingerprint.** Instant failures and one-second failures splitting apart means more than one cause. Whose fingerprint it is still needs its own check. I misread one second as the mark of a keep-alive race.
-6. **Throw queries designed to break your own conclusion.** I disproved the most common explanation (deploys) before moving on.
+5. **Error latency distribution is a clue, not a verdict.** In 30 days of data, instant failures and one-second failures split cleanly. When I recounted eight weeks with a different metric, there were failures in between too. On top of that, I misread one second as the mark of a keep-alive race.
+6. **Throw queries designed to break your own conclusion.** I ruled out the most common explanation, a deploy, for this 502 before moving on. Blaming deploys for the bursts, on the other hand, was wrong.
 7. **Separate circumstantial from confirmed.** I labeled "1s = TCP RTO" as inference, but then wrote "the cause is a keep-alive race" as if it were confirmed. A conclusion built on an inference should have been marked as one too.
+8. **Count again after the fix.** A query meant only to check the result also showed that two of my explanations were wrong.
 
 The timeout-ordering rule and TCP's retransmission timeout each got their own digital-garden note — [Keep-Alive Timeout Ordering](/en/garden/keep-alive-timeout-ordering), [TCP Retransmission Timeout (RTO)](/en/garden/tcp-retransmission-timeout).
