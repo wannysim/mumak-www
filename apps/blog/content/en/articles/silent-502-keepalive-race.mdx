@@ -93,7 +93,7 @@ Nothing lived between 240ms and one second, so I concluded there were **two caus
 
 In December, while checking the results of the fix, I recounted the eight weeks before it. RUM no longer had records that old, so I used a metric that counts API requests by status code, recorded on the phone app's side. Because the app records it, it includes 502s that never reached the server. It's a different source from the 30 days above, so the counts don't match exactly, and I couldn't find this 502 in it either. I left two 502s out of the singles because they came within 75 minutes of a deploy starting.
 
-- **The bursts didn't happen during deploys.** There were 11 bursts in eight weeks, and none of them overlapped a deploy. Nine overlapped moments when API servers were replaced without a deploy, and I couldn't find a cause for the other two. Judging by the counts, the three bars above also fall on days with no deploys.
+- **The bursts didn't happen during deploys.** There were 11 bursts in eight weeks, and none of them overlapped a deploy. Nine overlapped moments when API servers were replaced without a deploy, and I couldn't find a cause for the other two. The API servers were repeatedly dying at the time because Node ran out of heap memory (OOM), so OOM probably explains those nine as well. The replacement records don't give a reason for each exit, so I couldn't confirm them one by one. Judging by the counts, the three bars above also fall on days with no deploys.
 - **The singles didn't all take one to two seconds.** Half of the 58 failed within half a second.
 
 | Time to 502         | Singles |
@@ -164,12 +164,12 @@ The test I set was whether the "one-second scattered 502s" would drop to zero af
 | -------------- | ---------------------- | -------------------- |
 | Scattered 502s | 58                     | **0**                |
 
-This compares the same apps before and after. One of them was replaced by a new app along the way, so there were fewer requests to compare. Even allowing for that, about 30 should have shown up if the earlier rate had held. The new app hasn't had any 502s since the fix either, but it has almost no records from before the fix, so I left it out of the comparison.
+This compares the same apps before and after. One of them was replaced by a new app along the way, so the 22 weeks after the fix had only about 52% as many requests as the eight weeks before it. Even allowing for that, about 30 (52% of 58) should have shown up if the earlier rate had held. The new app hasn't had any 502s since the fix either, but it has almost no records from before the fix, so I left it out of the comparison.
 
 That deploy most likely did it. I still can't confirm that it was the keep-alive fix:
 
 - **The same deploy carried another change.** It set an explicit limit on how many files the server can open. I can't separate the two effects.
-- **A different fix went out a day earlier.** It fixed API servers being replaced without a deploy. The bursts also went to zero afterwards, and that is probably thanks to this earlier fix. But two scattered 502s still appeared in the day or so between the two deploys, so it's hard to credit it with the singles too.
+- **A different fix went out a day earlier.** It raised Node's heap limit (`--max-old-space-size`) to stop the API servers from repeatedly dying of OOM. No limit had been set, so Node stopped at its default even though the container had memory to spare. The bursts also went to zero afterwards, and that is probably thanks to this earlier fix. But two scattered 502s still appeared in the day or so between the two deploys, so it's hard to credit it with the singles too.
 - **I don't know why the slow ones disappeared as well.** The race alone doesn't explain the singles that took over a second, yet they went away too.
 
 ## 7. Two leftovers
