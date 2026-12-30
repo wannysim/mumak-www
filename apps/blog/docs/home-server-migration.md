@@ -5,23 +5,32 @@
 blog는 홈서버를 더 이상 쓰지 않는다. `wannysim.com`·`www`·`blog.wannysim.com`은 Vercel이, 에러 수집은 Sentry가
 맡는다. 아래는 급하지 않지만 잊으면 안 되는 마무리 작업이다. 다 끝나면 이 절을 지운다.
 
+2026-12-30에 확인했을 때 `glitchtip.wannysim.com`이 아직 200으로 응답했다. 시작하기 전에 어디까지 됐는지 먼저 본다.
+
 **1. 사용자가 직접 (UI)**
 
-- [ ] Vercel → Storage → Sentry(`mumak-www-blog`)를 열어 "Sentry 전환 확인용 테스트 에러"가 보이는지 확인
+- [x] Sentry 테스트 에러 수신 확인 (2026-12-24, 이메일 알림으로 확인. 브라우저 에러만 시험했고 서버 쪽 에러는 시험하지 않음)
 - [ ] Portainer(MumAk-Docker) → Stacks에서 순서대로 Remove: `mumak-blog-watchtower` → `blog` → `glitchtip`
       (`glitchtip`을 지우면 옛 에러 기록을 볼 수 없으니 필요한 것이 없는지 먼저 확인)
 - [ ] NPM → Proxy Hosts에서 `wannysim.com`/`www`, `blog.wannysim.com`, `glitchtip.wannysim.com`만 삭제
-- [ ] GitHub 토큰 `ghcr-mumak-read`, `ghcr-mumak-blog-push` 삭제
-- [ ] Vercel 토큰 중 2026-12-23에 새로 만든 것 말고 예전 배포용 토큰 삭제
+- [ ] GitHub → Settings → Developer settings → Personal access tokens에서 `ghcr-mumak-read`, `ghcr-mumak-blog-push` 삭제
+- [ ] Vercel → Account Settings → Tokens에서 예전 배포용 토큰 삭제. 2026-12-23에 만든 토큰은 GitHub secret
+      `VERCEL_TOKEN`이 쓰므로 지우면 blog 배포가 멈춘다
 
 `postgres`, `nginx-proxy-manager`와 그 밖의 스택은 다른 서비스가 쓰므로 건드리지 않는다. Postgres 안의 `glitchtip`
 DB는 남겨둬도 된다.
 
+토큰 삭제는 다른 항목과 순서가 상관없으니 먼저 해도 된다. 에이전트는 Portainer·NPM을 직접 바꾸지 않고 클릭 순서만
+안내한다.
+
 **2. 위가 끝난 뒤 에이전트에게 맡길 것**
 
-- [ ] Cloudflare의 `glitchtip` A 레코드 삭제 (`cf auth login` 필요, 스택을 지운 뒤에 한다)
-- [ ] 공유 메모리에서 "blog는 홈서버" 내용 갱신: `project-auto-promote-prod-pipeline`,
-      `project-required-checks-and-vercel-rate-limit`, `feedback-no-infra-api-mutations`
+- [ ] Cloudflare의 `glitchtip` A 레코드 삭제. 스택을 지운 뒤에 한다. Cloudflare CLI(npm 패키지 `cf`)를 쓰려면 사용자가
+      `cf auth login`을 해줘야 하고, 대시보드의 DNS → Records에서 직접 지워도 된다
+- [x] 공유 메모리에서 "blog는 홈서버" 내용 갱신 (2026-12-29)
+- [ ] 공유 메모리 `project-auto-promote-prod-pipeline`의 앱별 배포 경로 갱신: karaoke는 2026-12-24부터 배포 중단,
+      admin·lattice·interview는 `main`만 배포하고 PR preview가 없다
+- [ ] 마지막 확인: `wannysim.com` 200, `glitchtip.wannysim.com` 접속 안 됨
 
 > **Vercel 복귀 완료(2026-12-23).** `wannysim.com`과 `www`는 Vercel(`mumak-www-blog`)이 서빙한다.
 > Cloudflare의 두 레코드는 `392fc8b5bd5b93bd.vercel-dns-017.com` CNAME(DNS only)이다. 아래 내용은 홈서버
