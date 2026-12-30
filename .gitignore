@@ -41,4 +41,5 @@ yarn-error.log*
 
 # Misc
 .DS_Store
+.cache_ggshield
 *.pem
