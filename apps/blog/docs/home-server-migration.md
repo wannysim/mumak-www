@@ -32,6 +32,17 @@ DB는 남겨둬도 된다.
       admin·lattice·interview는 `main`만 배포하고 PR preview가 없다
 - [ ] 마지막 확인: `wannysim.com` 200, `glitchtip.wannysim.com` 접속 안 됨
 
+**3. 결정할 것: karaoke의 GitHub 연결 끊기 (홈서버와 별개, 추천)**
+
+- [ ] Vercel → `mumak-www-karaoke` → Settings → Git에서 저장소 연결을 끊을지 결정
+  - **현상:** karaoke는 일시정지했고 `vercel.json`으로 자동 배포도 껐는데, PR과 `develop` push마다 차단된(BLOCKED) 배포
+    기록이 생긴다. PR에는 `Vercel – mumak-www-karaoke` 실패가 뜬다. 필수 검사가 아니라 머지는 막지 않는다. lattice도
+    건너뛴(CANCELED) 기록이 생긴다.
+  - **모르는 것:** 이 기록이 Vercel Hobby의 하루 배포 100회 한도에 포함되는지 확인하지 못했다. 2026-12-23에 이 한도에
+    걸려 blog 배포가 실패한 적이 있다(`api-deployments-free-per-day`, 24시간 뒤 풀림).
+  - **끊으면:** karaoke 기록과 실패 표시가 없어질 것으로 예상한다(시험하지 않음). 프로젝트·도메인은 그대로 남는다. 다시
+    띄울 때 저장소를 다시 연결해야 하므로 `apps/karaoke/README.md`의 "다시 띄우려면"에도 그 단계를 추가한다.
+
 > **Vercel 복귀 완료(2026-12-23).** `wannysim.com`과 `www`는 Vercel(`mumak-www-blog`)이 서빙한다.
 > Cloudflare의 두 레코드는 `392fc8b5bd5b93bd.vercel-dns-017.com` CNAME(DNS only)이다. 아래 내용은 홈서버
 > 시절 기록이다.
