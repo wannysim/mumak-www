@@ -1,3 +1,20 @@
 #!/usr/bin/env sh
 
 pnpm exec lint-staged
+
+# 커밋할 내용에 비밀 값이 있는지 ggshield로 검사한다. 비밀 값을 찾았을 때(exit 1)만 커밋을 막는다.
+# 설치나 로그인이 안 된 컴퓨터, 오프라인, 서버 장애에서는 안내만 하고 통과시킨다.
+# command -v 대신 실제로 실행해 본다. 깨진 설치도 1로 끝날 수 있어 "비밀 값 발견"과 구분해야 한다.
+if ! ggshield --version >/dev/null 2>&1; then
+  echo "[pre-commit] ggshield가 없어 비밀 값 검사를 건너뜁니다. 설치: brew install ggshield && ggshield auth login" >&2
+  exit 0
+fi
+
+status=0
+ggshield secret scan pre-commit || status=$?
+
+case $status in
+  0) ;;
+  1) exit 1 ;;
+  *) echo "[pre-commit] ggshield 검사를 끝내지 못해 건너뜁니다 (exit $status). 로그인: ggshield auth login" >&2 ;;
+esac
