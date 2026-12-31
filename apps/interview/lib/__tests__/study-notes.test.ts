@@ -37,6 +37,28 @@ it('lists the order that the walkthrough code really prints', async () => {
   expect(rows!.map(([step]) => step).join(' ')).toBe(printed.join(' '));
 });
 
+it('lists the seconds that each concurrency snippet really takes', async () => {
+  const { title, code } = section('몇 초 걸릴까');
+  vi.useFakeTimers();
+  try {
+    const wait = (seconds: number) => () => new Promise<void>(done => setTimeout(done, seconds * 1000));
+    const taken: string[] = [];
+    for (const snippet of code!.split('\n\n')) {
+      const start = Date.now();
+      const run = runInNewContext(`(async () => {${snippet}\n})()`, {
+        getUser: wait(1),
+        getPosts: wait(2),
+      }) as Promise<void>;
+      const finished = run.then(() => taken.push(`${(Date.now() - start) / 1000}초`));
+      await vi.runAllTimersAsync();
+      await finished;
+    }
+    expect(title).toBe(`몇 초 걸릴까 · ${taken.join(' ')}`);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('opens a note from the list, keeps code indentation, scrolls to the end and goes back', async () => {
   const finished = runStudyNotes();
   const press = async (key: string) => {

@@ -110,20 +110,74 @@ console.log('F');`,
             'const p = fetchUser() 뒤의 await p가 요청을 다시 보낸다',
             '요청은 fetchUser()를 호출할 때 한 번만 가요. await p는 결과를 꺼내기만 해서, 여러 번 써도 같은 값이에요.',
           ],
+          [
+            'const user = await getUser()의 다음 줄도 동시에 호출된다',
+            '그 줄까지 실행이 도착해야 호출돼요. await에서 멈춘 만큼 늦게 출발해요.',
+          ],
           ['D와 B가 함께 큐에 있다', 'B는 pay가 끝나야 들어가요.'],
           ['타이머 안의 then이 타이머보다 먼저다', '타이머 콜백이 실행돼야 then도 예약돼요.'],
           ['Web API가 콜백을 실행한다', '시간 재기와 통신만 맡아요. 콜백은 콜 스택에서 실행돼요.'],
         ],
       },
       {
+        title: '몇 초 걸릴까 · 3초 2초 2초',
+        text: 'getUser는 1초, getPosts는 2초 걸려요. await의 개수가 아니라 ()로 호출한 시점을 보세요.',
+        code: `// 1. 기다린 뒤에 호출
+const user = await getUser();
+const posts = await getPosts();
+
+// 2. 둘 다 호출한 뒤에 기다리기
+const p1 = getUser();
+const p2 = getPosts();
+const user = await p1;
+const posts = await p2;
+
+// 3. 둘 다 호출하고 묶어서 기다리기
+const [user, posts] = await Promise.all([
+  getUser(),
+  getPosts(),
+]);`,
+        rows: [
+          ['1번은 3초', 'await에서 1초 멈춰서 getPosts()는 1초에야 호출돼요. 거기서 2초가 더 걸려요.'],
+          ['2번은 2초', '둘 다 0초에 호출돼요. p1을 기다리는 1초 동안 p2도 진행돼서 남은 1초만 기다려요.'],
+          ['3번은 2초', '둘 다 0초에 호출돼요. Promise.all은 요청을 보내지 않고, 묶어서 기다리게만 해요.'],
+          [
+            '2번보다 3번이 나은 이유',
+            '2번은 p1을 기다리는 사이 p2가 먼저 실패하면 그 실패를 받을 곳이 없어요. 3번은 둘의 실패를 한곳에서 받아요.',
+          ],
+        ],
+      },
+      {
         title: 'Promise.all',
         rows: [
           ['걸리는 시간', '함께 출발하니 가장 느린 요청만큼 걸려요. 1초와 2초면 2초예요.'],
+          ['결과 순서', '끝난 순서가 아니라 넣은 순서예요. 늦게 끝나도 첫 번째로 넣었으면 첫 번째 자리예요.'],
+          [
+            'const [user, posts] =',
+            '배열 구조 분해 할당이에요. 배열은 순서로, 객체는 키 이름으로 꺼내요. 튜플은 TypeScript 타입 이름이에요.',
+          ],
           ['하나가 실패하면', '기다리지 않고 바로 전체가 실패해요. 성공한 값도 못 받아요.'],
           ['나머지 요청은', '취소되지 않아요. 결과만 버려져요.'],
           ['없어도 되는 데이터', '그 Promise에만 .catch(() => null)을 붙여요.'],
           ['꼭 필요한 데이터', '실패하게 두고 바깥 try/catch에서 에러 화면을 보여줘요.'],
-          ['각각의 결과가 필요하면', 'Promise.allSettled는 성공이든 실패든 전부 끝날 때까지 기다려요.'],
+        ],
+      },
+      {
+        title: 'Promise.allSettled',
+        text: '성공한 것만이라도 써야 하거나, 실패 이유를 각각 봐야 할 때 써요.',
+        code: `const [user, posts] = await Promise.allSettled([
+  getUser(),
+  getPosts(),
+]);
+// { status: 'fulfilled', value: ... }
+// { status: 'rejected', reason: ... }
+if (user.status === 'fulfilled') {
+  showUser(user.value);
+}`,
+        rows: [
+          ['하나가 실패하면', '멈추지 않고 전부 끝날 때까지 기다려요.'],
+          ['1초에 실패, 2초에 성공이면', 'all은 1초에 거부되고, allSettled는 2초에 이행돼요.'],
+          ['결과 모양', '값이 바로 오지 않아요. status를 확인하고 value나 reason을 꺼내요.'],
         ],
       },
       {
@@ -136,6 +190,10 @@ console.log('F');`,
           [
             'async와 await는요?',
             'async는 함수가 항상 Promise를 반환하게 하는 키워드입니다. await는 Promise가 끝날 때까지 그 함수만 멈췄다가 결과 값을 꺼내는 키워드입니다. 덕분에 비동기 코드를 위에서 아래로 읽히게 쓸 수 있습니다.',
+          ],
+          [
+            'Promise.all과 allSettled는 어떻게 다른가요?',
+            'all은 모두 이행되면 넣은 순서대로 값을 주고, 하나라도 거부되면 바로 거부됩니다. allSettled는 전부 끝날 때까지 기다렸다가 각각의 성공과 실패를 알려 줍니다. 전부 있어야 하면 all, 일부만이라도 쓰려면 allSettled를 씁니다.',
           ],
           [
             '실행 순서는 어떻게 되나요?',

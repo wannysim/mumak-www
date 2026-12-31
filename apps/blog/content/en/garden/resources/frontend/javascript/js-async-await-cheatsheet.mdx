@@ -1,6 +1,7 @@
 ---
 title: 'async/await Cheat Sheet: Which Lines Run Now, Which Run Later'
 created: '2026-12-29'
+updated: '2026-12-31'
 status: 'seedling'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'promise', 'async', 'event-loop']
@@ -95,9 +96,47 @@ It prints `A C F D B E`.
 - **`await pay()` means `pay` runs later too.** → The call happens now. Only the lines below are deferred.
 - **`await null` has nothing to wait for, so it carries straight on.** → It still leaves. The remaining synchronous code goes first.
 - **After `const p = fetchUser()`, `await p` sends the request again.** → The request goes out once, when `fetchUser()` is called. `await p` only takes the result out, so using it again gives the same value.
+- **The line after `const user = await getUser()` is called at the same time.** → A call happens only when execution reaches that line. It starts late by however long the `await` took.
 - **`D` and `B` are in the queue together.** → `B` joins only after `pay` finishes.
 - **A `then` registered inside a timer prints before that timer.** → The timer callback has to run before the `then` is even scheduled.
 - **Web APIs run the callback.** → They only keep time and handle the network. Callbacks run on the call stack.
+
+## How many seconds does it take?
+
+Say `getUser()` takes 1 second and `getPosts()` takes 2. What decides the total is not how many `await`s there are but **when each function is called with `()`**.
+
+```js
+// 1. Wait, then call
+const user = await getUser();
+const posts = await getPosts();
+```
+
+```js
+// 2. Call both, then wait
+const p1 = getUser();
+const p2 = getPosts();
+const user = await p1;
+const posts = await p2;
+```
+
+```js
+// 3. Call both and wait for them together
+const [user, posts] = await Promise.all([getUser(), getPosts()]);
+```
+
+| Code | `getPosts()` is called at | Total     |
+| ---- | ------------------------- | --------- |
+| 1    | 1 second                  | 3 seconds |
+| 2    | 0 seconds                 | 2 seconds |
+| 3    | 0 seconds                 | 2 seconds |
+
+- **Version 1 stops at `await getUser()` for 1 second.** It reaches the next line only then, and that line takes 2 more seconds.
+- **In version 2, `p2` keeps going while we wait for `p1`.** So `await p2` waits only for the remaining 1 second.
+- **`Promise.all` in version 3 does not send any requests.** It only lets you wait for Promises that have already started as one.
+
+Versions 2 and 3 take the same time but fail differently. In version 2, if `p2` fails while we are still waiting for `p1`, nothing is there to receive that failure yet, so it becomes an unhandled rejection. Version 3 receives both failures in one place.
+
+The result array follows **the order you passed the Promises in**, not the order they finished. Whichever finishes first, `user` and `posts` never swap. The `const [user, posts] =` on the left is array destructuring. Arrays are unpacked by position, objects by key name.
 
 ## When one Promise in `Promise.all` fails
 
@@ -124,7 +163,20 @@ const [product, reviews] = await Promise.all([
 ]);
 ```
 
-Use `Promise.allSettled` when you need every individual outcome. To actually stop a request you need `AbortController`, and even that cannot undo work the server has already done.
+Use `Promise.allSettled` when you need every individual outcome. It waits for everything to finish and does not reject even if some of them failed. In the example above, `all` rejects at 0.5 seconds and `allSettled` fulfills at 1 second.
+
+```js
+const [product, reviews] = await Promise.allSettled([
+  fetchProduct(), // { status: 'fulfilled', value }
+  fetchReviews(), // { status: 'rejected', reason }
+]);
+
+if (product.status === 'fulfilled') {
+  showProduct(product.value);
+}
+```
+
+To actually stop a request you need `AbortController`, and even that cannot undo work the server has already done.
 
 ## Say it out loud
 
@@ -135,6 +187,10 @@ Use `Promise.allSettled` when you need every individual outcome. To actually sto
 **What are `async` and `await`?**
 
 > `async` makes a function always return a Promise. `await` pauses only that function until a Promise settles, then takes out the value. Together they let asynchronous code read from top to bottom.
+
+**How do `Promise.all` and `Promise.allSettled` differ?**
+
+> `all` gives you the values in the order you passed them once everything fulfills, and rejects as soon as one rejects. `allSettled` waits for everything to finish and tells you how each one went. Use `all` when you need everything, `allSettled` when partial results are still useful.
 
 **What order does it run in?**
 
@@ -150,4 +206,5 @@ Use `Promise.allSettled` when you need every individual outcome. To actually sto
 
 - [MDN — await](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/await)
 - [MDN — Promise.all()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all)
+- [MDN — Promise.allSettled()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettled)
 - [MDN — AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController)
