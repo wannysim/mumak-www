@@ -1,13 +1,13 @@
 ---
 title: 'TCP Retransmission Timeout (RTO): What That Unanswered One Second Is'
 created: '2026-07-31'
-updated: '2026-12-29'
+updated: '2026-12-30'
 status: 'budding'
 parent: 'frontend-network'
 tags: ['network', 'tcp', 'debugging', 'infra']
 ---
 
-While chasing production 502s I noticed an odd regularity. Some 502s failed instantly, in 20 to 240ms. Others took **a consistent one to two seconds**. And one second happens to be a number written into the TCP spec.
+While chasing production 502s I ran into what looked like a pattern. In the first 30 days of data I looked at, some 502s failed instantly, in 20 to 240ms. Others took **one to two seconds**. And one second happens to be a number written into the TCP spec.
 
 This note originally said that the one-second band was the fingerprint of "a request sent on a dead keep-alive connection." When I checked again, that reading turned out to be wrong. So here is the corrected version: where the one second comes from, which failures show it, and which don't.
 
@@ -56,18 +56,18 @@ Keep-alive expiry does not belong in the "silently dropped" group, and that's wh
 
 ## Looking at the real case again
 
-Laying out 30 days of 502s by time split them into two clusters.
+The first 30 days of 502s looked like two clusters. The bursts took tens to hundreds of milliseconds, and the scattered singles took one to two seconds. So I read the singles' one second as the fingerprint of a keep-alive race.
 
-- **Bursts clustered around deploys** — all tens to hundreds of milliseconds. This fits targets being replaced and refusing connections right away.
-- **Scattered singles in everyday traffic** — all in the one-second band.
+When I later recounted eight weeks of data, it wasn't that clean. Half of the 58 singles failed within half a second, and a third took over a second.
 
-The durations split, so the judgment that there was more than one cause still holds up. But **I never confirmed the cause of the one-second band.** I originally put it down to the idle keep-alive race, but in that case an RST comes right back and there's no reason to wait a second. Maybe the first packet was lost and the retransmission one second later was refused, but that's a guess. It hasn't been confirmed with load-balancer access logs or a packet capture.
+- **Singles that failed within half a second** are consistent with the race, because in a race the RST comes right back.
+- **Singles that took over a second** can't be explained by the race alone. Maybe the first packet was lost and the retransmission one second later was refused, but that's a guess.
 
-Getting the keep-alive order right is still worth doing in its own right. Whether it also makes the one-second 502s go away has to be checked separately.
+In the roughly 22 weeks after I fixed the keep-alive order, the same apps had no scattered 502s at all. The deploy that carried the fix is most likely the reason. But it also carried another change, nothing has been confirmed with load-balancer access logs or a packet capture, and I don't know why the ones that took over a second went away too. The full counts are in [The 502 That Left No Server Logs](/en/blog/articles/silent-502-keepalive-race).
 
 ## Using it while debugging
 
-- **Look at the latency distribution of errors first.** If instant, ~1s, and multi-second clusters separate, that's a strong signal you have more than one cause.
+- **Look at the latency distribution of errors first.** If instant, ~1s, and multi-second clusters separate, you may have more than one cause. But don't settle it on one count. In the case above, a recount with a different metric wasn't that clean.
 - When **"pretty" numbers like 1s, 2s, 4s** keep recurring, suspect the transport layer too (TCP retransmission, kernel timers). Retry code in the app can produce the same staircase, so check both.
 - Without a packet capture this reasoning is circumstantial. However plausible "1s = RTO" looks, confirming it takes load-balancer access logs or tcpdump. Record which claims are circumstantial and which are confirmed — if the conclusion is later overturned, you'll know exactly how much still stands. This note turned out to be one of those cases.
 
