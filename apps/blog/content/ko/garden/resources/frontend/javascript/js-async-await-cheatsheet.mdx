@@ -1,6 +1,7 @@
 ---
 title: 'async/await 요약노트: 지금 실행되는 줄, 나중에 실행되는 줄'
 created: '2026-12-29'
+updated: '2026-12-31'
 status: 'seedling'
 parent: 'frontend-javascript'
 tags: ['frontend', 'javascript', 'promise', 'async', 'event-loop']
@@ -95,9 +96,47 @@ console.log('F');
 - **`await pay()`니까 `pay`도 나중에 실행된다.** → 호출은 지금이다. 미뤄지는 건 아래 줄뿐이다.
 - **`await null`은 기다릴 게 없으니 바로 아래로 이어진다.** → 그래도 나간다. 남은 동기 코드가 먼저다.
 - **`const p = fetchUser()` 뒤의 `await p`가 요청을 다시 보낸다.** → 요청은 `fetchUser()`를 호출할 때 한 번만 간다. `await p`는 결과를 꺼내기만 해서, 여러 번 써도 같은 값이다.
+- **`const user = await getUser()`의 다음 줄도 동시에 호출된다.** → 그 줄까지 실행이 도착해야 호출된다. `await`에서 멈춘 만큼 늦게 출발한다.
 - **`D`와 `B`가 함께 큐에 들어가 있다.** → `B`는 `pay`가 끝나야 들어간다.
 - **타이머 안에서 등록한 `then`이 그 타이머보다 먼저 나온다.** → 타이머 콜백이 실행돼야 `then`도 예약된다.
 - **Web API가 콜백을 실행한다.** → 시간 재기와 통신만 맡는다. 콜백은 콜 스택에서 실행된다.
+
+## 몇 초 걸릴까
+
+`getUser()`는 1초, `getPosts()`는 2초 걸린다고 하자. 전체 시간을 가르는 건 `await`의 개수가 아니라 **`()`로 호출한 시점**이다.
+
+```js
+// 1. 기다린 뒤에 호출한다
+const user = await getUser();
+const posts = await getPosts();
+```
+
+```js
+// 2. 둘 다 호출한 뒤에 기다린다
+const p1 = getUser();
+const p2 = getPosts();
+const user = await p1;
+const posts = await p2;
+```
+
+```js
+// 3. 둘 다 호출하고 묶어서 기다린다
+const [user, posts] = await Promise.all([getUser(), getPosts()]);
+```
+
+| 코드 | `getPosts()` 호출 | 전체 시간 |
+| ---- | ----------------- | --------- |
+| 1번  | 1초               | 3초       |
+| 2번  | 0초               | 2초       |
+| 3번  | 0초               | 2초       |
+
+- **1번은 `await getUser()`에서 1초 멈춘다.** 다음 줄에는 1초에야 도착하고, 거기서 2초가 더 걸린다.
+- **2번은 `p1`을 기다리는 동안 `p2`도 진행된다.** 그래서 `await p2`는 남은 1초만 기다린다.
+- **3번의 `Promise.all`은 요청을 보내지 않는다.** 이미 시작한 Promise들을 묶어서 기다리게 해 줄 뿐이다.
+
+2번과 3번은 걸리는 시간이 같지만 실패할 때 다르다. 2번에서 `p1`을 기다리는 사이 `p2`가 먼저 실패하면, 그 실패를 받을 곳이 아직 없어서 unhandled rejection이 된다. 3번은 둘의 실패를 한곳에서 받는다.
+
+결과 배열은 끝난 순서가 아니라 **넣은 순서**를 따른다. 어느 쪽이 먼저 끝나든 `user`와 `posts`는 뒤바뀌지 않는다. 왼쪽의 `const [user, posts] =`는 배열 구조 분해 할당이다. 배열은 순서로, 객체는 키 이름으로 꺼낸다.
 
 ## `Promise.all`에서 하나가 실패하면
 
@@ -124,7 +163,20 @@ const [product, reviews] = await Promise.all([
 ]);
 ```
 
-각각의 성공과 실패를 모두 알아야 하면 `Promise.allSettled`를 쓴다. 요청을 정말 중단하려면 `AbortController`가 필요하고, 이것도 서버가 이미 처리한 일을 되돌리지는 못한다.
+각각의 성공과 실패를 모두 알아야 하면 `Promise.allSettled`를 쓴다. 전부 끝날 때까지 기다리고, 실패가 섞여 있어도 거부되지 않는다. 위 예시라면 `all`은 0.5초에 거부되고, `allSettled`는 1초에 이행된다.
+
+```js
+const [product, reviews] = await Promise.allSettled([
+  fetchProduct(), // { status: 'fulfilled', value }
+  fetchReviews(), // { status: 'rejected', reason }
+]);
+
+if (product.status === 'fulfilled') {
+  showProduct(product.value);
+}
+```
+
+요청을 정말 중단하려면 `AbortController`가 필요하고, 이것도 서버가 이미 처리한 일을 되돌리지는 못한다.
 
 ## 말로 설명하기
 
@@ -135,6 +187,10 @@ const [product, reviews] = await Promise.all([
 **`async`와 `await`는?**
 
 > `async`는 함수가 항상 Promise를 반환하게 하는 키워드다. `await`는 Promise가 끝날 때까지 그 함수만 멈췄다가 결과 값을 꺼내는 키워드다. 덕분에 비동기 코드를 위에서 아래로 읽히게 쓸 수 있다.
+
+**`Promise.all`과 `Promise.allSettled`의 차이는?**
+
+> `all`은 모두 이행되면 넣은 순서대로 값을 주고, 하나라도 거부되면 바로 거부된다. `allSettled`는 전부 끝날 때까지 기다렸다가 각각의 성공과 실패를 알려 준다. 전부 있어야 하면 `all`, 일부만이라도 쓰려면 `allSettled`를 쓴다.
 
 **실행 순서는?**
 
@@ -150,4 +206,5 @@ const [product, reviews] = await Promise.all([
 
 - [MDN — await](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/await)
 - [MDN — Promise.all()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/all)
+- [MDN — Promise.allSettled()](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettled)
 - [MDN — AbortController](https://developer.mozilla.org/en-US/docs/Web/API/AbortController)
