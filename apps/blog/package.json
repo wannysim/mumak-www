@@ -44,7 +44,7 @@
     "marked": "^18.4.4",
     "next": "catalog:",
     "next-intl": "^4.17.5",
-    "next-mdx-remote-client": "^2.1.12",
+    "next-mdx-remote-client": "^3.0.0",
     "next-themes": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
