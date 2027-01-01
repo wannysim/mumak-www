@@ -576,8 +576,8 @@ importers:
         specifier: 0.5.4
         version: 0.5.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/noto-serif-jp':
-        specifier: 5.3.1
-        version: 5.3.1
+        specifier: 6.0.0
+        version: 6.0.0
       '@mumak/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -2254,8 +2254,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/noto-serif-jp@5.3.1':
-    resolution: {integrity: sha512-quU5uIezSqZFgPaDDI2C3hQfIJHzyXVYuvMZsDDF++og8yechsAwcmCkLLdofPboUB1xHOWV3xohJyIVBi3b4g==}
+  '@fontsource-variable/noto-serif-jp@6.0.0':
+    resolution: {integrity: sha512-Q1zqpHllqZrTczneXIlr1LPjhW8S+zM1xqQhlxfPOcNW6vQi7huLtWRFo9y7jqae99xghzsjeP91Rtum7DbciA==}
 
   '@formatjs/fast-memoize@3.1.7':
     resolution: {integrity: sha512-zXfhLpvA6T7+efdt9JLbBwZ00tT7NsBMDVnDu8rpHeNNv8KfRZAMo2gkG0k9lK/Nzc//3kJ9pImsfuJxk3KhUA==}
@@ -12116,7 +12116,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/noto-serif-jp@5.3.1': {}
+  '@fontsource-variable/noto-serif-jp@6.0.0': {}
 
   '@formatjs/fast-memoize@3.1.7': {}
 

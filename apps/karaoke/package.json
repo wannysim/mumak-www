@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@dnd-kit/react": "0.5.4",
-    "@fontsource-variable/noto-serif-jp": "5.3.1",
+    "@fontsource-variable/noto-serif-jp": "6.0.0",
     "@mumak/ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "driver.js": "1.14.0",
